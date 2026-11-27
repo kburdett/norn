@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Norn.Sync\Norn.Sync.csproj" />
+  </ItemGroup>
+
+</Project>

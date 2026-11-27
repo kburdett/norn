@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <!-- Real-world VTODO captures from Tasks.org / Nextcloud / Thunderbird (see docs/design.md). -->
+  <ItemGroup>
+    <None Include="..\corpus\**\*.ics" LinkBase="corpus" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Norn.Sync\Norn.Sync.csproj" />
+    <ProjectReference Include="..\..\src\Norn.Sync.CalDav\Norn.Sync.CalDav.csproj" />
+  </ItemGroup>
+
+</Project>

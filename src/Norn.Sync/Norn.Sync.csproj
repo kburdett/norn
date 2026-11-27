@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Norn.Core\Norn.Core.csproj" />
+    <ProjectReference Include="..\Norn.Data\Norn.Data.csproj" />
+  </ItemGroup>
+
+</Project>

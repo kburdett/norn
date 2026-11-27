@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Norn.Agent/Norn.Agent.csproj" />
+    <Project Path="src/Norn.Core/Norn.Core.csproj" />
+    <Project Path="src/Norn.Data/Norn.Data.csproj" />
+    <Project Path="src/Norn.Sync.CalDav/Norn.Sync.CalDav.csproj" />
+    <Project Path="src/Norn.Sync.Harness/Norn.Sync.Harness.csproj" />
+    <Project Path="src/Norn.Sync/Norn.Sync.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Norn.Core.Tests/Norn.Core.Tests.csproj" />
+    <Project Path="tests/Norn.Sync.Tests/Norn.Sync.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,8 @@
+* text=auto
+
+# iCalendar captures must stay byte-for-byte as the servers sent them (CRLF line
+# endings, folding, everything). Corpus round-trip tests depend on it.
+*.ics -text
+
+*.png binary
+*.jpg binary

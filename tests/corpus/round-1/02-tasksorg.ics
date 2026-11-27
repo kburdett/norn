@@ -1,0 +1,164 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+CALSCALE:GREGORIAN
+PRODID:-//SabreDAV//SabreDAV//EN
+X-WR-CALNAME:norn-test
+REFRESH-INTERVAL;VALUE=DURATION:PT4H
+X-PUBLISHED-TTL:PT4H
+BEGIN:VTIMEZONE
+TZID:America/New_York
+BEGIN:STANDARD
+TZNAME:EST
+TZOFFSETFROM:-0400
+TZOFFSETTO:-0500
+DTSTART:20071104T020000
+RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU
+END:STANDARD
+BEGIN:DAYLIGHT
+TZNAME:EDT
+TZOFFSETFROM:-0500
+TZOFFSETTO:-0400
+DTSTART:20070311T020000
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU
+END:DAYLIGHT
+END:VTIMEZONE
+BEGIN:VTODO
+DTSTAMP:20261127T200231Z
+UID:norn-test-h@norn.invalid
+SUMMARY:Norn test H - subtask of G
+SEQUENCE:1
+DESCRIPTION:Non-recurring subtask of G.
+STATUS:NEEDS-ACTION
+RELATED-TO;RELTYPE=PARENT:norn-test-g@norn.invalid
+END:VTODO
+BEGIN:VTODO
+DTSTAMP:20261127T200231Z
+UID:norn-test-i@norn.invalid
+SUMMARY:Norn test I - timed with reminder
+SEQUENCE:1
+DTSTART;TZID=America/New_York:20261209T090000
+DUE;TZID=America/New_York:20261209T090001
+DESCRIPTION:Weekly at 9:00 with a reminder 30 minutes before due. Checks wh
+ ether the VALARM survives completion.
+STATUS:NEEDS-ACTION
+RRULE:FREQ=WEEKLY
+BEGIN:VALARM
+TRIGGER;RELATED=END:-PT30M
+ACTION:DISPLAY
+DESCRIPTION:Default Tasks.org description
+END:VALARM
+END:VTODO
+BEGIN:VTODO
+DTSTAMP:20261127T200231Z
+UID:norn-test-g@norn.invalid
+SUMMARY:Norn test G - recurring parent
+SEQUENCE:1
+DTSTART;VALUE=DATE:20261207
+DUE;VALUE=DATE:20261207
+DESCRIPTION:Parent of H. Complete H first\, then G. Checks whether H is res
+ et\, copied\, or left completed.
+STATUS:NEEDS-ACTION
+RRULE:FREQ=WEEKLY
+END:VTODO
+BEGIN:VTODO
+DTSTAMP:20261127T200014Z
+UID:norn-test-a@norn.invalid
+SUMMARY:Norn test A - weekly\, repeat from due
+SEQUENCE:1
+DTSTART;VALUE=DATE:20261207
+DUE;VALUE=DATE:20261207
+DESCRIPTION:Complete in Tasks.org. Checks that the due date advances one we
+ ek and that the unknown X-NORN-TEST property survives.
+STATUS:NEEDS-ACTION
+RRULE:FREQ=WEEKLY
+X-NORN-TEST:keep-me
+END:VTODO
+BEGIN:VTODO
+DTSTAMP:20261127T200014Z
+UID:norn-test-f@norn.invalid
+SUMMARY:Norn test F - weekly until Dec 31 (UNTIL)
+SEQUENCE:1
+DTSTART;VALUE=DATE:20261206
+DUE;VALUE=DATE:20261206
+DESCRIPTION:Checks UNTIL handling\, and what happens on the last occurrence
+ .
+STATUS:NEEDS-ACTION
+RRULE:FREQ=WEEKLY;UNTIL=20261231
+END:VTODO
+BEGIN:VTODO
+DTSTAMP:20261127T200231Z
+UID:norn-test-j@norn.invalid
+SUMMARY:Norn test J - plain task with metadata *edited*
+SEQUENCE:1
+DUE;VALUE=DATE:20261203
+DESCRIPTION:Non-recurring control. Edit the title in Tasks.org (do not comp
+ lete) to check that categories\, priority and the X- property round-trip.
+PRIORITY:1
+STATUS:NEEDS-ACTION
+CATEGORIES:Errands
+CATEGORIES:Norn-Test
+X-NORN-TEST:keep-me
+END:VTODO
+BEGIN:VTODO
+DTSTAMP:20261127T200014Z
+UID:norn-test-e@norn.invalid
+SUMMARY:Norn test E - daily\, 3 times only (COUNT)
+SEQUENCE:1
+DTSTART;VALUE=DATE:20261129
+DUE;VALUE=DATE:20261129
+DESCRIPTION:Checks how COUNT is handled when completing: decremented\, unch
+ anged\, or rule ended.
+STATUS:NEEDS-ACTION
+RRULE:FREQ=DAILY;COUNT=2
+END:VTODO
+BEGIN:VTODO
+UID:norn-test-k@norn.invalid
+DTSTAMP:20261127T200000Z
+CREATED:20261127T200000Z
+LAST-MODIFIED:20261127T200000Z
+SUMMARY:Norn test K - Patch Tuesday (complete in Thunderbird)
+DESCRIPTION:Same as C\, but complete it in Thunderbird only. This is the kn
+ own-bad exception case.
+STATUS:NEEDS-ACTION
+DTSTART;TZID=America/New_York:20261208T130000
+DUE;TZID=America/New_York:20261208T130000
+RRULE:FREQ=MONTHLY;BYDAY=2TU
+END:VTODO
+BEGIN:VTODO
+DTSTAMP:20261127T200014Z
+UID:norn-test-d@norn.invalid
+SUMMARY:Norn test D - start before due\, weekly
+SEQUENCE:1
+DTSTART;VALUE=DATE:20261208
+DUE;VALUE=DATE:20261211
+DESCRIPTION:Start date and due date differ. Checks whether both move and ke
+ ep the 3-day gap.
+STATUS:NEEDS-ACTION
+RRULE:FREQ=WEEKLY
+END:VTODO
+BEGIN:VTODO
+DTSTAMP:20261127T200015Z
+UID:norn-test-c@norn.invalid
+SUMMARY:Norn test C - Patch Tuesday (2nd Tuesday)
+SEQUENCE:1
+DTSTART;TZID=America/New_York:20270112T130000
+DUE;TZID=America/New_York:20270112T130001
+DESCRIPTION:Timed\, monthly on the 2nd Tuesday. Complete in Tasks.org\; exp
+ ect Jan 12\, 2027.
+STATUS:NEEDS-ACTION
+RRULE:FREQ=MONTHLY;BYDAY=2TU
+END:VTODO
+BEGIN:VTODO
+DTSTAMP:20261127T200014Z
+UID:norn-test-b@norn.invalid
+SUMMARY:Norn test B - every 3 days\, repeat after completion
+SEQUENCE:1
+DTSTART;VALUE=DATE:20261130
+DUE;VALUE=DATE:20261130
+DESCRIPTION:BEFORE completing: edit in Tasks.org and switch repeat to after
+  completion\, then save and sync. Complete it a day early or late so from-
+ due and from-completion give different dates.
+STATUS:NEEDS-ACTION
+RRULE:FREQ=DAILY;INTERVAL=3
+END:VTODO
+END:VCALENDAR

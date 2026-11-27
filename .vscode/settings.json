@@ -1,0 +1,14 @@
+{
+  "dotnet.defaultSolution": "Norn.slnx",
+  "files.exclude": {
+    "**/bin": true,
+    "**/obj": true
+  },
+  "files.associations": {
+    "*.ics": "plaintext"
+  },
+  "[plaintext]": {
+    "files.insertFinalNewline": false,
+    "files.trimTrailingWhitespace": false
+  }
+}
