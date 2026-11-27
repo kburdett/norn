@@ -282,4 +282,5 @@ M4 is the target: once it's met, Norn replaces Thunderbird for tasks on Windows.
 
 - [x] How does Tasks.org encode "repeat from completion date" and advance a completed recurring task? Answered by rounds 1 and 2; see Muninn: recurrence.
 - [ ] Does Ical.Net work under Native AOT and trimming? Test this during M1.
+  - *Partly answered (Nov 27, 2026, Ical.Net 5.2.4), see [spikes/IcalNetAot](../spikes/IcalNetAot/README.md):* it isn't trim-annotated and **breaks when trimmed** (VALARM triggers and EXDATE/RDATE fail to parse). Rooting the assembly (`TrimmerRootAssembly`) fixes it for about 0.2 MB, with output identical to JIT. Recurrence results were correct in every case tried. Its serializer reorders properties, so Norn must patch raw text, never write Ical.Net's output back. **Still to do:** a real Native AOT run, which needs the MSVC linker (VS Build Tools with C++).
 - [ ] Packaged MSIX: leaning yes, because reminder notifications and the startup task need package identity. Confirm before M2.

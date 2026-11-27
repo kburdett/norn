@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Spike: does Ical.Net work under trimming / Native AOT? (design.md, open questions)
+    Not part of Norn.slnx. Run it JIT, then trimmed / AOT, and diff the output.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Keep publish warnings visible as warnings so we can count them. -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- Report each trim warning inside Ical.Net instead of one summary IL2104. -->
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- Throwaway spike: silence a few style rules so trim/AOT warnings stand out.
+         Do NOT use AnalysisLevel=none here: it drops ILLink's warning level to 0 and
+         silently hides every trim warning. -->
+    <NoWarn>$(NoWarn);CA1305;CA1829</NoWarn>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Ical.Net" />
+  </ItemGroup>
+
+  <!-- Workaround under test: keep all of Ical.Net (it creates types via Activator
+       and has no trim annotations). Enable with -p:RootIcalNet=true. -->
+  <ItemGroup Condition="'$(RootIcalNet)' == 'true'">
+    <TrimmerRootAssembly Include="Ical.Net" />
+  </ItemGroup>
+
+</Project>
