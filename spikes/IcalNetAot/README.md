@@ -54,6 +54,8 @@ proves trim warnings are actually being reported.
   RRULE. The meaning is preserved, but writing its output back would churn every task on the
   server. This confirms the design: Norn reads with Ical.Net and patches the raw text itself.
 - `RecurrenceRules` (plural) is obsolete in 5.2; use `RecurrenceRule`.
+- Pitfall: `AnalysisLevel=none` sets the ILLink warning level to 0 and **silently hides every
+  trim warning**. Never use it in Norn projects.
 
 ## Fidelity: does Ical.Net keep the meaning of what it wasn't asked to change?
 
@@ -96,5 +98,3 @@ capture round using Tasks.org's own features would close the gap.
 **Pitfall found while building the comparer:** stripping parameter quotes made `OTHER=1,2`
 and `OTHER="1,2"` look equal. The comparer now keeps value boundaries. Inspect the raw output
 too, not just the comparer's verdict.
-- Pitfall: `AnalysisLevel=none` sets the ILLink warning level to 0 and **silently hides every
-  trim warning**. Never use it in Norn projects.
