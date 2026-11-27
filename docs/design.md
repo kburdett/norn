@@ -37,7 +37,7 @@ Norn is built in C# on .NET 10 with WinUI 3 (Windows App SDK 2.x), and targets W
 | UI framework | WinUI 3, Windows App SDK 2.x | Fluent controls, Mica, TitleBar |
 | MVVM | CommunityToolkit.Mvvm | Source-generated observable properties and commands |
 | Local database | SQLite via Microsoft.Data.Sqlite | Plain SQL, or Dapper; no heavy ORM, which keeps AOT-friendly |
-| iCalendar parsing | Ical.Net | Check its AOT and trimming behavior early; fork or wrap it if needed |
+| iCalendar | Ical.Net | Parses, expands recurrences and serializes edits. Excluded from trimming; guarded by a fidelity test ([ADR 0003](adr/0003-ical-net-reads-and-writes.md)) |
 | CalDAV / WebDAV | Custom client on HttpClient | No mature .NET CalDAV library; the protocol surface is small |
 | Mail (later) | MailKit / MimeKit | Never hand-roll IMAP |
 | AI providers | Microsoft.Extensions.AI | Common IChatClient for OpenAI-compatible endpoints, Anthropic, Ollama |
@@ -92,7 +92,7 @@ norn/
 
 ## Data model and local storage
 
-Each task is stored twice: as the raw iCalendar text exactly as the server sent it, and as parsed columns for querying and display. The raw text is authoritative. Edits patch only the properties Norn changes, so unknown and X- properties written by other clients (Tasks.org, Nextcloud, Thunderbird) survive the round trip.
+Each task is stored twice: as the raw iCalendar text exactly as the server sent it, and as parsed columns for querying and display. The raw text is authoritative. Edits are made through Ical.Net's model and serialized back, so unknown and X- properties written by other clients (Tasks.org, Nextcloud, Thunderbird) keep their meaning, though the item's formatting changes. A fidelity test over the corpus enforces this ([ADR 0003](adr/0003-ical-net-reads-and-writes.md)).
 
 **Core tables (pim.db)**
 
@@ -110,6 +110,7 @@ Each task is stored twice: as the raw iCalendar text exactly as the server sent 
 
 - `local_state` is one of `clean`, `dirty`, `new`, `deleted` or `conflict`. The UI shows changes right away; Muninn reconciles them later.
 - Subtasks use `RELATED-TO` (parent UID), the same as Tasks.org. Categories are stored both as tags and in the raw text.
+- Locations are kept as `GEO`, unchanged. Tasks.org on Android syncs a location reminder as `GEO` only: its place name, radius and arrive/leave setting stay on the phone (confirmed in capture round 4). Norn can't show or change them, and its edits can't disturb them.
 - Store times as UTC instants, plus the original TZID and a floating/all-day flag. Never lose whether something was "date only" versus "date and time."
 - Schema migrations use a version number in SQLite's `PRAGMA user_version` and forward-only SQL scripts.
 - Use WAL mode, and a single writer connection behind a queue. UI reads use separate read connections.
@@ -215,6 +216,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 
 - Closing the window keeps Norn in the system tray. An optional startup task launches it minimized.
 - Reminders use Windows App SDK app notifications, with Complete and Snooze actions.
+- Apple Reminders' location alarms (`X-APPLE-PROXIMITY`) carry a placeholder trigger, `19760401T005545Z`. Norn keeps these alarms but never schedules them, so they never show up as a reminder from 1976.
 - Optional later: a taskbar jump list ("New task"), a Windows widget, and a global hotkey for quick add.
 - Light, dark and high-contrast themes follow the system.
 
@@ -258,7 +260,7 @@ Credentials stay in Credential Manager, the app ships as a signed MSIX, and a co
 
 **Testing**
 
-- **Corpus tests:** real VTODOs exported from Tasks.org, Nextcloud Tasks and Thunderbird, including recurring tasks completed in each client. Every parse and serialize must round-trip byte-for-byte, apart from properties Norn intends to change.
+- **Corpus tests:** real VTODOs exported from Tasks.org, Nextcloud Tasks and Thunderbird, including recurring tasks completed in each client. Every parse and serialize must preserve the meaning of every property Norn doesn't intend to change; formatting may change. A fidelity test checks this for an unchanged round-trip and for each kind of edit, and runs against a Native AOT build ([ADR 0003](adr/0003-ical-net-reads-and-writes.md)).
 - **Recurrence tests:** table-driven next-occurrence cases (2nd Tuesday, last weekday of month, from-completion versus from-due, time zones, DST transitions).
 - **Sync integration tests:** a disposable Nextcloud container (and Radicale, for a second server implementation) run in CI. Tests cover a full sync, offline edits, 412 conflicts and moves.
 - **UI tests:** a small set of WinAppDriver or UI Automation smoke tests. Most logic is tested below the UI.
@@ -294,10 +296,10 @@ M4 is the target: once it's met, Norn replaces Thunderbird for tasks on Windows.
 - **Quick add uses Todoist-style syntax.** See Quick add syntax under UI and UX.
 - **MIT license, public repo on GitHub.** The test corpus comes from a dedicated test list with made-up tasks, so no personal data lands in the repo.
 - **Quick add `{date}` sets the start date.** It defaults to the due date when only a due date is given.
-- **Keep Ical.Net, excluded from trimming, and use it read-only.** Norn parses and expands recurrences with Ical.Net, but writes changes by patching the raw text. See [ADR 0002](adr/0002-ical-net-rooted-and-read-only.md).
+- **Ical.Net reads and writes iCalendar.** It's excluded from trimming, and a fidelity test over the corpus guards against it changing what Norn didn't mean to change. This replaces the earlier read-only decision. See [ADR 0003](adr/0003-ical-net-reads-and-writes.md).
 
 **Open questions**
 
 - [x] How does Tasks.org encode "repeat from completion date" and advance a completed recurring task? Answered by rounds 1 and 2; see Muninn: recurrence.
-- [x] Does Ical.Net work under Native AOT and trimming? Yes, but only when the assembly is excluded from trimming (`TrimmerRootAssembly`). Out of the box it breaks: under Native AOT every RRULE, VALARM and EXDATE fails to parse. Rooted, both trimmed and Native AOT builds produce output identical to JIT, for about 0.5 MB more. Answered Nov 27, 2026 (Ical.Net 5.2.4); see [spikes/IcalNetAot](../spikes/IcalNetAot/README.md) and [ADR 0002](adr/0002-ical-net-rooted-and-read-only.md).
+- [x] Does Ical.Net work under Native AOT and trimming? Yes, but only when the assembly is excluded from trimming (`TrimmerRootAssembly`). Out of the box it breaks: under Native AOT every RRULE, VALARM and EXDATE fails to parse. Rooted, both trimmed and Native AOT builds produce output identical to JIT, for about 0.5 MB more. Answered Nov 27, 2026 (Ical.Net 5.2.4); see [spikes/IcalNetAot](../spikes/IcalNetAot/README.md) and [ADR 0003](adr/0003-ical-net-reads-and-writes.md).
 - [ ] Packaged MSIX: leaning yes, because reminder notifications and the startup task need package identity. Confirm before M2.

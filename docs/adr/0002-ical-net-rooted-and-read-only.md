@@ -4,7 +4,8 @@ Date: 2026-11-27
 
 ## Status
 
-Accepted
+Superseded by [ADR 0003](0003-ical-net-reads-and-writes.md). The trimming findings still
+apply; the read-only rule does not.
 
 ## Context
 
