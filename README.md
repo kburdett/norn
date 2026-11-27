@@ -1,5 +1,7 @@
 # Norn
 
+[![CI](https://github.com/kburdett/norn/actions/workflows/ci.yml/badge.svg)](https://github.com/kburdett/norn/actions/workflows/ci.yml)
+
 A native, offline-first Windows 11 app for CalDAV tasks — the Windows counterpart to
 [Tasks.org](https://tasks.org), syncing cleanly with Nextcloud.
 
