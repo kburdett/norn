@@ -267,7 +267,24 @@ Credentials stay in Credential Manager, the app ships as a signed MSIX, and a co
 
 Finish milestones M1 through M4 for tasks before starting any other module. Each milestone ends at its gate, and M1 deliberately has no UI, so the hard sync and recurrence work comes first.
 
-&#91;embedded content: Norn roadmap · 4 task milestones, then 3 modules\]
+![Norn roadmap: four task milestones, then three modules](roadmap.png)
+
+**Tasks v1**
+
+| Milestone | Scope | Gate |
+| --- | --- | --- |
+| **M1 Sync harness** | Console app, no UI. Discover, pull, push. VTODO corpus tests. | Corpus round-trips cleanly |
+| **M2 Read-only app** | WinUI shell and lists. Smart lists, search. Background sync. | Viewing tasks daily in Norn |
+| **M3 Editing** | Quick add, detail pane. Outbox and conflicts. Recurring complete. | Matches Tasks.org recurrence |
+| **M4 Daily driver** | Reminders, tray. Huginn MCP server. Signed MSIX. | Thunderbird retired for tasks |
+
+**Later**
+
+| Module | Scope |
+| --- | --- |
+| **Calendar** | Day, week and month views. Reuses the iCalendar layer. |
+| **Contacts** | CardDAV address book. Feeds mail autocomplete. |
+| **Mail** | IMAP/SMTP via MailKit. Separate `mail.db`. |
 
 M4 is the target: once it's met, Norn replaces Thunderbird for tasks on Windows. Calendar, contacts and mail follow in that order.
 
@@ -277,10 +294,10 @@ M4 is the target: once it's met, Norn replaces Thunderbird for tasks on Windows.
 - **Quick add uses Todoist-style syntax.** See Quick add syntax under UI and UX.
 - **MIT license, public repo on GitHub.** The test corpus comes from a dedicated test list with made-up tasks, so no personal data lands in the repo.
 - **Quick add `{date}` sets the start date.** It defaults to the due date when only a due date is given.
+- **Keep Ical.Net, excluded from trimming, and use it read-only.** Norn parses and expands recurrences with Ical.Net, but writes changes by patching the raw text. See [ADR 0002](adr/0002-ical-net-rooted-and-read-only.md).
 
 **Open questions**
 
 - [x] How does Tasks.org encode "repeat from completion date" and advance a completed recurring task? Answered by rounds 1 and 2; see Muninn: recurrence.
-- [ ] Does Ical.Net work under Native AOT and trimming? Test this during M1.
-  - *Partly answered (Nov 27, 2026, Ical.Net 5.2.4), see [spikes/IcalNetAot](../spikes/IcalNetAot/README.md):* it isn't trim-annotated and **breaks when trimmed** (VALARM triggers and EXDATE/RDATE fail to parse). Rooting the assembly (`TrimmerRootAssembly`) fixes it for about 0.2 MB, with output identical to JIT. Recurrence results were correct in every case tried. Its serializer reorders properties, so Norn must patch raw text, never write Ical.Net's output back. **Still to do:** a real Native AOT run, which needs the MSVC linker (VS Build Tools with C++).
+- [x] Does Ical.Net work under Native AOT and trimming? Yes, but only when the assembly is excluded from trimming (`TrimmerRootAssembly`). Out of the box it breaks: under Native AOT every RRULE, VALARM and EXDATE fails to parse. Rooted, both trimmed and Native AOT builds produce output identical to JIT, for about 0.5 MB more. Answered Nov 27, 2026 (Ical.Net 5.2.4); see [spikes/IcalNetAot](../spikes/IcalNetAot/README.md) and [ADR 0002](adr/0002-ical-net-rooted-and-read-only.md).
 - [ ] Packaged MSIX: leaning yes, because reminder notifications and the startup task need package identity. Confirm before M2.

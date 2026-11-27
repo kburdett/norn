@@ -34,13 +34,20 @@ proves trim warnings are actually being reported.
 | JIT | n/a | OK | baseline |
 | Trimmed | 7 (all inside Ical.Net) | **8 failures**: `MissingMethodException` creating `Trigger` (any VALARM) and `PeriodList` (EXDATE/RDATE) | differs |
 | Trimmed, Ical.Net rooted | 11 (same patterns, more code kept) | OK | **identical** |
-| Native AOT | not run yet | not run yet | MSVC linker not installed |
+| Native AOT | 7 (same as trimmed; no AOT-specific IL3xxx) | **16 failures**: also `RecurrencePattern`, so every RRULE breaks | differs |
+| Native AOT, Ical.Net rooted | 11 | OK, 5.9 MB exe (vs 5.4 MB unrooted) | **identical** |
 
 - **Ical.Net is not trim/AOT-annotated** (no `IsTrimmable`/`IsAotCompatible`). Its
   serialization layer creates types with `Activator.CreateInstance` and reflects over
   `GetMethods`/`GetInterfaces` (IL2070/2072/2075/2077/2080/2087).
-- **Rooting the assembly fixes trimming** (`<TrimmerRootAssembly Include="Ical.Net" />`) for
-  about 0.2 MB. Its dependency NodaTime (412 KB trimmed) trims cleanly.
+- **Rooting the assembly fixes both** (`<TrimmerRootAssembly Include="Ical.Net" />`), for
+  about 0.2 MB trimmed or 0.5 MB with Native AOT. Its dependency NodaTime trims cleanly.
+- **Native AOT fails worse than trimming** when unrooted: AOT also drops `RecurrencePattern`'s
+  constructor, which the IL trimmer happened to keep. Passing a trimmed build is not proof
+  that AOT works; test the real AOT build.
+- On Windows, Native AOT needs VS Build Tools with the C++ workload, **and**
+  `%ProgramFiles(x86)%\Microsoft Visual Studio\Installer` on PATH (for `vswhere.exe`).
+  Without it the link step fails with "'vswhere.exe' is not recognized".
 - **Recurrence is correct** in every case tried, including the nonexistent 02:30 on
   spring-forward day (moved to 03:30, per RFC 5545).
 - **Re-serializing is not byte-exact**: Ical.Net reorders properties, and the parts inside
