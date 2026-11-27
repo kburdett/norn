@@ -95,7 +95,12 @@ the whole item.
 2026-11-27): no differences in meaning, either unchanged or edited. `GEO:38.897684;-77.036574`
 comes back byte-for-byte (Tasks.org already writes 6 decimal places). Tasks.org syncs a
 location reminder as a bare `GEO` property only: no place name, radius, or arrive/leave
-trigger reaches the server.
+trigger reaches the server. **Confirmed device-only** (Tasks.org on Android): switching the
+reminder from arrival to departure uploaded nothing (the export was identical, DTSTAMP and
+SEQUENCE unchanged). A title edit afterwards did upload (`01-departure-and-title-edit.ics`:
+new SUMMARY, new DTSTAMP, SEQUENCE 0 to 1), still with no arrive/leave data. Tasks.org reads
+Apple Reminders' location alarms (`X-APPLE-PROXIMITY`, `X-APPLE-STRUCTURED-LOCATION`) but
+doesn't act on them, and never writes them (per its own tests).
 
 **Gap:** apart from location, the corpus tasks contain no Tasks.org-specific properties
 (Tasks.org wrote none for these tasks), so the synthetic file only probes the *kinds* of
