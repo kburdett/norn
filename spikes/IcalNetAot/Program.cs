@@ -124,6 +124,52 @@ Run("build", () =>
         report.AppendLine($"  {line}");
 });
 
+// 4. Fidelity: does Ical.Net preserve the meaning of every property it was not asked to change?
+//    Compared with Fidelity.Diff, which does not use Ical.Net.
+var editedProps = new HashSet<string>(StringComparer.Ordinal)
+    { "SUMMARY", "STATUS", "COMPLETED", "PERCENT-COMPLETE", "SEQUENCE", "DTSTAMP", "LAST-MODIFIED" };
+var fidelityInputs = Directory.EnumerateFiles(corpusDir, "*.ics", SearchOption.AllDirectories)
+    .Order(StringComparer.Ordinal)
+    .Select(f => (Name: Path.GetRelativePath(corpusDir, f).Replace('\\', '/'), Text: File.ReadAllText(f)))
+    .Append((Name: Synthetic.Name, Text: Synthetic.Text));
+foreach (var (name, text) in fidelityInputs)
+{
+    Section($"fidelity: {name}");
+    Run(name, () =>
+    {
+        var roundTrip = new CalendarSerializer().SerializeToString(Calendar.Load(text)!)!;
+        var rtDiff = Fidelity.Diff(text, roundTrip, new HashSet<string>());
+        report.AppendLine($"  round-trip: {rtDiff.Count} differences");
+        foreach (var d in rtDiff) report.AppendLine($"    {d}");
+
+        // A realistic Norn edit: complete every task.
+        var cal = Calendar.Load(text)!;
+        foreach (var todo in cal.Todos)
+        {
+            todo.Summary += " *";
+            todo.Status = "COMPLETED";
+            todo.Completed = new CalDateTime(2026, 11, 28, 12, 0, 0, "UTC");
+            todo.PercentComplete = 100;
+            todo.Sequence++;
+        }
+        var edited = new CalendarSerializer().SerializeToString(cal)!;
+        var edDiff = Fidelity.Diff(text, edited, editedProps);
+        var unexpected = edDiff.Where(d => !d.StartsWith("(expected)", StringComparison.Ordinal)).ToList();
+        report.AppendLine($"  edit: {unexpected.Count} unexpected, {edDiff.Count - unexpected.Count} expected");
+        foreach (var d in unexpected) report.AppendLine($"    {d}");
+        if (name == Synthetic.Name)
+            foreach (var d in edDiff.Except(unexpected)) report.AppendLine($"    {d}");
+
+        if (Environment.GetEnvironmentVariable("SPIKE_DUMP_DIR") is { } dumpDir && name == Synthetic.Name)
+        {
+            Directory.CreateDirectory(Path.Combine(dumpDir, "synthetic"));
+            File.WriteAllText(Path.Combine(dumpDir, "synthetic", "input.ics"), text);
+            File.WriteAllText(Path.Combine(dumpDir, "synthetic", "roundtrip.ics"), roundTrip);
+            File.WriteAllText(Path.Combine(dumpDir, "synthetic", "edited.ics"), edited);
+        }
+    });
+}
+
 report.AppendLine().AppendLine($"failures={failures}");
 Console.Write(report.ToString());
 return failures == 0 ? 0 : 1;

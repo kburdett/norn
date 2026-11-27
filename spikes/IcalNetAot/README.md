@@ -54,5 +54,47 @@ proves trim warnings are actually being reported.
   RRULE. The meaning is preserved, but writing its output back would churn every task on the
   server. This confirms the design: Norn reads with Ical.Net and patches the raw text itself.
 - `RecurrenceRules` (plural) is obsolete in 5.2; use `RecurrenceRule`.
+
+## Fidelity: does Ical.Net keep the meaning of what it wasn't asked to change?
+
+`Fidelity.cs` compares two iCalendar texts with its own small parser (not Ical.Net). It
+ignores property order, line folding, name case and parameter quoting, and reports every
+property whose meaning changed, appeared or vanished. Two scenarios per input: an unchanged
+round-trip, and an edit that completes every task (SUMMARY, STATUS, COMPLETED,
+PERCENT-COMPLETE, SEQUENCE). Inputs: the 8 corpus files, plus a **hand-written** file of
+edge cases (`Synthetic` in `Fidelity.cs`). The results are identical under JIT and rooted Native AOT.
+
+**Real corpus (Tasks.org, Thunderbird, Nextcloud):** the only change in every file is the
+order of RRULE parts inside VTIMEZONE (`BYMONTH=11;BYDAY=1SU` becomes `BYDAY=1SU;BYMONTH=11`),
+which RFC 5545 treats as equivalent. Every VTODO property keeps its meaning, in both
+scenarios: `X-NORN-TEST`, `X-MOZ-GENERATION`, CATEGORIES split over several lines, Tasks.org's
+VALARM description, `:01` seconds, and `RELATED-TO;RELTYPE=PARENT`. Edits changed only the
+properties that were set. DTSTAMP and LAST-MODIFIED are not touched automatically.
+
+**Synthetic edge cases:**
+
+| Change | Meaning preserved? |
+| --- | --- |
+| RRULE parts reordered (`BYDAY=MO,WE;WKST=SU;COUNT=10` becomes `WKST=SU;COUNT=10;BYDAY=MO,WE`) | Yes (FREQ stays first, as RFC 5545 requires) |
+| `GEO:40.7128;-74.0060` becomes `GEO:40.712800;-74.006000` | Yes (same number) |
+| `DUE;VALUE=DATE-TIME;TZID=...` loses `VALUE=DATE-TIME` | Yes (it's the default) |
+| `x-lowercase-prop` becomes `X-LOWERCASE-PROP` | Yes (names are case-insensitive) |
+| `X-TEST-PARAMS;OTHER=1,2` becomes `OTHER="1,2"` | **No**: two parameter values become one value containing a comma |
+
+Preserved: an unknown component (`BEGIN:X-NORN-UNKNOWN`), `X-` properties with parameters,
+unknown parameters on standard properties (`LOCATION;X-CUSTOM-PARAM=keep`), quoted parameters
+containing `:` and `;`, escaped text, multiple CATEGORIES/COMMENT/RELATED-TO lines, absolute
+and relative alarms, an undefined TZID, floating times, and `X-APPLE-SORT-ORDER` /
+`X-OC-HIDESUBTASKS`. Long UTF-8 lines with emoji are refolded at 75 octets without splitting
+characters. Every line is rewritten in alphabetical property order, so any edit reformats
+the whole item.
+
+**Gap:** the corpus tasks contain no Tasks.org-specific properties (Tasks.org wrote none for
+these tasks), so the synthetic file only probes the *kinds* of things clients write. A
+capture round using Tasks.org's own features would close the gap.
+
+**Pitfall found while building the comparer:** stripping parameter quotes made `OTHER=1,2`
+and `OTHER="1,2"` look equal. The comparer now keeps value boundaries. Inspect the raw output
+too, not just the comparer's verdict.
 - Pitfall: `AnalysisLevel=none` sets the ILLink warning level to 0 and **silently hides every
   trim warning**. Never use it in Norn projects.
