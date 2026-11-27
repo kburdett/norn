@@ -63,7 +63,7 @@ proves trim warnings are actually being reported.
 ignores property order, line folding, name case and parameter quoting, and reports every
 property whose meaning changed, appeared or vanished. Two scenarios per input: an unchanged
 round-trip, and an edit that completes every task (SUMMARY, STATUS, COMPLETED,
-PERCENT-COMPLETE, SEQUENCE). Inputs: the 8 corpus files, plus a **hand-written** file of
+PERCENT-COMPLETE, SEQUENCE). Inputs: the corpus files, plus a **hand-written** file of
 edge cases (`Synthetic` in `Fidelity.cs`). The results are identical under JIT and rooted Native AOT.
 
 **Real corpus (Tasks.org, Thunderbird, Nextcloud):** the only change in every file is the
@@ -91,9 +91,15 @@ and relative alarms, an undefined TZID, floating times, and `X-APPLE-SORT-ORDER`
 characters. Every line is rewritten in alphabetical property order, so any edit reformats
 the whole item.
 
-**Gap:** the corpus tasks contain no Tasks.org-specific properties (Tasks.org wrote none for
-these tasks), so the synthetic file only probes the *kinds* of things clients write. A
-capture round using Tasks.org's own features would close the gap.
+**Round 4, Tasks.org location reminder** (`round-4/00-location-reminder.ics`, added
+2026-11-27): no differences in meaning, either unchanged or edited. `GEO:38.897684;-77.036574`
+comes back byte-for-byte (Tasks.org already writes 6 decimal places). Tasks.org syncs a
+location reminder as a bare `GEO` property only: no place name, radius, or arrive/leave
+trigger reaches the server.
+
+**Gap:** apart from location, the corpus tasks contain no Tasks.org-specific properties
+(Tasks.org wrote none for these tasks), so the synthetic file only probes the *kinds* of
+things clients write. Captures of Tasks.org's other features would close the gap.
 
 **Pitfall found while building the comparer:** stripping parameter quotes made `OTHER=1,2`
 and `OTHER="1,2"` look equal. The comparer now keeps value boundaries. Inspect the raw output
