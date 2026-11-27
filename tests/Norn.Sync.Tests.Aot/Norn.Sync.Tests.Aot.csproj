@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Runs the fidelity checks (ADR 0003) as a Native AOT app, so they test Ical.Net the way Norn
+    ships it. xUnit can't run under Native AOT, so this compiles the same check files as
+    Norn.Sync.Tests/Fidelity and runs them from Main.
+
+      dotnet publish tests/Norn.Sync.Tests.Aot -c Release -r win-x64 -o out/fidelity-aot
+      out/fidelity-aot/Norn.Sync.Tests.Aot.exe
+
+    Exit code 0 means every check passed.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <PublishAot>true</PublishAot>
+    <!-- Ical.Net's trim warnings are known (ADR 0003). They arrive as one IL2104 ("assembly
+         produced trim warnings"): keep it visible as a warning, but don't fail the publish.
+         Every other trim/AOT warning is still an error. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2104</WarningsNotAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Norn.Core\Norn.Core.csproj" />
+    <TrimmerRootAssembly Include="Ical.Net" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Norn.Sync.Tests\Fidelity\IcsComparer.cs;..\Norn.Sync.Tests\Fidelity\TodoEdits.cs;..\Norn.Sync.Tests\Fidelity\KnownLosses.cs;..\Norn.Sync.Tests\Fidelity\FidelityChecks.cs" LinkBase="Fidelity" />
+    <None Include="..\corpus\**\*.ics" LinkBase="corpus" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\fixtures\**\*.ics" LinkBase="fixtures" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

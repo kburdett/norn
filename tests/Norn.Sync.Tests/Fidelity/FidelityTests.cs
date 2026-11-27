@@ -1,0 +1,53 @@
+namespace Norn.Sync.Tests.Fidelity;
+
+/// <summary>
+/// ADR 0003: Ical.Net must keep the meaning of every property Norn doesn't mean to change.
+/// The same checks also run as a Native AOT app (Norn.Sync.Tests.Aot).
+/// </summary>
+public class FidelityTests
+{
+    private static readonly IReadOnlyList<FidelityInput> Inputs = FidelityChecks.LoadInputs(AppContext.BaseDirectory);
+
+    public static TheoryData<string> InputNames()
+    {
+        var data = new TheoryData<string>();
+        foreach (var input in Inputs) data.Add(input.Name);
+        return data;
+    }
+
+    public static TheoryData<string, string> InputsAndEdits()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (var input in Inputs)
+        {
+            foreach (var edit in TodoEdits.All) data.Add(input.Name, edit.Name);
+        }
+        return data;
+    }
+
+    [Fact]
+    public void InputsIncludeCorpusAndFixtures()
+    {
+        Assert.Contains(Inputs, i => i.Name.StartsWith("corpus/", StringComparison.Ordinal));
+        Assert.Contains(Inputs, i => i.Name.StartsWith("fixtures/", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [MemberData(nameof(InputNames))]
+    public void RoundTripKeepsMeaning(string input)
+    {
+        AssertNoFailures(FidelityChecks.CheckRoundTrip(Find(input)));
+    }
+
+    [Theory]
+    [MemberData(nameof(InputsAndEdits))]
+    public void EditChangesOnlyItsOwnProperties(string input, string edit)
+    {
+        AssertNoFailures(FidelityChecks.CheckEdit(Find(input), TodoEdits.Get(edit)));
+    }
+
+    private static FidelityInput Find(string name) => Inputs.Single(i => i.Name == name);
+
+    private static void AssertNoFailures(IReadOnlyList<string> failures) =>
+        Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+}

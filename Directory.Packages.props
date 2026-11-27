@@ -4,6 +4,8 @@
   </PropertyGroup>
 
   <ItemGroup Label="iCalendar">
+    <!-- Pinned (ADR 0003). An upgrade must pass the fidelity tests, including the Native AOT
+         run (tests/Norn.Sync.Tests.Aot), before it merges. -->
     <PackageVersion Include="Ical.Net" Version="5.2.4" />
   </ItemGroup>
 

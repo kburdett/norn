@@ -59,6 +59,11 @@ proves trim warnings are actually being reported.
 
 ## Fidelity: does Ical.Net keep the meaning of what it wasn't asked to change?
 
+> This check now lives in the test suite (`tests/Norn.Sync.Tests/Fidelity`, plus the Native
+> AOT runner `tests/Norn.Sync.Tests.Aot`), with a stricter comparer. It found one more loss
+> that the spike missed: Apple Reminders' `X-APPLE-STRUCTURED-LOCATION;VALUE=URI` value gets
+> its comma escaped. See `KnownLosses.cs`.
+
 `Fidelity.cs` compares two iCalendar texts with its own small parser (not Ical.Net). It
 ignores property order, line folding, name case and parameter quoting, and reports every
 property whose meaning changed, appeared or vanished. Two scenarios per input: an unchanged

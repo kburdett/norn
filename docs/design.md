@@ -216,7 +216,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 
 - Closing the window keeps Norn in the system tray. An optional startup task launches it minimized.
 - Reminders use Windows App SDK app notifications, with Complete and Snooze actions.
-- Apple Reminders' location alarms (`X-APPLE-PROXIMITY`) carry a placeholder trigger, `19760401T005545Z`. Norn keeps these alarms but never schedules them, so they never show up as a reminder from 1976.
+- Apple Reminders' location alarms (`X-APPLE-PROXIMITY`) carry a placeholder trigger, `19760401T005545Z`. Norn keeps these alarms but never schedules them, so they never show up as a reminder from 1976. Known issue: when Norn saves such a task, Ical.Net escapes the comma in the alarm's `geo:` URI, which may break the location for Apple Reminders. It's accepted and tracked in `tests/Norn.Sync.Tests/Fidelity/KnownLosses.cs`.
 - Optional later: a taskbar jump list ("New task"), a Windows widget, and a global hotkey for quick add.
 - Light, dark and high-contrast themes follow the system.
 

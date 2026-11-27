@@ -14,6 +14,8 @@
   <!-- Real-world VTODO captures from Tasks.org / Nextcloud / Thunderbird (see docs/design.md). -->
   <ItemGroup>
     <None Include="..\corpus\**\*.ics" LinkBase="corpus" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Hand-written edge cases, not captured from any client. -->
+    <None Include="..\fixtures\**\*.ics" LinkBase="fixtures" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
