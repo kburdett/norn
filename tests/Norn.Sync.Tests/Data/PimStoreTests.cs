@@ -1,0 +1,105 @@
+using Microsoft.Data.Sqlite;
+using Norn.Data;
+
+namespace Norn.Sync.Tests.Data;
+
+public sealed class PimStoreTests : IDisposable
+{
+    private readonly TempDatabase _db = new();
+    private readonly PimStore _store;
+    private readonly StoredCalendar _list;
+
+    public PimStoreTests()
+    {
+        _store = PimStore.Open(_db.Path);
+        var account = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn", null, null);
+        _list = _store.UpsertCollection(account.Id, "/cal/tasks/", "Tasks", "#4D7071FF", true, false, false);
+    }
+
+    public void Dispose()
+    {
+        _store.Dispose();
+        _db.Dispose();
+    }
+
+    private static ItemFromServer Item(string name, string etag, string summary) =>
+        new($"/cal/tasks/{name}.ics", etag, TestIcs.Todo(name, summary));
+
+    [Fact]
+    public void MigratesToTheLatestSchemaAndReopens()
+    {
+        Assert.Equal(PimStore.LatestSchemaVersion, _store.SchemaVersion);
+        _store.Dispose();
+        using var reopened = PimStore.Open(_db.Path);
+        Assert.Equal(PimStore.LatestSchemaVersion, reopened.SchemaVersion);
+    }
+
+    [Fact]
+    public void RefusesADatabaseFromANewerNorn()
+    {
+        using (var connection = new SqliteConnection($"Data Source={_db.Path};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = $"PRAGMA user_version = {PimStore.LatestSchemaVersion + 1}";
+            command.ExecuteNonQuery();
+        }
+        var ex = Assert.Throws<InvalidOperationException>(() => PimStore.Open(_db.Path));
+        Assert.Contains("newer version of Norn", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AddsUpdatesAndDeletesInOnePullWithTheNewSyncState()
+    {
+        _store.ApplyPull(_list.Id, [Item("a", "\"1\"", "A"), Item("b", "\"1\"", "B")], [], new CollectionSyncState("t1", "c1"));
+        var applied = _store.ApplyPull(_list.Id, [Item("a", "\"2\"", "A edited")], ["/cal/tasks/b.ics"], new CollectionSyncState("t2", "c2"));
+
+        Assert.Equal(new PullApplied(Added: 0, Updated: 1, Deleted: 1, SkippedLocalChanges: 0, ParseErrors: 0), applied);
+        var states = _store.GetItemStates(_list.Id);
+        Assert.Equal(["/cal/tasks/a.ics"], states.Keys);
+        Assert.Equal("\"2\"", states["/cal/tasks/a.ics"].ETag);
+        Assert.Equal("A edited", Assert.Single(_store.GetTasks()).Summary);
+
+        var list = _store.GetCollection(_list.AccountId, _list.Href)!;
+        Assert.Equal(("t2", "c2"), (list.SyncToken, list.CTag));
+        Assert.NotNull(list.LastSyncedAt);
+    }
+
+    [Fact]
+    public void NeverOverwritesOrDeletesAnItemWithLocalChanges()
+    {
+        _store.ApplyPull(_list.Id, [Item("a", "\"1\"", "A"), Item("b", "\"1\"", "B")], [], new CollectionSyncState("t1", null));
+        _store.SetLocalState(_list.Id, "/cal/tasks/a.ics", "dirty");
+        _store.SetLocalState(_list.Id, "/cal/tasks/b.ics", "dirty");
+
+        var applied = _store.ApplyPull(_list.Id, [Item("a", "\"2\"", "Server edit")], ["/cal/tasks/b.ics"], new CollectionSyncState("t2", null));
+
+        Assert.Equal(2, applied.SkippedLocalChanges);
+        var states = _store.GetItemStates(_list.Id);
+        Assert.Equal("\"1\"", states["/cal/tasks/a.ics"].ETag);
+        Assert.True(states.ContainsKey("/cal/tasks/b.ics"));
+        Assert.DoesNotContain(_store.GetTasks(), t => t.Summary == "Server edit");
+    }
+
+    [Fact]
+    public void StoresAnItemThatCannotBeParsedWithItsError()
+    {
+        var applied = _store.ApplyPull(_list.Id, [new ItemFromServer("/cal/tasks/bad.ics", "\"1\"", "not iCalendar")], [], new CollectionSyncState("t1", null));
+
+        Assert.Equal(1, applied.ParseErrors);
+        Assert.Equal(1, applied.Added);
+        Assert.NotNull(Assert.Single(_store.GetTasks()).ParseError);
+    }
+
+    [Fact]
+    public void CollectionMetadataUpdatesWithoutLosingSyncState()
+    {
+        _store.ApplyPull(_list.Id, [], [], new CollectionSyncState("t1", "c1"));
+        var renamed = _store.UpsertCollection(_list.AccountId, _list.Href, "Renamed", null, true, true, true);
+
+        Assert.Equal(_list.Id, renamed.Id);
+        Assert.Equal("Renamed", renamed.DisplayName);
+        Assert.True(renamed.IsReadOnly);
+        Assert.Equal("t1", renamed.SyncToken);
+    }
+}

@@ -77,7 +77,7 @@ public static class CalDavDiscovery
                 continue;
             }
 
-            var principal = DavXml.ParseMultiStatus(result.Body, result.Url)
+            var principal = DavXml.ParseMultiStatus(result.Body, result.Url).Responses
                 .Select(r => DavXml.HrefIn(r[DavNames.CurrentUserPrincipal], result.Url))
                 .FirstOrDefault(u => u is not null);
             if (principal is not null) return principal;
@@ -93,7 +93,7 @@ public static class CalDavDiscovery
     {
         var result = await client.PropfindAsync(principal, depth: 0, HomeQuery, cancellationToken).ConfigureAwait(false);
         EnsureMultiStatus(client, result, "reading the calendar home");
-        return DavXml.ParseMultiStatus(result.Body, result.Url)
+        return DavXml.ParseMultiStatus(result.Body, result.Url).Responses
             .Select(r => DavXml.HrefIn(r[DavNames.CalendarHomeSet], result.Url))
             .FirstOrDefault(u => u is not null)
             ?? throw new CalDavException($"The server didn't say where the calendars are (no calendar-home-set on {principal}).");
@@ -104,7 +104,7 @@ public static class CalDavDiscovery
         var result = await client.PropfindAsync(home, depth: 1, CalendarsQuery, cancellationToken).ConfigureAwait(false);
         EnsureMultiStatus(client, result, "listing calendars");
 
-        return DavXml.ParseMultiStatus(result.Body, result.Url)
+        return DavXml.ParseMultiStatus(result.Body, result.Url).Responses
             .Where(r => r[DavNames.ResourceType]?.Element(DavNames.Calendar) is not null)
             .Select(ToCalendar)
             .OrderBy(c => c.DisplayName ?? c.Url.AbsolutePath, StringComparer.CurrentCultureIgnoreCase)

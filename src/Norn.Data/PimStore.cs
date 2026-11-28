@@ -1,0 +1,398 @@
+using System.Globalization;
+using Microsoft.Data.Sqlite;
+using Norn.Core.Ics;
+
+namespace Norn.Data;
+
+/// <summary>An account as stored.</summary>
+public sealed record StoredAccount(long Id, string DisplayName, Uri ServerUrl, string UserName);
+
+/// <summary>A CalDAV collection (task list or calendar) as stored, with the sync state Norn last reached.</summary>
+public sealed record StoredCalendar(
+    long Id,
+    long AccountId,
+    string Href,
+    string? DisplayName,
+    string? Color,
+    bool SupportsTasks,
+    bool SupportsEvents,
+    bool IsReadOnly,
+    string? SyncToken,
+    string? CTag,
+    string? LastSyncedAt);
+
+/// <summary>What Norn knows about an item without loading it: enough to decide whether to fetch it.</summary>
+public sealed record ItemState(long Id, string Href, string? ETag, string LocalState)
+{
+    /// <summary>The item has local changes not yet pushed; a pull must not overwrite it.</summary>
+    public bool HasLocalChanges => LocalState != "clean";
+}
+
+/// <summary>A server copy of an item to store.</summary>
+public sealed record ItemFromServer(string Href, string ETag, string RawIcs);
+
+/// <summary>A collection's sync state after a pull.</summary>
+public sealed record CollectionSyncState(string? SyncToken, string? CTag);
+
+/// <summary>A task row with its list, for display.</summary>
+public sealed record StoredTask(
+    string ListName,
+    string? Summary,
+    string? Status,
+    int? Priority,
+    string? Due,
+    string? Start,
+    string? RecurrenceRule,
+    string? ParentUid,
+    string? Uid,
+    string Categories,
+    string? ParseError);
+
+/// <summary>What <see cref="PimStore.ApplyPull"/> did.</summary>
+public sealed record PullApplied(int Added, int Updated, int Deleted, int SkippedLocalChanges, int ParseErrors);
+
+/// <summary>
+/// The local store for tasks, calendars and contacts (<c>pim.db</c>). The raw iCalendar text is
+/// authoritative; parsed columns are derived from it.
+/// </summary>
+/// <remarks>
+/// One connection, used from one thread at a time. The design's single-writer queue with
+/// separate read connections comes with the app (M2); the sync harness doesn't need it.
+/// </remarks>
+public sealed class PimStore : IDisposable
+{
+    private readonly SqliteConnection _connection;
+
+    private PimStore(SqliteConnection connection) => _connection = connection;
+
+    /// <summary>Opens (creating if needed) the database at <paramref name="path"/> and migrates it.</summary>
+    public static PimStore Open(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (directory is not null) Directory.CreateDirectory(directory);
+
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = path,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = false,
+        }.ToString());
+        try
+        {
+            connection.Open();
+            Execute(connection, "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+            Migrate(connection);
+            return new PimStore(connection);
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>The schema version (<c>PRAGMA user_version</c>).</summary>
+    public int SchemaVersion => Convert.ToInt32(Scalar("PRAGMA user_version"), CultureInfo.InvariantCulture);
+
+    public static int LatestSchemaVersion => Migrations.All.Count;
+
+    public StoredAccount UpsertAccount(Uri serverUrl, string userName, Uri? principalUrl, Uri? calendarHomeUrl)
+    {
+        ArgumentNullException.ThrowIfNull(serverUrl);
+        ArgumentException.ThrowIfNullOrEmpty(userName);
+        var displayName = $"{userName}@{serverUrl.Host}";
+        using var command = Command("""
+            INSERT INTO accounts (display_name, server_url, user_name, principal_url, calendar_home_url)
+            VALUES ($name, $server, $user, $principal, $home)
+            ON CONFLICT (server_url, user_name) DO UPDATE SET
+                principal_url = excluded.principal_url,
+                calendar_home_url = excluded.calendar_home_url
+            RETURNING id
+            """,
+            ("$name", displayName), ("$server", serverUrl.AbsoluteUri), ("$user", userName),
+            ("$principal", principalUrl?.AbsoluteUri), ("$home", calendarHomeUrl?.AbsoluteUri));
+        var id = (long)command.ExecuteScalar()!;
+        return new StoredAccount(id, displayName, serverUrl, userName);
+    }
+
+    /// <summary>Adds or updates a collection's metadata. Its sync state is left as it was.</summary>
+    public StoredCalendar UpsertCollection(
+        long accountId, string href, string? displayName, string? color,
+        bool supportsTasks, bool supportsEvents, bool isReadOnly)
+    {
+        using (var command = Command("""
+            INSERT INTO collections (account_id, href, display_name, color, supports_vtodo, supports_vevent, read_only)
+            VALUES ($account, $href, $name, $color, $tasks, $events, $ro)
+            ON CONFLICT (account_id, href) DO UPDATE SET
+                display_name = excluded.display_name,
+                color = excluded.color,
+                supports_vtodo = excluded.supports_vtodo,
+                supports_vevent = excluded.supports_vevent,
+                read_only = excluded.read_only
+            """,
+            ("$account", accountId), ("$href", href), ("$name", displayName), ("$color", color),
+            ("$tasks", supportsTasks), ("$events", supportsEvents), ("$ro", isReadOnly)))
+        {
+            command.ExecuteNonQuery();
+        }
+        return GetCollection(accountId, href)!;
+    }
+
+    public StoredCalendar? GetCollection(long accountId, string href)
+    {
+        using var command = Command("""
+            SELECT id, account_id, href, display_name, color, supports_vtodo, supports_vevent, read_only,
+                   sync_token, ctag, last_synced_at
+            FROM collections WHERE account_id = $account AND href = $href
+            """, ("$account", accountId), ("$href", href));
+        using var reader = command.ExecuteReader();
+        return reader.Read()
+            ? new StoredCalendar(
+                reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2), NullableString(reader, 3), NullableString(reader, 4),
+                reader.GetBoolean(5), reader.GetBoolean(6), reader.GetBoolean(7),
+                NullableString(reader, 8), NullableString(reader, 9), NullableString(reader, 10))
+            : null;
+    }
+
+    /// <summary>Every item Norn has for the collection, keyed by href.</summary>
+    public Dictionary<string, ItemState> GetItemStates(long collectionId)
+    {
+        using var command = Command(
+            "SELECT id, href, etag, local_state FROM items WHERE collection_id = $collection",
+            ("$collection", collectionId));
+        using var reader = command.ExecuteReader();
+        var states = new Dictionary<string, ItemState>(StringComparer.Ordinal);
+        while (reader.Read())
+        {
+            var state = new ItemState(reader.GetInt64(0), reader.GetString(1), NullableString(reader, 2), reader.GetString(3));
+            states[state.Href] = state;
+        }
+        return states;
+    }
+
+    /// <summary>
+    /// Stores a pull's results in one transaction: server copies, deletions, and the collection's
+    /// new sync state. The sync state only advances if everything else was stored, so an
+    /// interrupted pull simply repeats. Items with local changes are never overwritten or deleted.
+    /// </summary>
+    public PullApplied ApplyPull(
+        long collectionId,
+        IReadOnlyCollection<ItemFromServer> changed,
+        IReadOnlyCollection<string> deletedHrefs,
+        CollectionSyncState newState)
+    {
+        ArgumentNullException.ThrowIfNull(changed);
+        ArgumentNullException.ThrowIfNull(deletedHrefs);
+        ArgumentNullException.ThrowIfNull(newState);
+
+        var existing = GetItemStates(collectionId);
+        int added = 0, updated = 0, deleted = 0, skipped = 0, parseErrors = 0;
+        var now = Now();
+
+        using var transaction = _connection.BeginTransaction();
+        foreach (var item in changed)
+        {
+            existing.TryGetValue(item.Href, out var current);
+            if (current is { HasLocalChanges: true })
+            {
+                skipped++;
+                continue;
+            }
+
+            ParsedItem? parsed = null;
+            string? parseError = null;
+            try
+            {
+                parsed = IcsItemParser.Parse(item.RawIcs);
+            }
+            catch (FormatException ex)
+            {
+                parseError = ex.Message;
+                parseErrors++;
+            }
+
+            long itemId;
+            using (var upsert = Command("""
+                INSERT INTO items (collection_id, href, etag, uid, component, raw_ics, local_state, parse_error, server_modified)
+                VALUES ($collection, $href, $etag, $uid, $component, $raw, 'clean', $error, $now)
+                ON CONFLICT (collection_id, href) DO UPDATE SET
+                    etag = excluded.etag, uid = excluded.uid, component = excluded.component,
+                    raw_ics = excluded.raw_ics, parse_error = excluded.parse_error,
+                    server_modified = excluded.server_modified
+                RETURNING id
+                """,
+                ("$collection", collectionId), ("$href", item.Href), ("$etag", item.ETag),
+                ("$uid", parsed?.Uid), ("$component", parsed?.Component), ("$raw", item.RawIcs),
+                ("$error", parseError), ("$now", now)))
+            {
+                upsert.Transaction = transaction;
+                itemId = (long)upsert.ExecuteScalar()!;
+            }
+
+            WriteTask(transaction, itemId, parsed?.Task);
+            if (current is null) added++;
+            else updated++;
+        }
+
+        foreach (var href in deletedHrefs)
+        {
+            if (!existing.TryGetValue(href, out var current)) continue;
+            if (current.HasLocalChanges)
+            {
+                skipped++;
+                continue;
+            }
+            using var delete = Command("DELETE FROM items WHERE id = $id", ("$id", current.Id));
+            delete.Transaction = transaction;
+            deleted += delete.ExecuteNonQuery();
+        }
+
+        using (var state = Command("""
+            UPDATE collections SET sync_token = $token, ctag = $ctag, last_synced_at = $now WHERE id = $id
+            """, ("$token", newState.SyncToken), ("$ctag", newState.CTag), ("$now", now), ("$id", collectionId)))
+        {
+            state.Transaction = transaction;
+            state.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+        return new PullApplied(added, updated, deleted, skipped, parseErrors);
+    }
+
+    /// <summary>Forgets a collection's sync state, so the next pull fetches everything.</summary>
+    public void ResetSyncState(long collectionId)
+    {
+        using var command = Command("UPDATE collections SET sync_token = NULL, ctag = NULL WHERE id = $id", ("$id", collectionId));
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>Marks an item as locally changed. Used by tests until Norn has local edits (M3).</summary>
+    public void SetLocalState(long collectionId, string href, string localState)
+    {
+        using var command = Command(
+            "UPDATE items SET local_state = $state WHERE collection_id = $collection AND href = $href",
+            ("$state", localState), ("$collection", collectionId), ("$href", href));
+        if (command.ExecuteNonQuery() != 1) throw new InvalidOperationException($"No item {href} in collection {collectionId}.");
+    }
+
+    public void LogSync(long? collectionId, DateTimeOffset started, string result, string? detail)
+    {
+        using var command = Command("""
+            INSERT INTO sync_log (collection_id, started, finished, result, detail)
+            VALUES ($collection, $started, $finished, $result, $detail)
+            """,
+            ("$collection", collectionId), ("$started", Format(started)), ("$finished", Now()),
+            ("$result", result), ("$detail", detail));
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>All stored tasks with their list name, ordered for display.</summary>
+    public IReadOnlyList<StoredTask> GetTasks()
+    {
+        using var command = Command("""
+            SELECT COALESCE(c.display_name, c.href), t.summary, t.status, t.priority, t.due, t.dtstart, t.rrule,
+                   t.parent_uid, i.uid, COALESCE(t.categories, ''), i.parse_error
+            FROM items i
+            JOIN collections c ON c.id = i.collection_id
+            LEFT JOIN tasks t ON t.item_id = i.id
+            WHERE i.component = 'VTODO' OR i.parse_error IS NOT NULL
+            ORDER BY 1, t.status = 'COMPLETED', t.due IS NULL, t.due, t.summary
+            """);
+        using var reader = command.ExecuteReader();
+        var tasks = new List<StoredTask>();
+        while (reader.Read())
+        {
+            tasks.Add(new StoredTask(
+                reader.GetString(0), NullableString(reader, 1), NullableString(reader, 2),
+                reader.IsDBNull(3) ? null : reader.GetInt32(3), NullableString(reader, 4), NullableString(reader, 5),
+                NullableString(reader, 6), NullableString(reader, 7), NullableString(reader, 8),
+                reader.GetString(9), NullableString(reader, 10)));
+        }
+        return tasks;
+    }
+
+    public void Dispose() => _connection.Dispose();
+
+    private void WriteTask(SqliteTransaction transaction, long itemId, TaskFields? task)
+    {
+        if (task is null)
+        {
+            using var delete = Command("DELETE FROM tasks WHERE item_id = $id", ("$id", itemId));
+            delete.Transaction = transaction;
+            delete.ExecuteNonQuery();
+            return;
+        }
+
+        using var command = Command("""
+            INSERT OR REPLACE INTO tasks (item_id, summary, description, status, priority,
+                due, due_tzid, due_utc, dtstart, dtstart_tzid, dtstart_utc,
+                completed_utc, percent_complete, parent_uid, rrule, categories, sort_order)
+            VALUES ($id, $summary, $description, $status, $priority,
+                $due, $dueTz, $dueUtc, $start, $startTz, $startUtc,
+                $completed, $percent, $parent, $rrule, $categories, $sort)
+            """,
+            ("$id", itemId), ("$summary", task.Summary), ("$description", task.Description),
+            ("$status", task.Status), ("$priority", task.Priority),
+            ("$due", task.Due?.Value), ("$dueTz", task.Due?.TzId), ("$dueUtc", task.Due?.Utc),
+            ("$start", task.Start?.Value), ("$startTz", task.Start?.TzId), ("$startUtc", task.Start?.Utc),
+            ("$completed", task.CompletedUtc), ("$percent", task.PercentComplete), ("$parent", task.ParentUid),
+            ("$rrule", task.RecurrenceRule),
+            ("$categories", task.Categories.Count == 0 ? null : string.Join('\n', task.Categories)),
+            ("$sort", task.SortOrder));
+        command.Transaction = transaction;
+        command.ExecuteNonQuery();
+    }
+
+    private static void Migrate(SqliteConnection connection)
+    {
+        using var versionCommand = connection.CreateCommand();
+        versionCommand.CommandText = "PRAGMA user_version";
+        var version = Convert.ToInt32(versionCommand.ExecuteScalar(), CultureInfo.InvariantCulture);
+        if (version > Migrations.All.Count)
+        {
+            throw new InvalidOperationException(
+                $"The database is from a newer version of Norn (schema {version}; this version knows up to {Migrations.All.Count}).");
+        }
+
+        for (var next = version + 1; next <= Migrations.All.Count; next++)
+        {
+            using var transaction = connection.BeginTransaction();
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            // PRAGMA can't take a parameter; the value is an integer we control.
+            command.CommandText = Migrations.All[next - 1] + $"\nPRAGMA user_version = {next.ToString(CultureInfo.InvariantCulture)};";
+            command.ExecuteNonQuery();
+            transaction.Commit();
+        }
+    }
+
+    private SqliteCommand Command(string sql, params (string Name, object? Value)[] parameters)
+    {
+        var command = _connection.CreateCommand();
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value ?? DBNull.Value);
+        return command;
+    }
+
+    private object? Scalar(string sql)
+    {
+        using var command = Command(sql);
+        return command.ExecuteScalar();
+    }
+
+    private static void Execute(SqliteConnection connection, string sql)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+
+    private static string? NullableString(SqliteDataReader reader, int ordinal) =>
+        reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
+
+    private static string Now() => Format(DateTimeOffset.UtcNow);
+
+    private static string Format(DateTimeOffset value) =>
+        value.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+}

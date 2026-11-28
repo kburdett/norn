@@ -4,4 +4,8 @@
     <ProjectReference Include="..\Norn.Core\Norn.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
+
 </Project>

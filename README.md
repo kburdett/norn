@@ -33,11 +33,19 @@ out/fidelity-aot/Norn.Sync.Tests.Aot.exe
 A console app for trying Norn's CalDAV code against a real server (milestone 1):
 
 ```sh
+# Find the account's task lists
 dotnet run --project src/Norn.Sync.Harness -- discover https://cloud.example.com --user alex
+
+# Pull every task list into a local database (repeat to pull only what changed; --full to re-list)
+dotnet run --project src/Norn.Sync.Harness -- pull https://cloud.example.com --user alex
+
+# Print what's stored
+dotnet run --project src/Norn.Sync.Harness -- tasks
 ```
 
 The password is read from `NORN_PASSWORD` or prompted for; it's never accepted as an argument.
-For Nextcloud, use an app password. HTTPS is required, except to `localhost`.
+For Nextcloud, use an app password. HTTPS is required, except to `localhost`. The harness keeps
+its own database (`%LOCALAPPDATA%\Norn\harness\pim.db` by default, or `--db <path>`).
 
 ## License
 

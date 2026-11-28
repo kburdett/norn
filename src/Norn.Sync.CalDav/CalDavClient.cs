@@ -21,6 +21,7 @@ public sealed class CalDavClient : IDisposable
 {
     private const int MaxRedirects = 5;
     private static readonly HttpMethod PropfindMethod = new("PROPFIND");
+    private static readonly HttpMethod ReportMethod = new("REPORT");
 
     private readonly HttpClient _http;
     private readonly AuthenticationHeaderValue _authorization;
@@ -60,6 +61,9 @@ public sealed class CalDavClient : IDisposable
 
     internal Task<DavResult> PropfindAsync(Uri url, int depth, string body, CancellationToken cancellationToken) =>
         SendAsync(PropfindMethod, url, body, depth, cancellationToken);
+
+    internal Task<DavResult> ReportAsync(Uri url, int depth, string body, CancellationToken cancellationToken) =>
+        SendAsync(ReportMethod, url, body, depth, cancellationToken);
 
     internal async Task<DavResult> SendAsync(HttpMethod method, Uri url, string? body, int? depth, CancellationToken cancellationToken)
     {

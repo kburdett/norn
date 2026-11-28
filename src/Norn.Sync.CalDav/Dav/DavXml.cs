@@ -25,7 +25,15 @@ internal static class DavNames
     public static readonly XName Comp = CalDav + "comp";
     public static readonly XName GetCTag = CalendarServer + "getctag";
     public static readonly XName CalendarColor = AppleIcal + "calendar-color";
+    public static readonly XName GetETag = Dav + "getetag";
+    public static readonly XName CalendarData = CalDav + "calendar-data";
+    public static readonly XName ValidSyncToken = Dav + "valid-sync-token";
 }
+
+/// <summary>A parsed 207 Multi-Status body.</summary>
+/// <param name="Responses">One entry per <c>DAV:response</c>.</param>
+/// <param name="SyncToken">The new token, for a sync-collection report (RFC 6578).</param>
+internal sealed record DavMultiStatus(IReadOnlyList<DavResponse> Responses, string? SyncToken);
 
 /// <summary>One <c>DAV:response</c> from a multistatus: the resource and its found properties.</summary>
 /// <param name="Url">The resource, resolved against the request URL.</param>
@@ -51,20 +59,9 @@ internal static class DavXml
 
     /// <summary>Parses a 207 Multi-Status body. DTDs are refused (no entity expansion).</summary>
     /// <exception cref="FormatException">The body is not a WebDAV multistatus document.</exception>
-    public static IReadOnlyList<DavResponse> ParseMultiStatus(string xml, Uri requestUrl)
+    public static DavMultiStatus ParseMultiStatus(string xml, Uri requestUrl)
     {
-        XDocument document;
-        try
-        {
-            var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
-            using var reader = XmlReader.Create(new StringReader(xml), settings);
-            document = XDocument.Load(reader);
-        }
-        catch (XmlException ex)
-        {
-            throw new FormatException("The server's response is not valid XML.", ex);
-        }
-
+        var document = Load(xml);
         if (document.Root?.Name != DavNames.Dav + "multistatus")
             throw new FormatException("The server's response is not a WebDAV multistatus document.");
 
@@ -86,7 +83,37 @@ internal static class DavXml
                 properties,
                 ParseStatus(response.Element(DavNames.Dav + "status")?.Value)));
         }
-        return responses;
+        var syncToken = document.Root.Element(DavNames.SyncToken)?.Value.Trim();
+        return new DavMultiStatus(responses, string.IsNullOrEmpty(syncToken) ? null : syncToken);
+    }
+
+    /// <summary>True if <paramref name="xml"/> is a <c>DAV:error</c> body containing <paramref name="condition"/>.</summary>
+    public static bool IsErrorCondition(string xml, XName condition)
+    {
+        if (string.IsNullOrWhiteSpace(xml)) return false;
+        try
+        {
+            var root = Load(xml).Root;
+            return root?.Name == DavNames.Dav + "error" && root.Element(condition) is not null;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    private static XDocument Load(string xml)
+    {
+        try
+        {
+            var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+            using var reader = XmlReader.Create(new StringReader(xml), settings);
+            return XDocument.Load(reader);
+        }
+        catch (XmlException ex)
+        {
+            throw new FormatException("The server's response is not valid XML.", ex);
+        }
     }
 
     /// <summary>The first <c>DAV:href</c> inside <paramref name="property"/>, resolved against <paramref name="baseUrl"/>.</summary>

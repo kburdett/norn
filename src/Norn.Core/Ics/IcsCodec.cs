@@ -20,7 +20,16 @@ public static class IcsCodec
     public static Calendar Parse(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return Calendar.Load(text) ?? throw new FormatException("Text does not contain an iCalendar object.");
+        try
+        {
+            return Calendar.Load(text) ?? throw new FormatException("Text does not contain an iCalendar object.");
+        }
+        catch (Exception ex) when (ex is System.Runtime.Serialization.SerializationException
+            or ArgumentException or InvalidOperationException or OverflowException or IndexOutOfRangeException)
+        {
+            // Callers see one exception type for bad input, whatever Ical.Net threw internally.
+            throw new FormatException($"Couldn't parse iCalendar data: {ex.Message}", ex);
+        }
     }
 
     /// <summary>Serializes a calendar to iCalendar text (CRLF line endings, folded at 75 octets).</summary>
