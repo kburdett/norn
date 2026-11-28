@@ -29,12 +29,12 @@ Norn is a native, offline-first Windows 11 app for CalDAV tasks. It aims to be t
 
 ## Platform and stack
 
-Norn is built in C# on .NET 10 with WinUI 3 (Windows App SDK 2.x), and targets Windows only. WinUI 3 is the only option that is truly native Fluent. Avalonia and Tauri were considered and rejected because they would look and feel non-native.
+Norn is built in C# on .NET 11 with WinUI 3 (Windows App SDK 2.x), and targets Windows only. WinUI 3 is the only option that is truly native Fluent. Avalonia and Tauri were considered and rejected because they would look and feel non-native.
 
 | Concern | Choice | Notes |
 | --- | --- | --- |
-| Language / runtime | C# on .NET 10 (LTS) | Move to the next LTS when it ships |
-| UI framework | WinUI 3, Windows App SDK 2.x | Fluent controls, Mica, TitleBar |
+| Language / runtime | C# 15 on .NET 11 | Track the latest .NET release, LTS or STS; support ends Nov 2028 either way ([ADR 0004](adr/0004-target-latest-dotnet.md)) |
+| UI framework | WinUI 3, Windows App SDK 2.x | Fluent controls, Mica, TitleBar. Verified on .NET 11 with Native AOT ([spikes/WinUiAotCheck](../spikes/WinUiAotCheck/README.md)) |
 | MVVM | CommunityToolkit.Mvvm | Source-generated observable properties and commands |
 | Local database | SQLite via Microsoft.Data.Sqlite | Plain SQL, or Dapper; no heavy ORM, which keeps AOT-friendly |
 | iCalendar | Ical.Net | Parses, expands recurrences and serializes edits. Excluded from trimming; guarded by a fidelity test ([ADR 0003](adr/0003-ical-net-reads-and-writes.md)) |
@@ -297,6 +297,7 @@ M4 is the target: once it's met, Norn replaces Thunderbird for tasks on Windows.
 - **MIT license, public repo on GitHub.** The test corpus comes from a dedicated test list with made-up tasks, so no personal data lands in the repo.
 - **Quick add `{date}` sets the start date.** It defaults to the due date when only a due date is given.
 - **Ical.Net reads and writes iCalendar.** It's excluded from trimming, and a fidelity test over the corpus guards against it changing what Norn didn't mean to change. This replaces the earlier read-only decision. See [ADR 0003](adr/0003-ical-net-reads-and-writes.md).
+- **Target the latest .NET release**, now .NET 11. Since STS releases get 24 months of support, .NET 10 LTS gave no longer support window. WinUI 3 with Native AOT is verified on .NET 11. See [ADR 0004](adr/0004-target-latest-dotnet.md).
 
 **Open questions**
 

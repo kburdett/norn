@@ -12,7 +12,7 @@ architecture decisions.
 
 ## Building
 
-Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+Requires the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0).
 Everything except the WinUI app (`Norn.App`, coming in a later milestone) also builds on Linux.
 
 ```sh
