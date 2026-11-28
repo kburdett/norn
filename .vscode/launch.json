@@ -1,0 +1,33 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      // Starts the app under the .NET debugger: breakpoints, stepping, exceptions.
+      "name": "Norn: Debug",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build app",
+      "program": "${workspaceFolder}/src/Norn.App/bin/Debug/net11.0-windows10.0.26100.0/win-x64/Norn.exe",
+      "cwd": "${workspaceFolder}",
+      "justMyCode": true,
+      "stopAtEntry": false,
+      "env": {
+        // Uncomment to look at another database, e.g. the sync harness's:
+        // "NORN_DB": "${env:LOCALAPPDATA}/Norn/harness/pim.db"
+      }
+    },
+    {
+      // The same build, started without the debugger: quicker to start, runs like a normal launch.
+      "name": "Norn: Run",
+      "type": "coreclr",
+      "request": "launch",
+      "noDebug": true,
+      "preLaunchTask": "build app",
+      "program": "${workspaceFolder}/src/Norn.App/bin/Debug/net11.0-windows10.0.26100.0/win-x64/Norn.exe",
+      "cwd": "${workspaceFolder}",
+      "env": {
+        // "NORN_DB": "${env:LOCALAPPDATA}/Norn/harness/pim.db"
+      }
+    }
+  ]
+}

@@ -10,6 +10,15 @@
       "group": { "kind": "build", "isDefault": true }
     },
     {
+      "label": "build app",
+      "detail": "Builds Norn.App and what it depends on (used by the launch configurations).",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["build", "src/Norn.App/Norn.App.csproj", "-c", "Debug"],
+      "problemMatcher": "$msCompile",
+      "group": "build"
+    },
+    {
       "label": "test",
       "type": "process",
       "command": "dotnet",
