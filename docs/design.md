@@ -6,13 +6,13 @@ Nov 25, 2026 · @Kevin Burdett
 
 Norn is a native, offline-first Windows 11 app for CalDAV tasks. It aims to be the Windows counterpart to Tasks.org, and it syncs cleanly with Nextcloud and Tasks.org. Calendar, contacts and IMAP/SMTP mail may follow later as additional modules.
 
-**Names**
+### Names
 
 - **Norn**: the app. The Norns weave what was, what is and what shall be.
 - **Muninn**: the sync engine (Odin's raven of memory, who flies out and brings back what he finds).
 - **Huginn**: the AI agent integration (Odin's raven of thought).
 
-**Goals**
+### Goals
 
 - Looks and behaves like a first-party Windows 11 app: Fluent controls, Mica, standard keyboard and accessibility behavior.
 - Works fully offline; the local database is the source of truth on the device.
@@ -20,7 +20,7 @@ Norn is a native, offline-first Windows 11 app for CalDAV tasks. It aims to be t
 - Minimal UI and a small footprint: fast startup, low memory, small install.
 - Agent-agnostic AI integration: any MCP-capable agent or OpenAI-compatible model can be used.
 
-**Non-goals (for now)**
+### Non-goals (for now)
 
 - macOS, Linux or mobile versions.
 - Non-CalDAV task backends (Todoist, Microsoft To Do).
@@ -52,7 +52,7 @@ Norn is built in C# on .NET 11 with WinUI 3 (Windows App SDK 2.x), and targets W
 
 The UI talks only to the local store and app services. All network work happens in Muninn, in the background. Everything except `Norn.App` is a plain .NET library, with no WinUI dependency, so it can be unit-tested and built on Linux.
 
-**Layers (top to bottom)**
+### Layers (top to bottom)
 
 1. **UI (Norn.App):** WinUI 3 views and view models. It reads from the store and issues commands; it never waits on the network.
 2. **App services (Norn.Core):** use cases like creating, completing or moving a task, the recurrence engine, and the domain models.
@@ -61,9 +61,9 @@ The UI talks only to the local store and app services. All network work happens 
 5. **Transports (Norn.Sync.CalDav, later Norn.Sync.Imap):** protocol clients and server discovery.
 6. **Huginn (Norn.Agent):** the MCP server and in-app chat. It calls app services, the same way the UI does.
 
-**Solution layout**
+### Solution layout
 
-```
+```text
 norn/
   src/
     Norn.App/            WinUI 3 shell, views, view models
@@ -81,7 +81,7 @@ norn/
     adr/                 one file per architecture decision
 ```
 
-**Seams for later modules**
+### Seams for later modules
 
 - **Accounts are separate from services.** One account (such as Nextcloud) can provide tasks, calendars and contacts; a mail account provides IMAP/SMTP.
 - **The iCalendar layer handles VTODO and VEVENT from day one,** including time zones and RECURRENCE-ID exceptions, even though v1 only shows tasks.
@@ -94,7 +94,7 @@ norn/
 
 Each task is stored twice: as the raw iCalendar text exactly as the server sent it, and as parsed columns for querying and display. The raw text is authoritative. Edits are made through Ical.Net's model and serialized back, so unknown and X- properties written by other clients (Tasks.org, Nextcloud, Thunderbird) keep their meaning, though the item's formatting changes. A fidelity test over the corpus enforces this ([ADR 0003](adr/0003-ical-net-reads-and-writes.md)).
 
-**Core tables (pim.db)**
+### Core tables (pim.db)
 
 | Table | Purpose | Key columns |
 | --- | --- | --- |
@@ -106,7 +106,7 @@ Each task is stored twice: as the raw iCalendar text exactly as the server sent 
 | outbox | Pending local changes to push | id, item\_id, op (create/update/delete/move), base\_etag, created\_at, attempts, last\_error |
 | sync\_log | Recent sync runs, for diagnostics | id, collection\_id, started, finished, result |
 
-**Rules**
+### Rules
 
 - `local_state` is one of `clean`, `dirty`, `new`, `deleted` or `conflict`. The UI shows changes right away; Muninn reconciles them later.
 - Subtasks use `RELATED-TO` (parent UID), the same as Tasks.org. Categories are stored both as tags and in the raw text.
@@ -121,20 +121,20 @@ Each task is stored twice: as the raw iCalendar text exactly as the server sent 
 
 Muninn is a background service inside Norn. It pulls server changes into SQLite and pushes the outbox back, using ETags so it never overwrites a newer server version without noticing. Recurrence correctness is the main acceptance bar: completing a recurring task in Norn must leave exactly the data Tasks.org would leave.
 
-**Discovery**
+### Discovery
 
 1. The user enters a server URL and username. Norn tries `/.well-known/caldav`, then the URL as given.
 2. A PROPFIND for `current-user-principal` gives the principal, then `calendar-home-set` gives the home collection.
 3. A PROPFIND on the home collection lists collections with their `supported-calendar-component-set`. Collections that support VTODO become task lists. VEVENT collections are recorded but hidden until the calendar module exists.
 
-**Pull**
+### Pull
 
 1. Use the `sync-collection` REPORT (RFC 6578) with the stored sync token. It returns only the items changed or deleted since the last sync.
 2. If the server lacks it, fall back to comparing `getctag`, then listing ETags with a `calendar-query` and diffing them locally.
 3. Fetch changed items in batches with `calendar-multiget`. Parse each one, upsert it, and store the new ETag.
 4. Never overwrite an item that has unpushed local changes; send it to conflict handling instead.
 
-**Push (outbox)**
+### Push (outbox)
 
 - Create: `PUT` with `If-None-Match: *`.
 - Update: `PUT` with `If-Match: <base_etag>`.
@@ -147,13 +147,13 @@ Muninn is a background service inside Norn. It pulls server changes into SQLite 
 
 *Implemented in M1* (`CalDavPusher`, outbox migration 2): all of the above, with backoff of 1, 2, 4, … minutes up to an hour. A conflict is detected and kept (local, base and server versions stored), and the item isn't pushed again until it's resolved; resolving it is M3.
 
-**Conflicts**
+### Conflicts
 
 - Keep the base version (the last server copy) with each outbox entry, so a three-way merge is possible.
 - Changes to different properties merge automatically. A completion is never silently lost.
 - If both sides changed the same property: the server wins, and the local version is kept as a visible conflict copy the user can apply or discard.
 
-**Recurrence (must match Tasks.org)**
+### Recurrence (must match Tasks.org)
 
 Observed in capture rounds 1 and 2 (Nov 27, 2026), using Tasks.org with Nextcloud. The snapshots live in `tests/corpus/round-1/`.
 
@@ -172,7 +172,7 @@ Observed in capture rounds 1 and 2 (Nov 27, 2026), using Tasks.org with Nextclou
   - **When the user deliberately ends a series in Norn** ("complete forever"), Norn also sets UNTIL to the current occurrence, so the rule has nothing left. That keeps deliberate ends from ever being mistaken for damage.
 - RRULE coverage must still include `BYDAY=2TU`, COUNT, UNTIL and EXDATE.
 
-**When it runs**
+### When it runs
 
 - At startup, a few seconds after any local edit (debounced), on a configurable interval (default 15 minutes), when the network comes back, and on manual refresh.
 - It runs one collection at a time per account, with HTTP/2 connection reuse.
@@ -181,19 +181,19 @@ Observed in capture rounds 1 and 2 (Nov 27, 2026), using Tasks.org with Nextclou
 
 Huginn makes Norn usable by any agent, without tying it to one. It does this in two ways. First, Norn hosts an MCP server, so external agents (Claude, a local model, others) can work with your tasks. Second, an optional chat pane inside Norn talks to whichever model provider you configure. Huginn calls the same app services as the UI, so the agent can never bypass validation or the outbox.
 
-**MCP server**
+### MCP server
 
 - Transport: stdio, via a small `norn-mcp` launcher that connects to the running app over a named pipe. Optionally, Streamable HTTP bound to localhost only, protected by a per-install token.
 - Each module registers its own tools. Tasks starts with: `list_task_lists`, `search_tasks`, `get_task`, `create_task`, `update_task`, `complete_task`, `move_task`, `delete_task`.
 - It also exposes resources (task lists, today, overdue) and a few prompts ("plan my day," "triage inbox list").
 
-**In-app chat (optional)**
+### In-app chat (optional)
 
 - Uses Microsoft.Extensions.AI `IChatClient`, so providers are configured, not hard-coded: any OpenAI-compatible endpoint (including Ollama on the homelab), Anthropic, and others.
 - The chat pane uses the same tool registry as the MCP server.
 - It's off by default. Nothing leaves the machine until a provider is configured.
 
-**Safety rules**
+### Safety rules
 
 - Tiers: **read** tools run freely; **write** tools (create, update, complete) run, and are listed in an undoable activity feed; **destructive or outbound** tools (delete, bulk changes, and later sending mail) always require confirmation in the UI.
 - Content from tasks, and later email, is treated as untrusted data, never as instructions. This matters most once mail arrives, because any email can contain instructions aimed at the agent.
@@ -204,20 +204,20 @@ Huginn makes Norn usable by any agent, without tying it to one. It does this in 
 
 The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks native. Custom styling is limited to spacing and the accent color, which follows the Windows system accent by default.
 
-**Shell**
+### Shell
 
 - A Mica window with a custom TitleBar and a NavigationView sidebar.
 - Sidebar contents: smart lists (Today, Upcoming, Overdue, All), then the CalDAV task lists grouped by account, then categories.
 - Later modules (Calendar, Contacts, Mail) appear as top-level sidebar entries.
 
-**Task views (v1)**
+### Task views (v1)
 
 - **List:** a ListView with checkbox, title, due date, priority color and category chips. Subtasks are indented and collapsible.
 - **Quick add:** an always-visible input at the top that parses Todoist-style syntax ("Pay water bill fri #Household %Errands p2").
 - **Detail pane:** opens on the right, with description, dates, recurrence editor, reminders, subtasks and category.
 - **Keyboard:** Ctrl+N new task, Space to complete, Ctrl+F search, Ctrl+1–9 to switch lists, Ctrl+K command palette (optional).
 
-**Background, reminders and Windows integration**
+### Background, reminders and Windows integration
 
 - Closing the window keeps Norn in the system tray. An optional startup task launches it minimized.
 - Reminders use Windows App SDK app notifications, with Complete and Snooze actions.
@@ -225,7 +225,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 - Optional later: a taskbar jump list ("New task"), a Windows widget, and a global hotkey for quick add.
 - Light, dark and high-contrast themes follow the system.
 
-**Quick add syntax**
+### Quick add syntax
 
 Modeled on [Todoist Quick Add](https://www.todoist.com/help/todoist/features/use-task-quick-add-in-todoist-va4Lhpzz). Recognized tokens are highlighted as you type, and clicking a highlighted token turns it back into plain text.
 
@@ -249,7 +249,7 @@ Todoist's sections (`/`) and assignees (`+`) have no CalDAV equivalent and aren'
 
 Credentials stay in Credential Manager, the app ships as a signed MSIX, and a corpus of real VTODOs drives the sync tests.
 
-**Security**
+### Security
 
 - Passwords and app passwords are stored in Windows Credential Manager. SQLite holds only a reference to them.
 - TLS is required by default. A per-account option allows a self-signed certificate by pinning its fingerprint, which is useful for homelab servers.
@@ -257,13 +257,13 @@ Credentials stay in Credential Manager, the app ships as a signed MSIX, and a co
 - Logs redact Authorization headers and task content unless verbose logging is on.
 - No telemetry.
 
-**Packaging and updates**
+### Packaging and updates
 
 - A self-signed MSIX for personal use, sideloaded at first. Microsoft Store or winget later if it's ever shared.
 - Native AOT with trimming. Startup time, memory and install size are tracked in CI, and a regression fails the build.
 - The database lives in `%LOCALAPPDATA%\Norn`, with a simple export and backup of `pim.db`.
 
-**Testing**
+### Testing
 
 - **Corpus tests:** real VTODOs exported from Tasks.org, Nextcloud Tasks and Thunderbird, including recurring tasks completed in each client. Every parse and serialize must preserve the meaning of every property Norn doesn't intend to change; formatting may change. A fidelity test checks this for an unchanged round-trip and for each kind of edit, and runs against a Native AOT build ([ADR 0003](adr/0003-ical-net-reads-and-writes.md)).
 - **Recurrence tests:** table-driven next-occurrence cases (2nd Tuesday, last weekday of month, from-completion versus from-due, time zones, DST transitions).
@@ -276,7 +276,7 @@ Finish milestones M1 through M4 for tasks before starting any other module. Each
 
 ![Norn roadmap: four task milestones, then three modules](roadmap.png)
 
-**Tasks v1**
+### Tasks v1
 
 | Milestone | Scope | Gate |
 | --- | --- | --- |
@@ -285,7 +285,7 @@ Finish milestones M1 through M4 for tasks before starting any other module. Each
 | **M3 Editing** | Quick add, detail pane. Outbox and conflicts. Recurring complete. | Matches Tasks.org recurrence |
 | **M4 Daily driver** | Reminders, tray. Huginn MCP server. Signed MSIX. | Thunderbird retired for tasks |
 
-**Later**
+### Later
 
 | Module | Scope |
 | --- | --- |
@@ -295,7 +295,7 @@ Finish milestones M1 through M4 for tasks before starting any other module. Each
 
 M4 is the target: once it's met, Norn replaces Thunderbird for tasks on Windows. Calendar, contacts and mail follow in that order.
 
-**Decisions (Nov 27, 2026)**
+### Decisions (Nov 27, 2026)
 
 - **Multi-account from day one.** Every list belongs to an account, the sidebar groups lists by account, and each account has its own credentials and sync schedule.
 - **Quick add uses Todoist-style syntax.** See Quick add syntax under UI and UX.
@@ -304,7 +304,7 @@ M4 is the target: once it's met, Norn replaces Thunderbird for tasks on Windows.
 - **Ical.Net reads and writes iCalendar.** It's excluded from trimming, and a fidelity test over the corpus guards against it changing what Norn didn't mean to change. This replaces the earlier read-only decision. See [ADR 0003](adr/0003-ical-net-reads-and-writes.md).
 - **Target the latest .NET release**, now .NET 11. Since STS releases get 24 months of support, .NET 10 LTS gave no longer support window. WinUI 3 with Native AOT is verified on .NET 11. See [ADR 0004](adr/0004-target-latest-dotnet.md).
 
-**Open questions**
+### Open questions
 
 - [x] How does Tasks.org encode "repeat from completion date" and advance a completed recurring task? Answered by rounds 1 and 2; see Muninn: recurrence.
 - [x] Does Ical.Net work under Native AOT and trimming? Yes, but only when the assembly is excluded from trimming (`TrimmerRootAssembly`). Out of the box it breaks: under Native AOT every RRULE, VALARM and EXDATE fails to parse. Rooted, both trimmed and Native AOT builds produce output identical to JIT, for about 0.5 MB more. Answered Nov 27, 2026 (Ical.Net 5.2.4); see [spikes/IcalNetAot](../spikes/IcalNetAot/README.md) and [ADR 0003](adr/0003-ical-net-reads-and-writes.md).
