@@ -47,7 +47,14 @@ public sealed record StoredTask(
     string? Uid,
     string Categories,
     string? ParseError,
-    string LocalState);
+    string LocalState)
+{
+    /// <summary>The due date's UTC instant, when it has one (see <c>IcsDateValue</c>).</summary>
+    public string? DueUtc { get; init; }
+}
+
+/// <summary>A task list for the sidebar: its account, name, color and open-task count.</summary>
+public sealed record TaskListSummary(long Id, long AccountId, string AccountName, string Name, string? Color, bool IsReadOnly, int OpenTasks);
 
 /// <summary>What <see cref="PimStore.ApplyPull"/> did.</summary>
 public sealed record PullApplied(int Added, int Updated, int Deleted, int SkippedLocalChanges, int ParseErrors);
@@ -291,18 +298,43 @@ public sealed partial class PimStore : IDisposable
         command.ExecuteNonQuery();
     }
 
-    /// <summary>All stored tasks with their list name, ordered for display.</summary>
-    public IReadOnlyList<StoredTask> GetTasks()
+    /// <summary>Every list that holds tasks, grouped by account, with how many tasks are open.</summary>
+    public IReadOnlyList<TaskListSummary> GetTaskLists()
+    {
+        using var command = Command("""
+            SELECT c.id, a.id, a.display_name, COALESCE(c.display_name, c.href), c.color, c.read_only,
+                   (SELECT COUNT(*) FROM items i JOIN tasks t ON t.item_id = i.id
+                    WHERE i.collection_id = c.id AND i.local_state <> 'deleted' AND COALESCE(t.status, '') NOT IN ('COMPLETED', 'CANCELLED'))
+            FROM collections c JOIN accounts a ON a.id = c.account_id
+            WHERE c.supports_vtodo = 1
+            ORDER BY a.display_name, COALESCE(c.display_name, c.href) COLLATE NOCASE
+            """);
+        using var reader = command.ExecuteReader();
+        var lists = new List<TaskListSummary>();
+        while (reader.Read())
+        {
+            lists.Add(new TaskListSummary(reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2), reader.GetString(3),
+                NullableString(reader, 4), reader.GetBoolean(5), reader.GetInt32(6)));
+        }
+        return lists;
+    }
+
+    /// <summary>
+    /// Stored tasks with their list name, ordered for display: open before completed, then by
+    /// due date (undated last), then title. All lists, or only <paramref name="calendarId"/>.
+    /// </summary>
+    public IReadOnlyList<StoredTask> GetTasks(long? calendarId = null)
     {
         using var command = Command("""
             SELECT COALESCE(c.display_name, c.href), t.summary, t.status, t.priority, t.due, t.dtstart, t.rrule,
-                   t.parent_uid, i.uid, COALESCE(t.categories, ''), i.parse_error, i.local_state
+                   t.parent_uid, i.uid, COALESCE(t.categories, ''), i.parse_error, i.local_state, t.due_utc
             FROM items i
             JOIN collections c ON c.id = i.collection_id
             LEFT JOIN tasks t ON t.item_id = i.id
             WHERE (i.component = 'VTODO' OR i.parse_error IS NOT NULL) AND i.local_state <> 'deleted'
-            ORDER BY 1, t.status = 'COMPLETED', t.due IS NULL, t.due, t.summary
-            """);
+              AND ($calendar IS NULL OR i.collection_id = $calendar)
+            ORDER BY 1, t.status = 'COMPLETED', t.due IS NULL, COALESCE(t.due_utc, t.due), t.summary
+            """, ("$calendar", calendarId));
         using var reader = command.ExecuteReader();
         var tasks = new List<StoredTask>();
         while (reader.Read())
@@ -311,7 +343,10 @@ public sealed partial class PimStore : IDisposable
                 reader.GetString(0), NullableString(reader, 1), NullableString(reader, 2),
                 reader.IsDBNull(3) ? null : reader.GetInt32(3), NullableString(reader, 4), NullableString(reader, 5),
                 NullableString(reader, 6), NullableString(reader, 7), NullableString(reader, 8),
-                reader.GetString(9), NullableString(reader, 10), reader.GetString(11)));
+                reader.GetString(9), NullableString(reader, 10), reader.GetString(11))
+            {
+                DueUtc = NullableString(reader, 12),
+            });
         }
         return tasks;
     }

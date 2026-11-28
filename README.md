@@ -30,6 +30,21 @@ dotnet publish tests/Norn.Tests.Aot -c Release -r win-x64 -o out/tests-aot
 out/tests-aot/Norn.Tests.Aot.exe
 ```
 
+## Running the app
+
+```sh
+dotnet run --project src/Norn.App
+```
+
+Milestone 2 is in progress: the app shows task lists read-only. It can't add an account yet, so
+to see real tasks, pull them with the sync harness (below) and point the app at that database:
+
+```powershell
+$env:NORN_DB = "$env:LOCALAPPDATA\Norn\harness\pim.db"; dotnet run --project src/Norn.App
+```
+
+`Norn.App` is Windows-only (WinUI 3). On Linux, build `Norn.CrossPlatform.slnf`, which leaves it out.
+
 ## Sync harness
 
 A console app for trying Norn's CalDAV code against a real server (milestone 1):

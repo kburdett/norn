@@ -1,0 +1,78 @@
+using System.Globalization;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
+using Norn.Core.Tasks;
+using Norn.Data;
+
+namespace Norn.App.ViewModels;
+
+/// <summary>One row in the task list (read-only in M2).</summary>
+public sealed partial class TaskRowViewModel
+{
+    private const double IndentPerLevel = 28;
+
+    public TaskRowViewModel(StoredTask task, int depth, DateTimeOffset now, CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        Title = task.ParseError is not null ? $"Couldn't read this task: {task.ParseError}" : task.Summary ?? "(no title)";
+        IsCompleted = task.Status is "COMPLETED" or "CANCELLED";
+        Indent = new Thickness(depth * IndentPerLevel, 0, 0, 0);
+
+        var due = Norn.Core.Tasks.DueText.Describe(task.Due, task.DueUtc, now, culture);
+        DueText = due?.Text ?? "";
+        HasDue = due is not null;
+        DueBrush = Resource(due is { IsOverdue: true } && !IsCompleted ? "SystemFillColorCriticalBrush" : "TextFillColorSecondaryBrush");
+
+        IsRecurring = task.RecurrenceRule is not null;
+        Categories = task.Categories.Length == 0 ? "" : "#" + task.Categories.Replace("\n", "  #", StringComparison.Ordinal);
+        HasCategories = Categories.Length > 0;
+        HasDetails = HasDue || IsRecurring || HasCategories;
+
+        // RFC 5545 PRIORITY: 1-4 high, 5 medium, 6-9 low, 0 or absent none.
+        PriorityBrush = task.Priority switch
+        {
+            >= 1 and <= 4 => Resource("SystemFillColorCriticalBrush"),
+            5 => Resource("SystemFillColorCautionBrush"),
+            >= 6 and <= 9 => Resource("AccentFillColorDefaultBrush"),
+            _ => new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+        };
+        Opacity = IsCompleted ? 0.55 : 1.0;
+        SyncNote = task.LocalState switch
+        {
+            "conflict" => "Conflict with the server's version",
+            "clean" => "",
+            _ => "Not synced yet",
+        };
+        HasSyncNote = SyncNote.Length > 0;
+    }
+
+    public string Title { get; }
+
+    public bool IsCompleted { get; }
+
+    public Thickness Indent { get; }
+
+    public string DueText { get; }
+
+    public bool HasDue { get; }
+
+    public Brush DueBrush { get; }
+
+    public bool IsRecurring { get; }
+
+    public string Categories { get; }
+
+    public bool HasCategories { get; }
+
+    public bool HasDetails { get; }
+
+    public Brush PriorityBrush { get; }
+
+    public double Opacity { get; }
+
+    public string SyncNote { get; }
+
+    public bool HasSyncNote { get; }
+
+    private static Brush Resource(string key) => (Brush)Application.Current.Resources[key];
+}

@@ -19,12 +19,17 @@ env:
 
 jobs:
   test:
-    # Linux too: the design requires everything except Norn.App to build and test there.
+    # Linux too: the design requires everything except Norn.App (WinUI, Windows-only) to build
+    # and test there, so Linux uses the solution filter that leaves the app out.
     name: Build and test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        include:
+          - os: windows-latest
+            solution: Norn.slnx
+          - os: ubuntu-latest
+            solution: Norn.CrossPlatform.slnf
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -34,15 +39,15 @@ jobs:
           global-json-file: global.json
 
       - name: Restore
-        run: dotnet restore
+        run: dotnet restore ${{ matrix.solution }}
 
       - name: Build
-        run: dotnet build --no-restore -c Release
+        run: dotnet build ${{ matrix.solution }} --no-restore -c Release
 
       - name: Test
         # xUnit v3 on Microsoft Testing Platform (global.json). Norn.Tests.Aot runs here too, in
         # JIT mode, which checks that its build-time test discovery finds every test.
-        run: dotnet test --no-build -c Release --results-directory TestResults --report-xunit-trx
+        run: dotnet test --solution ${{ matrix.solution }} --no-build -c Release --results-directory TestResults --report-xunit-trx
 
       - name: Upload test results
         if: failure()
@@ -53,8 +58,9 @@ jobs:
 
   tests-aot:
     # Every test, compiled and run as Native AOT: how Norn ships, and where trimming breaks
-    # things (ADR 0003: Ical.Net; also SQLite, XML, HTTP).
-    name: Tests (Native AOT)
+    # things (ADR 0003: Ical.Net; also SQLite, XML, HTTP). Then the app itself: a WinUI app can
+    # build cleanly and still crash at startup under AOT (spikes/WinUiAotCheck), so launch it.
+    name: Native AOT (tests and app)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -73,3 +79,17 @@ jobs:
 
       - name: Run tests
         run: ./out/tests-aot/Norn.Tests.Aot.exe
+
+      - name: Publish app (Native AOT)
+        run: dotnet publish src/Norn.App -c Release -o out/app
+
+      - name: Smoke-test app
+        # NORN_SMOKE_TEST=1: the app renders its window, then exits 0. A crash exits non-zero.
+        shell: pwsh
+        run: |
+          $env:NORN_SMOKE_TEST = '1'
+          $env:NORN_DB = Join-Path $env:RUNNER_TEMP 'smoke/pim.db'
+          $p = Start-Process ./out/app/Norn.exe -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'The app did not exit within 2 minutes.' }
+          if ($p.ExitCode -ne 0) { throw ('The app exited with 0x{0:X8}.' -f $p.ExitCode) }
+          'The app started, rendered and exited cleanly.'

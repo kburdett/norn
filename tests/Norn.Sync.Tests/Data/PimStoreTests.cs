@@ -92,6 +92,31 @@ public sealed class PimStoreTests : IDisposable
     }
 
     [Fact]
+    public void TaskListsCountOpenTasksAndLeaveOutEventCalendars()
+    {
+        _store.ApplyPull(_list.Id,
+            [Item("a", "\"1\"", "A"), new ItemFromServer("/cal/tasks/done.ics", "\"1\"", TestIcs.Todo("done", "Done", "STATUS:COMPLETED"))],
+            [], new CollectionSyncState("t1", null));
+        _store.UpsertCollection(_list.AccountId, "/cal/events/", "Events", null, supportsTasks: false, supportsEvents: true, isReadOnly: false);
+
+        var list = Assert.Single(_store.GetTaskLists());
+
+        Assert.Equal(("Tasks", "norn@cloud.example.com", "#4D7071FF", 1), (list.Name, list.AccountName, list.Color, list.OpenTasks));
+    }
+
+    [Fact]
+    public void TasksCanBeReadForOneList()
+    {
+        var other = _store.UpsertCollection(_list.AccountId, "/cal/other/", "Other", null, true, false, false);
+        _store.ApplyPull(_list.Id, [Item("a", "\"1\"", "A")], [], new CollectionSyncState("t1", null));
+        _store.ApplyPull(other.Id, [new ItemFromServer("/cal/other/b.ics", "\"1\"", TestIcs.Todo("b", "B"))], [], new CollectionSyncState("t1", null));
+
+        Assert.Equal(["A"], _store.GetTasks(_list.Id).Select(t => t.Summary));
+        Assert.Equal(["B"], _store.GetTasks(other.Id).Select(t => t.Summary));
+        Assert.Equal(2, _store.GetTasks().Count);
+    }
+
+    [Fact]
     public void CollectionMetadataUpdatesWithoutLosingSyncState()
     {
         _store.ApplyPull(_list.Id, [], [], new CollectionSyncState("t1", "c1"));

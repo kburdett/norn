@@ -1,0 +1,16 @@
+{
+  "solution": {
+    "path": "Norn.slnx",
+    "projects": [
+      "src\\Norn.Agent\\Norn.Agent.csproj",
+      "src\\Norn.Core\\Norn.Core.csproj",
+      "src\\Norn.Data\\Norn.Data.csproj",
+      "src\\Norn.Sync\\Norn.Sync.csproj",
+      "src\\Norn.Sync.CalDav\\Norn.Sync.CalDav.csproj",
+      "src\\Norn.Sync.Harness\\Norn.Sync.Harness.csproj",
+      "tests\\Norn.Core.Tests\\Norn.Core.Tests.csproj",
+      "tests\\Norn.Sync.Tests\\Norn.Sync.Tests.csproj",
+      "tests\\Norn.Tests.Aot\\Norn.Tests.Aot.csproj"
+    ]
+  }
+}
