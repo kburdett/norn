@@ -15,6 +15,15 @@ internal static class AppPaths
     public static string Database =>
         Environment.GetEnvironmentVariable("NORN_DB") is { Length: > 0 } path ? path : Path.Combine(Root, "pim.db");
 
+    /// <summary>
+    /// The sync schedule: the design's default (every 15 minutes), unless
+    /// <c>NORN_SYNC_INTERVAL_SECONDS</c> sets another interval (until there's a settings page).
+    /// </summary>
+    public static Norn.Sync.SyncSchedule SyncSchedule =>
+        int.TryParse(Environment.GetEnvironmentVariable("NORN_SYNC_INTERVAL_SECONDS"), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) && seconds >= 10
+            ? Norn.Sync.SyncSchedule.Default with { Interval = TimeSpan.FromSeconds(seconds) }
+            : Norn.Sync.SyncSchedule.Default;
+
     /// <summary>Appends an unhandled exception to <c>logs\crash.log</c>.</summary>
     public static void WriteCrashLog(Exception exception)
     {

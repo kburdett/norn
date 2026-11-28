@@ -1,4 +1,5 @@
 using Norn.Data;
+using Norn.Sync;
 using Norn.Sync.CalDav;
 
 namespace Norn.App.Services;
@@ -7,6 +8,10 @@ namespace Norn.App.Services;
 public sealed record SyncSummary(IReadOnlyList<AccountSyncReport> Accounts, IReadOnlyList<string> Errors)
 {
     public int Conflicts => Accounts.Sum(a => a.Conflicts);
+
+    /// <summary>Tasks added, updated, deleted or pushed: zero means the UI has nothing new to show.</summary>
+    public int Changes => Accounts.SelectMany(a => a.Lists).Sum(l =>
+        (l.Pull is { Applied: var p } ? p.Added + p.Updated + p.Deleted : 0) + (l.Push?.Pushed ?? 0) + (l.Push?.Conflicts ?? 0));
 
     public bool Succeeded => Errors.Count == 0 && Accounts.All(a => a.Failures == 0);
 }
@@ -38,9 +43,18 @@ public sealed partial class AccountsService : IDisposable
             return await SyncCoreAsync(new[] { account }, new SyncOptions(), cancellationToken).ConfigureAwait(false);
         });
 
-    /// <summary>Syncs every account: push, then pull, refreshing each account's lists first.</summary>
-    public Task<SyncSummary> SyncAllAsync(CancellationToken cancellationToken = default) =>
-        RunAsync(() => SyncCoreAsync(_writer.GetAccounts(), new SyncOptions(Rediscover: true, RetryFailedNow: true), cancellationToken));
+    /// <summary>
+    /// Syncs every account: push, then pull. At startup and on a manual sync it also refreshes
+    /// each account's lists (new lists, renames, colors); a manual sync also retries failed
+    /// uploads at once. Regular background syncs skip both, to stay light.
+    /// </summary>
+    public Task<SyncSummary> SyncAllAsync(SyncTrigger trigger, CancellationToken cancellationToken = default)
+    {
+        var options = new SyncOptions(
+            Rediscover: trigger is SyncTrigger.Startup or SyncTrigger.Manual,
+            RetryFailedNow: trigger == SyncTrigger.Manual);
+        return RunAsync(() => SyncCoreAsync(_writer.GetAccounts(), options, cancellationToken));
+    }
 
     public void Dispose()
     {

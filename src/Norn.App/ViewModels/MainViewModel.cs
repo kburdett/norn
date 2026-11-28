@@ -2,21 +2,46 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Controls;
 using Norn.App.Services;
 using Norn.Core.Tasks;
 using Norn.Data;
+using Norn.Sync;
 
 namespace Norn.App.ViewModels;
 
 /// <summary>
-/// The main window: the task lists in the sidebar, the selected list's tasks, and syncing.
-/// Reads through <paramref name="store"/> (the UI's connection); every write goes through
-/// <paramref name="accounts"/>.
+/// The main window: the task lists in the sidebar, the selected list's tasks, and sync status.
+/// Reads through the UI's own store connection; every write goes through the accounts service.
+/// Every sync, background or manual, goes through the scheduler.
 /// </summary>
-public sealed partial class MainViewModel(PimStore store, AccountsService accounts, TimeProvider clock) : ObservableObject
+public sealed partial class MainViewModel : ObservableObject
 {
+    private readonly PimStore _store;
+    private readonly SyncScheduler<SyncSummary> _scheduler;
+    private readonly TimeProvider _clock;
+    private readonly DispatcherQueue _ui;
     private TaskListViewModel? _shown;
+    private bool _statusFromBackgroundError;
+
+    public MainViewModel(PimStore store, AccountsService accounts, SyncScheduler<SyncSummary> scheduler, TimeProvider clock)
+    {
+        _store = store;
+        Accounts = accounts;
+        _scheduler = scheduler;
+        _clock = clock;
+        _ui = DispatcherQueue.GetForCurrentThread();
+
+        // The scheduler raises these on the thread pool; the UI is updated on its own thread.
+        scheduler.Started += (_, _) => _ui.TryEnqueue(() =>
+        {
+            IsSyncing = true;
+            LastSyncText = "Syncing…";
+        });
+        scheduler.Completed += (_, run) => _ui.TryEnqueue(() => OnSyncCompleted(run));
+        scheduler.WaitingForNetwork += (_, _) => _ui.TryEnqueue(() => LastSyncText = "Offline. Will sync when you're back online.");
+    }
 
     /// <summary>Raised after <see cref="Lists"/> is reloaded, so the sidebar can be rebuilt.</summary>
     public event EventHandler? ListsChanged;
@@ -27,7 +52,7 @@ public sealed partial class MainViewModel(PimStore store, AccountsService accoun
     /// <summary>The selected list's tasks, subtasks under their parents.</summary>
     public ObservableCollection<TaskRowViewModel> Tasks { get; } = [];
 
-    public AccountsService Accounts => accounts;
+    public AccountsService Accounts { get; }
 
     [ObservableProperty]
     public partial string Heading { get; set; } = "Norn";
@@ -44,6 +69,10 @@ public sealed partial class MainViewModel(PimStore store, AccountsService accoun
 
     [ObservableProperty]
     public partial bool IsSyncing { get; set; }
+
+    /// <summary>A quiet line under the Sync button: "Synced 2:15 PM", "Syncing…", "Offline…".</summary>
+    [ObservableProperty]
+    public partial string LastSyncText { get; set; } = "";
 
     [ObservableProperty]
     public partial bool IsStatusOpen { get; set; }
@@ -63,8 +92,8 @@ public sealed partial class MainViewModel(PimStore store, AccountsService accoun
     public void Load()
     {
         Lists.Clear();
-        foreach (var list in store.GetTaskLists()) Lists.Add(new TaskListViewModel(list));
-        HasAccounts = store.GetAccounts().Count > 0;
+        foreach (var list in _store.GetTaskLists()) Lists.Add(new TaskListViewModel(list));
+        HasAccounts = _store.GetAccounts().Count > 0;
         if (Lists.Count == 0)
         {
             _shown = null;
@@ -82,8 +111,8 @@ public sealed partial class MainViewModel(PimStore store, AccountsService accoun
     {
         ArgumentNullException.ThrowIfNull(list);
         _shown = list;
-        var now = clock.GetLocalNow();
-        var tasks = store.GetTasks(list.Id);
+        var now = _clock.GetLocalNow();
+        var tasks = _store.GetTasks(list.Id);
 
         Tasks.Clear();
         foreach (var (task, depth) in TaskTree.Flatten(tasks, t => t.Uid, t => t.ParentUid))
@@ -102,22 +131,41 @@ public sealed partial class MainViewModel(PimStore store, AccountsService accoun
         _shown = null;
         Load();
         Report(firstSync, "Account added");
+        LastSyncText = SyncedAt(_clock.GetLocalNow());
     }
 
+    /// <summary>Sync now: waits behind a sync already running, then runs a fresh one.</summary>
     [RelayCommand]
-    private async Task SyncAsync()
+    private async Task SyncAsync() => await _scheduler.SyncNowAsync();
+
+    private void OnSyncCompleted(SyncRun<SyncSummary> run)
     {
-        if (IsSyncing) return;
-        IsSyncing = true;
-        try
+        IsSyncing = false;
+        var manual = run.Trigger == SyncTrigger.Manual;
+        LastSyncText = run.Succeeded ? SyncedAt(run.Finished.ToLocalTime()) : "Last sync didn't finish";
+
+        // Reload only when something changed, so the list doesn't jump under the user every
+        // 15 minutes. Startup and manual syncs may also have found new or renamed lists.
+        var reload = manual || run.Trigger == SyncTrigger.Startup || run.Result is not { Changes: 0 };
+        if (reload) Load();
+
+        if (run.Error is not null)
         {
-            var summary = await accounts.SyncAllAsync();
-            Load();
-            Report(summary, "Up to date");
+            ShowStatus(InfoBarSeverity.Error, "Sync didn't finish", run.Error.Message, fromBackground: !manual);
         }
-        finally
+        else if (run.Result is { } summary)
         {
-            IsSyncing = false;
+            if (manual || !summary.Succeeded || summary.Conflicts > 0)
+            {
+                Report(summary, "Up to date");
+                _statusFromBackgroundError = !manual && !summary.Succeeded;
+            }
+            else if (_statusFromBackgroundError)
+            {
+                // A background sync failed earlier and this one worked: take the error down.
+                IsStatusOpen = false;
+                _statusFromBackgroundError = false;
+            }
         }
     }
 
@@ -125,28 +173,32 @@ public sealed partial class MainViewModel(PimStore store, AccountsService accoun
     {
         if (summary.Errors.Count > 0)
         {
-            StatusSeverity = InfoBarSeverity.Error;
-            StatusTitle = "Sync didn't finish";
-            StatusMessage = string.Join(Environment.NewLine, summary.Errors.Take(3));
+            ShowStatus(InfoBarSeverity.Error, "Sync didn't finish", string.Join(Environment.NewLine, summary.Errors.Take(3)), fromBackground: false);
         }
         else if (summary.Conflicts > 0)
         {
-            StatusSeverity = InfoBarSeverity.Warning;
-            StatusTitle = "Synced, with conflicts";
-            StatusMessage = $"{summary.Conflicts} task(s) changed both here and on the server. Both versions are kept; resolving them comes in milestone 3.";
+            ShowStatus(InfoBarSeverity.Warning, "Synced, with conflicts",
+                $"{summary.Conflicts} task(s) changed both here and on the server. Both versions are kept; resolving them comes in milestone 3.",
+                fromBackground: false);
         }
         else if (!summary.Succeeded)
         {
-            StatusSeverity = InfoBarSeverity.Warning;
-            StatusTitle = "Some changes didn't upload";
-            StatusMessage = "They'll be retried on the next sync.";
+            ShowStatus(InfoBarSeverity.Warning, "Some changes didn't upload", "They'll be retried on the next sync.", fromBackground: false);
         }
         else
         {
-            StatusSeverity = InfoBarSeverity.Success;
-            StatusTitle = successTitle;
-            StatusMessage = $"Synced at {clock.GetLocalNow().ToString("t", CultureInfo.CurrentCulture)}.";
+            ShowStatus(InfoBarSeverity.Success, successTitle, $"{SyncedAt(_clock.GetLocalNow())}.", fromBackground: false);
         }
-        IsStatusOpen = true;
     }
+
+    private void ShowStatus(InfoBarSeverity severity, string title, string message, bool fromBackground)
+    {
+        StatusSeverity = severity;
+        StatusTitle = title;
+        StatusMessage = message;
+        IsStatusOpen = true;
+        _statusFromBackgroundError = fromBackground;
+    }
+
+    private static string SyncedAt(DateTimeOffset when) => $"Synced at {when.ToString("t", CultureInfo.CurrentCulture)}";
 }

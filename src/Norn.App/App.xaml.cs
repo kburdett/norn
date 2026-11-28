@@ -1,7 +1,9 @@
+using System.Net.NetworkInformation;
 using Microsoft.UI.Xaml;
 using Norn.App.Services;
 using Norn.App.ViewModels;
 using Norn.Data;
+using Norn.Sync;
 
 namespace Norn.App;
 
@@ -18,18 +20,36 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         // Two connections: this one for the UI's reads, and the accounts service's for writes
-        // (syncing runs off the UI thread).
-        // Both live as long as the window.
+        // (syncing runs off the UI thread). Both live as long as the window.
         var store = PimStore.Open(AppPaths.Database);
         var accounts = new AccountsService(AppPaths.Database, new WindowsCredentialStore());
-        var viewModel = new MainViewModel(store, accounts, TimeProvider.System);
+
+        // Muninn: every sync, background or manual, goes through the scheduler.
+        var scheduler = new SyncScheduler<SyncSummary>(
+            accounts.SyncAllAsync,
+            succeeded: summary => summary.Succeeded,
+            isOnline: NetworkInterface.GetIsNetworkAvailable,
+            TimeProvider.System,
+            AppPaths.SyncSchedule);
+        NetworkAvailabilityChangedEventHandler onNetwork = (_, e) =>
+        {
+            if (e.IsAvailable) scheduler.Request(SyncTrigger.NetworkRestored);
+        };
+        NetworkChange.NetworkAvailabilityChanged += onNetwork;
+
+        var viewModel = new MainViewModel(store, accounts, scheduler, TimeProvider.System);
         _window = new MainWindow(viewModel);
         _window.Closed += (_, _) =>
         {
+            NetworkChange.NetworkAvailabilityChanged -= onNetwork;
+            // Cancel a sync in progress and wait (briefly) for it to stop before closing the
+            // database it writes to.
+            scheduler.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(5));
             accounts.Dispose();
             store.Dispose();
         };
         _window.Activate();
+        scheduler.Start();
 
         // CI smoke test (NORN_SMOKE_TEST=1): render, then exit 0. A crash on the way exits
         // non-zero, which is what catches Native AOT problems a clean build doesn't.

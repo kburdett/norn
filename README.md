@@ -37,8 +37,10 @@ dotnet run --project src/Norn.App
 ```
 
 Milestone 2 is in progress: add a CalDAV account (for Nextcloud, use an app password), and the
-app shows your task lists, read-only, with a Sync button. The password is kept in Windows
-Credential Manager (Web Credentials, under "Norn CalDAV …"), never in Norn's database.
+app shows your task lists, read-only. It syncs at startup, every 15 minutes, when the network
+comes back, and when you press Sync. The password is kept in Windows Credential Manager (Web
+Credentials, under "Norn CalDAV …"), never in Norn's database. `NORN_SYNC_INTERVAL_SECONDS`
+changes the interval (until there's a settings page).
 
 Data lives in `%LOCALAPPDATA%\Norn\pim.db`. To look at another database, such as the sync
 harness's, set `NORN_DB`:

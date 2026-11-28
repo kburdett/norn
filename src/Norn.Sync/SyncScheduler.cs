@@ -1,0 +1,258 @@
+namespace Norn.Sync;
+
+/// <summary>Why a sync ran (design: "Muninn: sync engine", When it runs).</summary>
+public enum SyncTrigger
+{
+    /// <summary>The app started.</summary>
+    Startup,
+
+    /// <summary>The regular interval came round.</summary>
+    Interval,
+
+    /// <summary>The network came back.</summary>
+    NetworkRestored,
+
+    /// <summary>A local edit, a few seconds later (debounced).</summary>
+    LocalChange,
+
+    /// <summary>The user asked for it.</summary>
+    Manual,
+}
+
+/// <summary>When syncs happen. <see cref="Default"/> is the design's: every 15 minutes.</summary>
+/// <param name="Interval">Time between regular syncs (also the longest wait after a failure).</param>
+/// <param name="StartupDelay">Wait after starting, so the window is up first.</param>
+/// <param name="LocalChangeDelay">Wait after a local edit; each further edit restarts it.</param>
+/// <param name="NetworkRestoredDelay">Wait after the network comes back, for it to settle.</param>
+public sealed record SyncSchedule(TimeSpan Interval, TimeSpan StartupDelay, TimeSpan LocalChangeDelay, TimeSpan NetworkRestoredDelay)
+{
+    public static SyncSchedule Default { get; } = new(
+        Interval: TimeSpan.FromMinutes(15),
+        StartupDelay: TimeSpan.FromSeconds(2),
+        LocalChangeDelay: TimeSpan.FromSeconds(3),
+        NetworkRestoredDelay: TimeSpan.FromSeconds(3));
+}
+
+/// <summary>One sync: why it ran, when, and how it went.</summary>
+public sealed record SyncRun<T>(SyncTrigger Trigger, DateTimeOffset Started, DateTimeOffset Finished, T? Result, Exception? Error, bool Succeeded);
+
+/// <summary>
+/// Muninn's scheduler: decides when to sync, and makes sure only one sync runs at a time.
+/// Syncs at startup, on an interval, when the network comes back, shortly after local edits
+/// (debounced), and on request. Requests that arrive during a sync are folded into one
+/// follow-up. Scheduled syncs are skipped while offline; manual ones still run, so the user
+/// sees the real error. After a failed sync it retries sooner: 1, 2, 4… minutes, at most the interval.
+/// </summary>
+/// <typeparam name="T">What a sync returns (e.g. a summary of what it did).</typeparam>
+public sealed class SyncScheduler<T> : IAsyncDisposable
+{
+    private readonly Func<SyncTrigger, CancellationToken, Task<T>> _sync;
+    private readonly Func<T, bool> _succeeded;
+    private readonly Func<bool> _isOnline;
+    private readonly TimeProvider _clock;
+    private readonly SyncSchedule _schedule;
+    private readonly Lock _lock = new();
+    private readonly CancellationTokenSource _stop = new();
+
+    private TaskCompletionSource _wake = NewSignal();
+    private DateTimeOffset _due = DateTimeOffset.MaxValue;
+    private SyncTrigger _dueTrigger = SyncTrigger.Interval;
+    private int _failures;
+    private List<TaskCompletionSource<SyncRun<T>>> _waiters = [];
+    private Task? _loop;
+    private volatile bool _isSyncing;
+    private int _disposed;
+
+    /// <param name="sync">Runs one sync. Called on a thread-pool thread, never twice at once.</param>
+    /// <param name="succeeded">Whether a sync's result counts as success (failures retry sooner).</param>
+    /// <param name="isOnline">Whether the network is up; scheduled syncs wait for it.</param>
+    public SyncScheduler(
+        Func<SyncTrigger, CancellationToken, Task<T>> sync, Func<T, bool> succeeded, Func<bool> isOnline,
+        TimeProvider clock, SyncSchedule schedule)
+    {
+        _sync = sync ?? throw new ArgumentNullException(nameof(sync));
+        _succeeded = succeeded ?? throw new ArgumentNullException(nameof(succeeded));
+        _isOnline = isOnline ?? throw new ArgumentNullException(nameof(isOnline));
+        _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        _schedule = schedule ?? throw new ArgumentNullException(nameof(schedule));
+    }
+
+    /// <summary>A sync is starting. Raised on a thread-pool thread.</summary>
+    public event EventHandler<SyncTrigger>? Started;
+
+    /// <summary>A sync finished. Raised on a thread-pool thread.</summary>
+    public event EventHandler<SyncRun<T>>? Completed;
+
+    /// <summary>A scheduled sync was skipped because the network is down. Raised on a thread-pool thread.</summary>
+    public event EventHandler? WaitingForNetwork;
+
+    public bool IsSyncing => _isSyncing;
+
+    /// <summary>Starts scheduling: the first sync runs after <see cref="SyncSchedule.StartupDelay"/>.</summary>
+    public void Start()
+    {
+        lock (_lock)
+        {
+            if (_loop is not null) throw new InvalidOperationException("The scheduler has already started.");
+            Schedule(SyncTrigger.Startup, _clock.GetUtcNow() + _schedule.StartupDelay, debounce: false);
+            _loop = Task.Run(LoopAsync);
+        }
+    }
+
+    /// <summary>Asks for a sync: now (manual), or after the trigger's delay.</summary>
+    public void Request(SyncTrigger trigger)
+    {
+        var delay = trigger switch
+        {
+            SyncTrigger.LocalChange => _schedule.LocalChangeDelay,
+            SyncTrigger.NetworkRestored => _schedule.NetworkRestoredDelay,
+            SyncTrigger.Startup or SyncTrigger.Interval or SyncTrigger.Manual => TimeSpan.Zero,
+            _ => throw new ArgumentOutOfRangeException(nameof(trigger)),
+        };
+        lock (_lock)
+        {
+            Schedule(trigger, _clock.GetUtcNow() + delay, debounce: trigger == SyncTrigger.LocalChange);
+        }
+        _wake.TrySetResult();
+    }
+
+    /// <summary>
+    /// Syncs now and returns how it went. If a sync is already running, this waits for a fresh
+    /// one after it, so the result reflects everything up to the moment of asking.
+    /// </summary>
+    public Task<SyncRun<T>> SyncNowAsync(CancellationToken cancellationToken = default)
+    {
+        var waiter = new TaskCompletionSource<SyncRun<T>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_lock) _waiters.Add(waiter);
+        Request(SyncTrigger.Manual);
+        return waiter.Task.WaitAsync(cancellationToken);
+    }
+
+    /// <summary>Stops scheduling and cancels a sync in progress. Safe to call more than once.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
+        await _stop.CancelAsync().ConfigureAwait(false);
+        if (_loop is not null)
+        {
+            try
+            {
+                await _loop.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Expected on shutdown.
+            }
+        }
+        lock (_lock)
+        {
+            foreach (var waiter in _waiters) waiter.TrySetCanceled();
+            _waiters.Clear();
+        }
+        _stop.Dispose();
+    }
+
+    /// <summary>
+    /// Moves the next sync earlier if <paramref name="at"/> is sooner. A debounced request (a
+    /// local edit) may also push a pending local-edit sync later, so a burst of edits syncs once.
+    /// </summary>
+    private void Schedule(SyncTrigger trigger, DateTimeOffset at, bool debounce)
+    {
+        if (at < _due || (debounce && _dueTrigger == SyncTrigger.LocalChange))
+        {
+            _due = at;
+            _dueTrigger = trigger;
+        }
+    }
+
+    private async Task LoopAsync()
+    {
+        var stopping = _stop.Token;
+        while (!stopping.IsCancellationRequested)
+        {
+            DateTimeOffset due;
+            Task wake;
+            lock (_lock)
+            {
+                due = _due;
+                wake = _wake.Task;
+            }
+
+            var wait = due - _clock.GetUtcNow();
+            if (wait > TimeSpan.Zero)
+            {
+                await Task.WhenAny(Task.Delay(wait, _clock, stopping), wake).ConfigureAwait(false);
+                lock (_lock)
+                {
+                    if (_wake.Task.IsCompleted) _wake = NewSignal();
+                }
+                continue; // Something may have moved the due time; look again.
+            }
+
+            SyncTrigger trigger;
+            List<TaskCompletionSource<SyncRun<T>>> waiters;
+            lock (_lock)
+            {
+                trigger = _dueTrigger;
+                waiters = _waiters;
+                _waiters = [];
+                _due = DateTimeOffset.MaxValue; // Requests made during the sync bring this back down.
+                _dueTrigger = SyncTrigger.Interval;
+            }
+
+            if (trigger != SyncTrigger.Manual && !_isOnline())
+            {
+                lock (_lock) Schedule(SyncTrigger.Interval, _clock.GetUtcNow() + _schedule.Interval, debounce: false);
+                WaitingForNetwork?.Invoke(this, EventArgs.Empty);
+                continue;
+            }
+
+            var run = await RunOneAsync(trigger, stopping).ConfigureAwait(false);
+            if (run is null)
+            {
+                foreach (var waiter in waiters) waiter.TrySetCanceled(stopping);
+                break; // Shutting down.
+            }
+
+            lock (_lock)
+            {
+                _failures = run.Succeeded ? 0 : _failures + 1;
+                var next = run.Succeeded
+                    ? _schedule.Interval
+                    : TimeSpan.FromMinutes(Math.Min(_schedule.Interval.TotalMinutes, Math.Pow(2, _failures - 1)));
+                Schedule(SyncTrigger.Interval, _clock.GetUtcNow() + next, debounce: false);
+            }
+            foreach (var waiter in waiters) waiter.TrySetResult(run);
+            Completed?.Invoke(this, run);
+        }
+    }
+
+    /// <summary>Runs one sync; null if it was cancelled because the scheduler is stopping.</summary>
+    private async Task<SyncRun<T>?> RunOneAsync(SyncTrigger trigger, CancellationToken stopping)
+    {
+        _isSyncing = true;
+        Started?.Invoke(this, trigger);
+        var started = _clock.GetUtcNow();
+        try
+        {
+            var result = await _sync(trigger, stopping).ConfigureAwait(false);
+            return new SyncRun<T>(trigger, started, _clock.GetUtcNow(), result, null, _succeeded(result));
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+            return null;
+        }
+#pragma warning disable CA1031 // A sync must never take the scheduler down; the error is reported in the run.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            return new SyncRun<T>(trigger, started, _clock.GetUtcNow(), default, ex, false);
+        }
+        finally
+        {
+            _isSyncing = false;
+        }
+    }
+
+    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+}

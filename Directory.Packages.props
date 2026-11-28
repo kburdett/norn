@@ -23,5 +23,6 @@
          Native AOT (tests/Norn.Tests.Aot). Keep both on the same version. -->
     <PackageVersion Include="xunit.v3" Version="4.0.3" />
     <PackageVersion Include="xunit.v3.aot" Version="4.0.3" />
+    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.1" />
   </ItemGroup>
 </Project>

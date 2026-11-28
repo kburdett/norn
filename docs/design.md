@@ -177,6 +177,8 @@ Observed in capture rounds 1 and 2 (Nov 27, 2026), using Tasks.org with Nextclou
 - At startup, a few seconds after any local edit (debounced), on a configurable interval (default 15 minutes), when the network comes back, and on manual refresh.
 - It runs one collection at a time per account, with HTTP/2 connection reuse.
 
+*Implemented in M2* (`SyncScheduler` in Norn.Sync): one sync at a time, and requests made during a sync fold into one follow-up. Startup and manual syncs also refresh the account's lists; interval syncs skip that, to stay light. Scheduled syncs wait while offline (manual ones still run, so the user sees the real error). After a failed sync it retries sooner: 1, 2, 4 … minutes, at most the interval. In the app, background syncs only update a "Synced at …" caption, and the list reloads only when something changed. The interval is set by `NORN_SYNC_INTERVAL_SECONDS` until there's a settings page.
+
 ## Huginn: AI agent integration
 
 Huginn makes Norn usable by any agent, without tying it to one. It does this in two ways. First, Norn hosts an MCP server, so external agents (Claude, a local model, others) can work with your tasks. Second, an optional chat pane inside Norn talks to whichever model provider you configure. Huginn calls the same app services as the UI, so the agent can never bypass validation or the outbox.
