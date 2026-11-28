@@ -41,6 +41,8 @@ public partial class App : Application
         _window = new MainWindow(viewModel);
         _window.Closed += (_, _) =>
         {
+            // Order matters: stop UI updates first, then the scheduler, then the connections.
+            viewModel.Detach();
             NetworkChange.NetworkAvailabilityChanged -= onNetwork;
             // Cancel a sync in progress and wait (briefly) for it to stop before closing the
             // database it writes to.

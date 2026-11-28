@@ -22,8 +22,12 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly SyncScheduler<SyncSummary> _scheduler;
     private readonly TimeProvider _clock;
     private readonly DispatcherQueue _ui;
+    private readonly EventHandler<SyncTrigger> _onStarted;
+    private readonly EventHandler<SyncRun<SyncSummary>> _onCompleted;
+    private readonly EventHandler _onWaitingForNetwork;
     private TaskListViewModel? _shown;
     private bool _statusFromBackgroundError;
+    private bool _detached;
 
     public MainViewModel(PimStore store, AccountsService accounts, SyncScheduler<SyncSummary> scheduler, TimeProvider clock)
     {
@@ -34,14 +38,35 @@ public sealed partial class MainViewModel : ObservableObject
         _ui = DispatcherQueue.GetForCurrentThread();
 
         // The scheduler raises these on the thread pool; the UI is updated on its own thread.
-        scheduler.Started += (_, _) => _ui.TryEnqueue(() =>
+        // An update can already be queued when the window closes, so each checks _detached first.
+        _onStarted = (_, _) => OnUi(() =>
         {
             IsSyncing = true;
             LastSyncText = "Syncing…";
         });
-        scheduler.Completed += (_, run) => _ui.TryEnqueue(() => OnSyncCompleted(run));
-        scheduler.WaitingForNetwork += (_, _) => _ui.TryEnqueue(() => LastSyncText = "Offline. Will sync when you're back online.");
+        _onCompleted = (_, run) => OnUi(() => OnSyncCompleted(run));
+        _onWaitingForNetwork = (_, _) => OnUi(() => LastSyncText = "Offline. Will sync when you're back online.");
+        scheduler.Started += _onStarted;
+        scheduler.Completed += _onCompleted;
+        scheduler.WaitingForNetwork += _onWaitingForNetwork;
     }
+
+    /// <summary>
+    /// Stops listening to the scheduler, and ignores any update already queued. Call when the
+    /// window closes, before disposing the store: a sync finishing at that moment must not touch it.
+    /// </summary>
+    public void Detach()
+    {
+        _detached = true;
+        _scheduler.Started -= _onStarted;
+        _scheduler.Completed -= _onCompleted;
+        _scheduler.WaitingForNetwork -= _onWaitingForNetwork;
+    }
+
+    private void OnUi(Action action) => _ui.TryEnqueue(() =>
+    {
+        if (!_detached) action();
+    });
 
     /// <summary>Raised after <see cref="Lists"/> is reloaded, so the sidebar can be rebuilt.</summary>
     public event EventHandler? ListsChanged;
