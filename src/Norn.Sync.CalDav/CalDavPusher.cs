@@ -1,0 +1,204 @@
+using System.Net;
+using Norn.Data;
+
+namespace Norn.Sync.CalDav;
+
+/// <summary>What pushing one collection's pending changes did.</summary>
+/// <param name="Pushed">Changes the server accepted.</param>
+/// <param name="Conflicts">Changes the server refused because its version had changed (or was gone).</param>
+/// <param name="Failed">Changes that failed for another reason; they retry later.</param>
+public sealed record PushReport(int Pushed, int Conflicts, int Failed);
+
+/// <summary>
+/// Pushes a collection's outbox to the server (design: "Muninn: sync engine", Push). Every write
+/// is conditional, so Norn never overwrites a version it hasn't seen: a new task is uploaded only
+/// if nothing is there (If-None-Match: *), and an edit, delete or move only if the server still
+/// has the version the change was based on (If-Match). When it doesn't, the item is marked as a
+/// conflict with the server's copy kept beside the local one, for the three-way merge (M3).
+/// </summary>
+public static class CalDavPusher
+{
+    public static async Task<PushReport> PushAsync(
+        CalDavClient client, PimStore store, StoredCalendar calendar, Uri calendarUrl,
+        TimeProvider? clock = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(calendar);
+        ArgumentNullException.ThrowIfNull(calendarUrl);
+        clock ??= TimeProvider.System;
+
+        int pushed = 0, conflicts = 0, failed = 0;
+        foreach (var entry in store.GetPendingChanges(calendar.Id, clock.GetUtcNow()))
+        {
+            Outcome outcome;
+            try
+            {
+                outcome = await PushOneAsync(client, store, calendarUrl, entry, cancellationToken).ConfigureAwait(false);
+            }
+            catch (CalDavException ex)
+            {
+                outcome = Outcome.Failed(ex.Message);
+            }
+
+            switch (outcome.Kind)
+            {
+                case OutcomeKind.Pushed:
+                    pushed++;
+                    break;
+                case OutcomeKind.Conflict:
+                    conflicts++;
+                    break;
+                case OutcomeKind.Failed:
+                    failed++;
+                    store.RecordPushFailure(entry, outcome.Error!, clock.GetUtcNow());
+                    break;
+            }
+        }
+        return new PushReport(pushed, conflicts, failed);
+    }
+
+    private static Task<Outcome> PushOneAsync(
+        CalDavClient client, PimStore store, Uri calendarUrl, OutboxEntry entry, CancellationToken cancellationToken) =>
+        entry.Operation switch
+        {
+            OutboxOperation.Create => UploadAsync(client, store, calendarUrl, entry, ifMatch: null, cancellationToken),
+            OutboxOperation.Update update => UploadAsync(client, store, calendarUrl, entry, update.BaseETag, cancellationToken),
+            OutboxOperation.Delete delete => DeleteAsync(client, store, calendarUrl, entry, delete, cancellationToken),
+            OutboxOperation.Move move => MoveAsync(client, store, calendarUrl, entry, move, cancellationToken),
+        };
+
+    private static async Task<Outcome> UploadAsync(
+        CalDavClient client, PimStore store, Uri calendarUrl, OutboxEntry entry, string? ifMatch, CancellationToken cancellationToken)
+    {
+        var url = new Uri(calendarUrl, entry.Href);
+        var result = await client.PutAsync(url, entry.RawIcs, ifMatch, cancellationToken).ConfigureAwait(false);
+        if (IsSuccess(result.StatusCode))
+        {
+            await CompleteUploadAsync(client, store, calendarUrl, entry, url, result, cancellationToken).ConfigureAwait(false);
+            return Outcome.Pushed;
+        }
+        if (result.StatusCode is HttpStatusCode.PreconditionFailed or HttpStatusCode.NotFound)
+        {
+            // If-Match fails with 412 both when the task changed and when it's gone (RFC 7232
+            // 3.1), so the server's current version decides what to report.
+            var (etag, serverIcs) = await CurrentVersionAsync(client, calendarUrl, url, cancellationToken).ConfigureAwait(false);
+            var why = ifMatch is null
+                ? "a task already exists at this address on the server"
+                : serverIcs is null ? "the task was deleted on the server" : "the task was changed on the server";
+            store.MarkConflict(entry, etag, serverIcs, $"Conflict: {why}.");
+            return Outcome.Conflict;
+        }
+        return Outcome.Failed(Describe(result, "uploading"));
+    }
+
+    private static async Task<Outcome> DeleteAsync(
+        CalDavClient client, PimStore store, Uri calendarUrl, OutboxEntry entry, OutboxOperation.Delete delete, CancellationToken cancellationToken)
+    {
+        var url = new Uri(calendarUrl, entry.Href);
+        var result = await client.DeleteAsync(url, delete.BaseETag, cancellationToken).ConfigureAwait(false);
+        if (IsSuccess(result.StatusCode) || result.StatusCode == HttpStatusCode.NotFound)
+        {
+            store.CompleteDelete(entry); // 404: already gone, which is what we wanted.
+            return Outcome.Pushed;
+        }
+        if (result.StatusCode == HttpStatusCode.PreconditionFailed)
+        {
+            // 412 also means "already gone" (RFC 7232 3.1), which is what a delete wants.
+            var (etag, serverIcs) = await CurrentVersionAsync(client, calendarUrl, url, cancellationToken).ConfigureAwait(false);
+            if (serverIcs is null)
+            {
+                store.CompleteDelete(entry);
+                return Outcome.Pushed;
+            }
+            store.MarkConflict(entry, etag, serverIcs, "Conflict: the task was changed on the server.");
+            return Outcome.Conflict;
+        }
+        return Outcome.Failed(Describe(result, "deleting"));
+    }
+
+    private static async Task<Outcome> MoveAsync(
+        CalDavClient client, PimStore store, Uri calendarUrl, OutboxEntry entry, OutboxOperation.Move move, CancellationToken cancellationToken)
+    {
+        var target = new Uri(calendarUrl, entry.Href);
+        if (!move.Uploaded)
+        {
+            var put = await client.PutAsync(target, entry.RawIcs, ifMatch: null, cancellationToken).ConfigureAwait(false);
+            if (put.StatusCode == HttpStatusCode.PreconditionFailed)
+                return await ConflictAsync(client, store, calendarUrl, entry, target, "a task already exists at the new address", cancellationToken).ConfigureAwait(false);
+            if (!IsSuccess(put.StatusCode)) return Outcome.Failed(Describe(put, "uploading to the new list"));
+            store.CompleteMoveUpload(entry, put.ETag ?? "");
+        }
+
+        // The copy in the new list exists; now remove the old one, if it's still the version we moved.
+        var source = new Uri(calendarUrl, move.SourceHref);
+        var delete = await client.DeleteAsync(source, move.BaseETag, cancellationToken).ConfigureAwait(false);
+        var sourceGone = delete.StatusCode == HttpStatusCode.PreconditionFailed
+            && (await CurrentVersionAsync(client, calendarUrl, source, cancellationToken).ConfigureAwait(false)).CalendarData is null;
+        if (IsSuccess(delete.StatusCode) || delete.StatusCode == HttpStatusCode.NotFound || sourceGone)
+        {
+            var (etag, serverIcs) = await CurrentVersionAsync(client, calendarUrl, target, cancellationToken).ConfigureAwait(false);
+            store.CompletePush(entry, etag ?? "", serverIcs);
+            return Outcome.Pushed;
+        }
+        if (delete.StatusCode == HttpStatusCode.PreconditionFailed)
+        {
+            return await ConflictAsync(client, store, calendarUrl, entry, source,
+                "the task was changed in its old list on the server after it was moved here", cancellationToken).ConfigureAwait(false);
+        }
+        return Outcome.Failed(Describe(delete, "removing the task from its old list"));
+    }
+
+    /// <summary>
+    /// Records the upload. A server that returned an ETag stored the text unchanged; one that
+    /// didn't may have changed it (RFC 4791 5.3.4), so fetch what it stored.
+    /// </summary>
+    private static async Task CompleteUploadAsync(
+        CalDavClient client, PimStore store, Uri calendarUrl, OutboxEntry entry, Uri url, DavResult result, CancellationToken cancellationToken)
+    {
+        if (result.ETag is not null)
+        {
+            store.CompletePush(entry, result.ETag, serverIcs: null);
+            return;
+        }
+        var (etag, serverIcs) = await CurrentVersionAsync(client, calendarUrl, url, cancellationToken).ConfigureAwait(false);
+        store.CompletePush(entry, etag ?? "", serverIcs);
+    }
+
+    private static async Task<Outcome> ConflictAsync(
+        CalDavClient client, PimStore store, Uri calendarUrl, OutboxEntry entry, Uri url, string why, CancellationToken cancellationToken)
+    {
+        var (etag, serverIcs) = await CurrentVersionAsync(client, calendarUrl, url, cancellationToken).ConfigureAwait(false);
+        store.MarkConflict(entry, etag, serverIcs, $"Conflict: {why}.");
+        return Outcome.Conflict;
+    }
+
+    private static async Task<(string? ETag, string? CalendarData)> CurrentVersionAsync(
+        CalDavClient client, Uri calendarUrl, Uri url, CancellationToken cancellationToken)
+    {
+        var (found, _) = await CalDavCalendarSync.MultigetAsync(client, calendarUrl, [url], cancellationToken).ConfigureAwait(false);
+        return found.Count > 0 ? (found[0].ETag, found[0].CalendarData) : (null, null);
+    }
+
+    private static bool IsSuccess(HttpStatusCode status) => (int)status is >= 200 and < 300;
+
+    private static string Describe(DavResult result, string action) =>
+        $"The server returned {(int)result.StatusCode} {result.StatusCode} while {action}"
+        + (result.StatusCode == HttpStatusCode.Forbidden ? " (is the list read-only?)" : "") + ".";
+
+    private enum OutcomeKind
+    {
+        Pushed,
+        Conflict,
+        Failed,
+    }
+
+    private readonly record struct Outcome(OutcomeKind Kind, string? Error)
+    {
+        public static Outcome Pushed => new(OutcomeKind.Pushed, null);
+
+        public static Outcome Conflict => new(OutcomeKind.Conflict, null);
+
+        public static Outcome Failed(string error) => new(OutcomeKind.Failed, error);
+    }
+}

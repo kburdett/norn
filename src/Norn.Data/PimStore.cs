@@ -46,7 +46,8 @@ public sealed record StoredTask(
     string? ParentUid,
     string? Uid,
     string Categories,
-    string? ParseError);
+    string? ParseError,
+    string LocalState);
 
 /// <summary>What <see cref="PimStore.ApplyPull"/> did.</summary>
 public sealed record PullApplied(int Added, int Updated, int Deleted, int SkippedLocalChanges, int ParseErrors);
@@ -59,7 +60,7 @@ public sealed record PullApplied(int Added, int Updated, int Deleted, int Skippe
 /// One connection, used from one thread at a time. The design's single-writer queue with
 /// separate read connections comes with the app (M2); the sync harness doesn't need it.
 /// </remarks>
-public sealed class PimStore : IDisposable
+public sealed partial class PimStore : IDisposable
 {
     private readonly SqliteConnection _connection;
 
@@ -187,6 +188,9 @@ public sealed class PimStore : IDisposable
         ArgumentNullException.ThrowIfNull(newState);
 
         var existing = GetItemStates(collectionId);
+        // A task moved away locally is still on the server here until push deletes it; don't
+        // bring it back.
+        var movedAway = PendingMoveSources(collectionId);
         int added = 0, updated = 0, deleted = 0, skipped = 0, parseErrors = 0;
         var now = Now();
 
@@ -194,7 +198,7 @@ public sealed class PimStore : IDisposable
         foreach (var item in changed)
         {
             existing.TryGetValue(item.Href, out var current);
-            if (current is { HasLocalChanges: true })
+            if (current is { HasLocalChanges: true } || movedAway.Contains(item.Href))
             {
                 skipped++;
                 continue;
@@ -292,11 +296,11 @@ public sealed class PimStore : IDisposable
     {
         using var command = Command("""
             SELECT COALESCE(c.display_name, c.href), t.summary, t.status, t.priority, t.due, t.dtstart, t.rrule,
-                   t.parent_uid, i.uid, COALESCE(t.categories, ''), i.parse_error
+                   t.parent_uid, i.uid, COALESCE(t.categories, ''), i.parse_error, i.local_state
             FROM items i
             JOIN collections c ON c.id = i.collection_id
             LEFT JOIN tasks t ON t.item_id = i.id
-            WHERE i.component = 'VTODO' OR i.parse_error IS NOT NULL
+            WHERE (i.component = 'VTODO' OR i.parse_error IS NOT NULL) AND i.local_state <> 'deleted'
             ORDER BY 1, t.status = 'COMPLETED', t.due IS NULL, t.due, t.summary
             """);
         using var reader = command.ExecuteReader();
@@ -307,7 +311,7 @@ public sealed class PimStore : IDisposable
                 reader.GetString(0), NullableString(reader, 1), NullableString(reader, 2),
                 reader.IsDBNull(3) ? null : reader.GetInt32(3), NullableString(reader, 4), NullableString(reader, 5),
                 NullableString(reader, 6), NullableString(reader, 7), NullableString(reader, 8),
-                reader.GetString(9), NullableString(reader, 10)));
+                reader.GetString(9), NullableString(reader, 10), reader.GetString(11)));
         }
         return tasks;
     }

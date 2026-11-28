@@ -7,15 +7,19 @@ using System.Xml.Linq;
 namespace Norn.Sync.Tests.CalDav;
 
 /// <summary>
-/// A simulated CalDAV calendar collection with a real change log, so sync tokens behave like a
-/// server's (SabreDAV-style <c>http://sabre.io/ns/sync/N</c>). Answers the PROPFIND and REPORTs
-/// a pull uses, and can expire tokens, truncate change lists, or lack sync-collection.
+/// A simulated CalDAV server with two task lists (<see cref="Path"/> and <see cref="OtherPath"/>)
+/// and a real change log, so sync tokens behave like a server's (SabreDAV-style
+/// <c>http://sabre.io/ns/sync/N</c>). Answers the PROPFIND and REPORTs a pull uses, and PUT and
+/// DELETE with If-Match / If-None-Match enforced as RFC 7232 says. It can expire tokens, truncate
+/// change lists, lack sync-collection, fail requests, or rewrite uploads.
 /// </summary>
 internal sealed partial class FakeCalendar : HttpMessageHandler
 {
     public const string Origin = "https://cloud.example.com";
     public const string Path = "/remote.php/dav/calendars/norn/tasks/";
+    public const string OtherPath = "/remote.php/dav/calendars/norn/other/";
     public static readonly Uri Url = new(Origin + Path);
+    public static readonly Uri OtherUrl = new(Origin + OtherPath);
 
     private static readonly XNamespace D = "DAV:";
     private static readonly XNamespace C = "urn:ietf:params:xml:ns:caldav";
@@ -23,6 +27,7 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
 
     private readonly Dictionary<string, (string ETag, string Data)> _items = new(StringComparer.Ordinal);
     private readonly List<(int Version, string Href)> _log = [];
+    private readonly Dictionary<string, Queue<HttpStatusCode>> _failures = new(StringComparer.Ordinal);
     private int _version;
 
     public bool SupportsSyncCollection { get; set; } = true;
@@ -36,43 +41,111 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
     /// <summary>Members to leave out of multiget responses (as if deleted mid-pull).</summary>
     public HashSet<string> HideFromMultiget { get; } = [];
 
-    /// <summary>One entry per request: "PROPFIND", "sync-collection", "calendar-query" or "multiget N".</summary>
+    /// <summary>
+    /// Store uploads with an extra property and return no ETag, as a server that changes what it
+    /// stores must (RFC 4791 5.3.4).
+    /// </summary>
+    public bool RewritesUploads { get; set; }
+
+    /// <summary>
+    /// One entry per request: "PROPFIND", "sync-collection", "calendar-query", "multiget N",
+    /// "PUT name", "DELETE name". Collection requests to <see cref="OtherPath"/> are prefixed "other:".
+    /// </summary>
     public List<string> Requests { get; } = [];
 
     public static string Token(int version) => $"http://sabre.io/ns/sync/{version}";
 
     public string CurrentToken => Token(_version);
 
-    public static string Href(string name) => $"{Path}{name}.ics";
+    public static string Href(string name, string collection = Path) => $"{collection}{name}.ics";
 
-    public void Put(string name, string summary)
+    public bool Has(string name, string collection = Path) => _items.ContainsKey(Href(name, collection));
+
+    public string Data(string name, string collection = Path) => _items[Href(name, collection)].Data;
+
+    public string ETagOf(string name, string collection = Path) => _items[Href(name, collection)].ETag;
+
+    /// <summary>Makes the next <paramref name="method"/> request (PUT or DELETE) fail with <paramref name="status"/>.</summary>
+    public void FailNext(string method, HttpStatusCode status)
     {
-        _version++;
-        _items[Href(name)] = ($"\"{_version}\"", TestIcs.Todo(name, summary));
-        _log.Add((_version, Href(name)));
+        if (!_failures.TryGetValue(method, out var queue)) _failures[method] = queue = new Queue<HttpStatusCode>();
+        queue.Enqueue(status);
     }
 
-    public void Delete(string name)
+    /// <summary>A change made on the server by another client.</summary>
+    public void Put(string name, string summary, string collection = Path) => Store(Href(name, collection), TestIcs.Todo(name, summary));
+
+    public void Delete(string name, string collection = Path)
     {
         _version++;
-        _items.Remove(Href(name));
-        _log.Add((_version, Href(name)));
+        _items.Remove(Href(name, collection));
+        _log.Add((_version, Href(name, collection)));
+    }
+
+    private string Store(string href, string data)
+    {
+        _version++;
+        var etag = $"\"{_version}\"";
+        _items[href] = (etag, data);
+        _log.Add((_version, href));
+        return etag;
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
-        if (request.RequestUri!.AbsolutePath != Path) return new HttpResponseMessage(HttpStatusCode.NotFound);
+        var path = request.RequestUri!.AbsolutePath;
+        var collection = path == Path || path == OtherPath ? path : null;
+        var prefix = collection == OtherPath ? "other:" : "";
 
-        return request.Method.Method switch
+        if (collection is not null)
         {
-            "PROPFIND" => Record("PROPFIND", State()),
-            "REPORT" when body.Contains("sync-collection", StringComparison.Ordinal) => Record("sync-collection", SyncCollection(body)),
-            "REPORT" when body.Contains("calendar-query", StringComparison.Ordinal) => Record("calendar-query", CalendarQuery()),
-            "REPORT" when body.Contains("calendar-multiget", StringComparison.Ordinal) => Multiget(body),
-            _ => new HttpResponseMessage(HttpStatusCode.MethodNotAllowed),
-        };
+            return request.Method.Method switch
+            {
+                "PROPFIND" => Record(prefix + "PROPFIND", State(collection)),
+                "REPORT" when body.Contains("sync-collection", StringComparison.Ordinal) => Record(prefix + "sync-collection", SyncCollection(collection, body)),
+                "REPORT" when body.Contains("calendar-query", StringComparison.Ordinal) => Record(prefix + "calendar-query", CalendarQuery(collection)),
+                "REPORT" when body.Contains("calendar-multiget", StringComparison.Ordinal) => Multiget(prefix, body),
+                _ => new HttpResponseMessage(HttpStatusCode.MethodNotAllowed),
+            };
+        }
+
+        var name = path[(path.LastIndexOf('/') + 1)..];
+        Requests.Add($"{request.Method.Method} {name}");
+        if (_failures.TryGetValue(request.Method.Method, out var failures) && failures.Count > 0)
+            return new HttpResponseMessage(failures.Dequeue());
+
+        var exists = _items.TryGetValue(path, out var current);
+        var ifMatch = Header(request, "If-Match");
+        var ifNoneMatch = Header(request, "If-None-Match");
+        // RFC 7232 3.1-3.2: If-Match fails if the resource is missing or has another ETag;
+        // If-None-Match: * fails if it exists.
+        if ((ifMatch is not null && (!exists || ifMatch != current.ETag)) || (ifNoneMatch == "*" && exists))
+            return new HttpResponseMessage(HttpStatusCode.PreconditionFailed);
+
+        switch (request.Method.Method)
+        {
+            case "PUT":
+            {
+                var data = RewritesUploads ? body.Replace("END:VTODO", "X-SERVER-ADDED:yes\r\nEND:VTODO", StringComparison.Ordinal) : body;
+                var etag = Store(path, data);
+                var response = new HttpResponseMessage(exists ? HttpStatusCode.NoContent : HttpStatusCode.Created);
+                if (!RewritesUploads) response.Headers.TryAddWithoutValidation("ETag", etag);
+                return response;
+            }
+            case "DELETE":
+                if (!exists) return new HttpResponseMessage(HttpStatusCode.NotFound);
+                _version++;
+                _items.Remove(path);
+                _log.Add((_version, path));
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            default:
+                return new HttpResponseMessage(HttpStatusCode.MethodNotAllowed);
+        }
     }
+
+    private static string? Header(HttpRequestMessage request, string name) =>
+        request.Headers.TryGetValues(name, out var values) ? values.Single() : null;
 
     private HttpResponseMessage Record(string kind, HttpResponseMessage response)
     {
@@ -80,14 +153,14 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
         return response;
     }
 
-    private HttpResponseMessage State()
+    private HttpResponseMessage State(string collection)
     {
         var prop = new XElement(D + "prop", new XElement(CS + "getctag", _version.ToString(CultureInfo.InvariantCulture)));
         if (SupportsSyncCollection) prop.Add(new XElement(D + "sync-token", CurrentToken));
-        return MultiStatus(Response(Path, prop));
+        return MultiStatus(Response(collection, prop));
     }
 
-    private HttpResponseMessage SyncCollection(string body)
+    private HttpResponseMessage SyncCollection(string collection, string body)
     {
         if (!SupportsSyncCollection) return new HttpResponseMessage(HttpStatusCode.Forbidden);
 
@@ -101,8 +174,8 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
             };
         }
 
-        // Latest change per member, in version order.
-        var changes = _log.Where(e => e.Version > since)
+        // Latest change per member of this collection, in version order.
+        var changes = _log.Where(e => e.Version > since && e.Href.StartsWith(collection, StringComparison.Ordinal))
             .GroupBy(e => e.Href)
             .Select(g => g.Last())
             .OrderBy(e => e.Version)
@@ -118,17 +191,18 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
             ? Response(e.Href, new XElement(D + "prop", new XElement(D + "getetag", item.ETag)))
             : new XElement(D + "response", new XElement(D + "href", e.Href), new XElement(D + "status", "HTTP/1.1 404 Not Found"))).ToList();
         if (truncated)
-            responses.Add(new XElement(D + "response", new XElement(D + "href", Path), new XElement(D + "status", "HTTP/1.1 507 Insufficient Storage")));
+            responses.Add(new XElement(D + "response", new XElement(D + "href", collection), new XElement(D + "status", "HTTP/1.1 507 Insufficient Storage")));
         return MultiStatus([.. responses, new XElement(D + "sync-token", Token(newVersion))]);
     }
 
-    private HttpResponseMessage CalendarQuery() =>
-        MultiStatus(_items.Select(i => Response(i.Key, new XElement(D + "prop", new XElement(D + "getetag", i.Value.ETag)))).ToArray());
+    private HttpResponseMessage CalendarQuery(string collection) =>
+        MultiStatus(_items.Where(i => i.Key.StartsWith(collection, StringComparison.Ordinal))
+            .Select(i => Response(i.Key, new XElement(D + "prop", new XElement(D + "getetag", i.Value.ETag)))).ToArray());
 
-    private HttpResponseMessage Multiget(string body)
+    private HttpResponseMessage Multiget(string prefix, string body)
     {
         var hrefs = HrefElement().Matches(body).Select(m => m.Groups[1].Value).ToList();
-        Requests.Add($"multiget {hrefs.Count}");
+        Requests.Add($"{prefix}multiget {hrefs.Count}");
         return MultiStatus(hrefs
             .Where(h => !HideFromMultiget.Contains(h))
             .Select(h => _items.TryGetValue(h, out var item)

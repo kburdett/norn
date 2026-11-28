@@ -41,9 +41,22 @@ dotnet run --project src/Norn.Sync.Harness -- discover https://cloud.example.com
 # Pull every task list into a local database (repeat to pull only what changed; --full to re-list)
 dotnet run --project src/Norn.Sync.Harness -- pull https://cloud.example.com --user alex
 
-# Print what's stored
+# Print what's stored (--uids shows each task's UID)
 dotnet run --project src/Norn.Sync.Harness -- tasks
+
+# Change tasks locally, then push them (or sync: push, then pull)
+dotnet run --project src/Norn.Sync.Harness -- add --list Inbox --summary "Pay water bill"
+dotnet run --project src/Norn.Sync.Harness -- edit <uid> --summary "New title"
+dotnet run --project src/Norn.Sync.Harness -- complete <uid>     # one-off tasks; recurring is M3
+dotnet run --project src/Norn.Sync.Harness -- delete <uid>
+dotnet run --project src/Norn.Sync.Harness -- move <uid> --list Work
+dotnet run --project src/Norn.Sync.Harness -- outbox             # what's waiting, conflicts, retries
+dotnet run --project src/Norn.Sync.Harness -- sync https://cloud.example.com --user alex
 ```
+
+Every write is conditional (`If-Match` / `If-None-Match`), so Norn never overwrites a version it
+hasn't seen. If the server's copy changed first, the task is marked as a conflict (`!` in
+`tasks`) and kept, not pushed; resolving conflicts comes in milestone 3.
 
 The password is read from `NORN_PASSWORD` or prompted for; it's never accepted as an argument.
 For Nextcloud, use an app password. HTTPS is required, except to `localhost`. The harness keeps

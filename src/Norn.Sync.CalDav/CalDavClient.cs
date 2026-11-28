@@ -10,7 +10,8 @@ namespace Norn.Sync.CalDav;
 /// <param name="Url">The URL that produced the final response (relative hrefs resolve against it).</param>
 /// <param name="Body">The response body.</param>
 /// <param name="SentCredentials">Whether credentials were sent with the final request.</param>
-internal sealed record DavResult(HttpStatusCode StatusCode, Uri Url, string Body, bool SentCredentials);
+/// <param name="ETag">The response's ETag header, if any (e.g. after a PUT).</param>
+internal sealed record DavResult(HttpStatusCode StatusCode, Uri Url, string Body, bool SentCredentials, string? ETag = null);
 
 /// <summary>
 /// HTTP client for one CalDAV account. It follows redirects itself so it can enforce Norn's
@@ -65,14 +66,30 @@ public sealed class CalDavClient : IDisposable
     internal Task<DavResult> ReportAsync(Uri url, int depth, string body, CancellationToken cancellationToken) =>
         SendAsync(ReportMethod, url, body, depth, cancellationToken);
 
-    internal async Task<DavResult> SendAsync(HttpMethod method, Uri url, string? body, int? depth, CancellationToken cancellationToken)
+    /// <summary>
+    /// Uploads a calendar object. With <paramref name="ifMatch"/> only if the server still has
+    /// that version; otherwise only if nothing exists there yet (If-None-Match: *).
+    /// </summary>
+    internal Task<DavResult> PutAsync(Uri url, string calendarData, string? ifMatch, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Put, url, calendarData, depth: null, cancellationToken, "text/calendar",
+            ifMatch is null ? ("If-None-Match", "*") : ("If-Match", ifMatch));
+
+    /// <summary>Deletes a calendar object, only if the server still has version <paramref name="ifMatch"/>.</summary>
+    internal Task<DavResult> DeleteAsync(Uri url, string ifMatch, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Delete, url, body: null, depth: null, cancellationToken, "application/xml", ("If-Match", ifMatch));
+
+    internal async Task<DavResult> SendAsync(
+        HttpMethod method, Uri url, string? body, int? depth, CancellationToken cancellationToken,
+        string contentType = "application/xml", (string Name, string Value)? condition = null)
     {
         for (var redirects = 0; ; redirects++)
         {
             var sendCredentials = IsSameOrigin(url, ServerUrl);
             using var request = new HttpRequestMessage(method, url);
-            if (body is not null) request.Content = new StringContent(body, Encoding.UTF8, "application/xml");
+            if (body is not null) request.Content = new StringContent(body, Encoding.UTF8, contentType);
             if (depth is { } d) request.Headers.Add("Depth", d.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            // ETags are sent back exactly as the server gave them (they're opaque quoted strings).
+            if (condition is { } c) request.Headers.TryAddWithoutValidation(c.Name, c.Value);
             if (sendCredentials) request.Headers.Authorization = _authorization;
 
             Log?.Invoke($"{method} {url}{(depth is null ? "" : $" (Depth {depth})")}{(sendCredentials ? "" : " [no credentials: other origin]")}");
@@ -109,7 +126,8 @@ public sealed class CalDavClient : IDisposable
 
                 var content = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 Log?.Invoke($"  {(int)response.StatusCode} {response.ReasonPhrase}");
-                return new DavResult(response.StatusCode, url, content, sendCredentials);
+                var etag = response.Headers.TryGetValues("ETag", out var etags) ? etags.FirstOrDefault() : null;
+                return new DavResult(response.StatusCode, url, content, sendCredentials, etag);
             }
         }
     }

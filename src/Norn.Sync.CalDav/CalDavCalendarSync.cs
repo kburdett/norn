@@ -142,7 +142,7 @@ public static class CalDavCalendarSync
             foreach (var response in DavXml.ParseMultiStatus(result.Body, result.Url).Responses)
             {
                 returned.Add(response.Url.AbsolutePath);
-                var data = response[DavNames.CalendarData]?.Value;
+                var data = RestoreCrlf(response[DavNames.CalendarData]?.Value);
                 if (response.Status == 404 || data is null || ETagOf(response) is not { } etag)
                 {
                     missing.Add(response.Url);
@@ -183,6 +183,14 @@ public static class CalDavCalendarSync
                 new XElement(DavNames.Dav + "prop", new XElement(DavNames.GetETag), new XElement(DavNames.CalendarData)),
                 members.Select(m => new XElement(DavNames.Href, m.AbsolutePath)))
             .ToString(SaveOptions.DisableFormatting);
+
+    /// <summary>
+    /// iCalendar lines end in CRLF (RFC 5545 3.1), but XML parsers turn CRLF into LF (XML 1.0
+    /// 2.11), so calendar-data loses its CRs in transit. Put them back, so the stored text is
+    /// what the server holds.
+    /// </summary>
+    private static string? RestoreCrlf(string? data) =>
+        data?.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", "\r\n", StringComparison.Ordinal);
 
     private static string? ETagOf(DavResponse response) => NonEmpty(response[DavNames.GetETag]?.Value);
 

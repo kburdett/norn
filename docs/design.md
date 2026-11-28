@@ -114,6 +114,7 @@ Each task is stored twice: as the raw iCalendar text exactly as the server sent 
 - Store times as UTC instants, plus the original TZID and a floating/all-day flag. Never lose whether something was "date only" versus "date and time."
 - Schema migrations use a version number in SQLite's `PRAGMA user_version` and forward-only SQL scripts.
 - Use WAL mode, and a single writer connection behind a queue. UI reads use separate read connections.
+- Store item text with CRLF line endings, as RFC 5545 requires. CalDAV reports carry it inside XML, and XML parsers turn CRLF into LF (XML 1.0 §2.11), so pull puts the CRs back.
 - Full-text search over summary and description uses an FTS5 table, kept up to date by triggers.
 
 ## Muninn: sync engine
@@ -139,8 +140,12 @@ Muninn is a background service inside Norn. It pulls server changes into SQLite 
 - Update: `PUT` with `If-Match: <base_etag>`.
 - Delete: `DELETE` with `If-Match`.
 - Move between lists: `PUT` to the new collection, then `DELETE` from the old one, as one outbox entry so a half-done move can resume.
-- A `412 Precondition Failed` means the server changed underneath; re-fetch the item and run conflict handling.
+- A `412 Precondition Failed` means the server's copy changed **or is gone**: `If-Match` fails with 412 for a missing resource too (RFC 7232 §3.1), so re-fetch the item to tell which. Gone is success for a delete; otherwise run conflict handling.
 - Failures retry with exponential backoff; the error is shown on the item and in the sync log.
+- One outbox entry per item: later edits fold into it (an edit to a new task stays a create; deleting a task that was never pushed just drops it).
+- Push before pull, so a moved task's new copy exists before its old list is pulled. Pull also skips the old href of a pending move.
+
+*Implemented in M1* (`CalDavPusher`, outbox migration 2): all of the above, with backoff of 1, 2, 4, … minutes up to an hour. A conflict is detected and kept (local, base and server versions stored), and the item isn't pushed again until it's resolved; resolving it is M3.
 
 **Conflicts**
 

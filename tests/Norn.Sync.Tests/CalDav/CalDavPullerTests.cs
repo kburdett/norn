@@ -47,6 +47,18 @@ public sealed class CalDavPullerTests : IDisposable
     }
 
     [Fact]
+    public async Task StoresTextWithCrlfLineEndingsDespiteTheXmlTransport()
+    {
+        _server.Put("a", "A");
+
+        await Pull();
+
+        var raw = Assert.Single(_store.FindItemsByUid("a")).RawIcs;
+        Assert.Contains("SUMMARY:A\r\n", raw, StringComparison.Ordinal);
+        Assert.DoesNotMatch("[^\r]\n", raw);
+    }
+
+    [Fact]
     public async Task NextPullFetchesOnlyWhatChanged()
     {
         _server.Put("a", "A");

@@ -85,5 +85,29 @@ internal static class Migrations
             detail        TEXT
         );
         """,
+
+        // 2: the outbox of local changes waiting to be pushed (design: "Push (outbox)"). One entry
+        // per item: further edits fold into it. A move is one entry that remembers whether its
+        // upload is done, so a half-finished move resumes. A conflict keeps the server's copy
+        // beside the base copy, for the three-way merge in M3.
+        """
+        CREATE TABLE outbox (
+            id                   INTEGER PRIMARY KEY,
+            item_id              INTEGER NOT NULL UNIQUE REFERENCES items(id) ON DELETE CASCADE,
+            op                   TEXT NOT NULL CHECK (op IN ('create', 'update', 'delete', 'move')),
+            base_etag            TEXT,     -- the server version the change is based on (null for create)
+            base_ics             TEXT,     -- that version's text, for the three-way merge
+            source_collection_id INTEGER REFERENCES collections(id) ON DELETE SET NULL,  -- move: where it was
+            source_href          TEXT,     -- move: its old href, deleted once the upload succeeds
+            uploaded             INTEGER NOT NULL DEFAULT 0,  -- move: the new copy is on the server
+            created_at           TEXT NOT NULL,
+            attempts             INTEGER NOT NULL DEFAULT 0,
+            last_error           TEXT,
+            next_attempt_at      TEXT,
+            conflict_etag        TEXT,     -- conflict: the server's version (null if the server deleted it)
+            conflict_ics         TEXT
+        );
+        CREATE INDEX outbox_source ON outbox(source_collection_id, source_href);
+        """,
     ];
 }
