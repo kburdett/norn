@@ -14,6 +14,8 @@
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <!-- As in xUnit's v3 template: run through Microsoft Testing Platform. -->
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
     <PublishAot>true</PublishAot>
     <!-- Ical.Net's known trim warnings (ADR 0003) arrive as one IL2104: visible, not fatal.
          Every other trim/AOT warning is still an error. -->

@@ -3,6 +3,8 @@
   <PropertyGroup>
     <!-- xUnit v3 test projects are executables. -->
     <OutputType>Exe</OutputType>
+    <!-- As in xUnit's v3 template: run through Microsoft Testing Platform. -->
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
   </PropertyGroup>
 
   <ItemGroup>
