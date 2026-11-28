@@ -11,6 +11,11 @@ public class DueTextTests
 
     private static DueDisplay Describe(string value, string? utc = null) => DueText.Describe(value, utc, Now, Us)!;
 
+    // The culture's own clock format: ICU versions differ in the space before AM/PM (Linux uses
+    // U+202F NARROW NO-BREAK SPACE, Windows an ordinary space).
+    private static string Time(int hour, int minute) =>
+        new DateTime(2026, 1, 1, hour, minute, 0).ToString(Us.DateTimeFormat.ShortTimePattern, Us);
+
     [Theory]
     [InlineData("2026-11-27", "Today")]
     [InlineData("2026-11-28", "Tomorrow")]
@@ -37,14 +42,14 @@ public class DueTextTests
     {
         // 13:00:01 in Chicago is 14:00:01 in New York.
         var due = Describe("2026-12-08T13:00:01", "2026-12-08T19:00:01Z");
-        Assert.Equal("Dec 8, 2:00 PM", due.Text);
+        Assert.Equal($"Dec 8, {Time(14, 0)}", due.Text);
     }
 
     [Fact]
     public void TimedTaskEarlierTodayIsOverdue()
     {
         var due = Describe("2026-11-27T09:00:00", "2026-11-27T14:00:00Z");
-        Assert.Equal("Today, 9:00 AM", due.Text);
+        Assert.Equal($"Today, {Time(9, 0)}", due.Text);
         Assert.True(due.IsOverdue);
         Assert.True(due.IsToday);
     }
@@ -52,7 +57,7 @@ public class DueTextTests
     [Fact]
     public void FloatingTimeShowsAsWritten()
     {
-        Assert.Equal("Tomorrow, 5:00 PM", Describe("2026-11-28T17:00:00").Text);
+        Assert.Equal($"Tomorrow, {Time(17, 0)}", Describe("2026-11-28T17:00:00").Text);
     }
 
     [Fact]
