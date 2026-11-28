@@ -1,12 +1,21 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Published as Native AOT, like the app will be. -->
+    <PublishAot>true</PublishAot>
+    <!-- Ical.Net's known trim warnings (ADR 0003): visible, not fatal. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2104</WarningsNotAsErrors>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Norn.Sync.CalDav\Norn.Sync.CalDav.csproj" />
     <ProjectReference Include="..\Norn.Data\Norn.Data.csproj" />
   </ItemGroup>
 
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-  </PropertyGroup>
+  <ItemGroup>
+    <!-- ADR 0003: Ical.Net creates types by reflection and breaks when trimmed. -->
+    <TrimmerRootAssembly Include="Ical.Net" />
+  </ItemGroup>
 
 </Project>

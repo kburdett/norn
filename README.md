@@ -28,6 +28,17 @@ dotnet publish tests/Norn.Sync.Tests.Aot -c Release -r win-x64 -o out/fidelity-a
 out/fidelity-aot/Norn.Sync.Tests.Aot.exe
 ```
 
+## Sync harness
+
+A console app for trying Norn's CalDAV code against a real server (milestone 1):
+
+```sh
+dotnet run --project src/Norn.Sync.Harness -- discover https://cloud.example.com --user alex
+```
+
+The password is read from `NORN_PASSWORD` or prompted for; it's never accepted as an argument.
+For Nextcloud, use an app password. HTTPS is required, except to `localhost`.
+
 ## License
 
 [MIT](LICENSE)

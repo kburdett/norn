@@ -4,4 +4,8 @@
     <ProjectReference Include="..\Norn.Sync\Norn.Sync.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Norn.Sync.Tests" />
+  </ItemGroup>
+
 </Project>

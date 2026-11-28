@@ -1,0 +1,134 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using Norn.Sync.CalDav.Dav;
+
+namespace Norn.Sync.CalDav;
+
+/// <summary>The result of one WebDAV request, after following redirects.</summary>
+/// <param name="StatusCode">The final status.</param>
+/// <param name="Url">The URL that produced the final response (relative hrefs resolve against it).</param>
+/// <param name="Body">The response body.</param>
+/// <param name="SentCredentials">Whether credentials were sent with the final request.</param>
+internal sealed record DavResult(HttpStatusCode StatusCode, Uri Url, string Body, bool SentCredentials);
+
+/// <summary>
+/// HTTP client for one CalDAV account. It follows redirects itself so it can enforce Norn's
+/// rules: credentials go only to the configured origin, HTTPS is never downgraded to HTTP, and
+/// plain HTTP is allowed only to loopback addresses (for local test servers).
+/// </summary>
+public sealed class CalDavClient : IDisposable
+{
+    private const int MaxRedirects = 5;
+    private static readonly HttpMethod PropfindMethod = new("PROPFIND");
+
+    private readonly HttpClient _http;
+    private readonly AuthenticationHeaderValue _authorization;
+
+    /// <param name="serverUrl">The server URL the user entered.</param>
+    /// <param name="credentials">The account login.</param>
+    /// <param name="handler">Optional HTTP handler (tests); the client takes ownership of it.</param>
+    /// <exception cref="ArgumentException">The URL is not HTTPS (or HTTP to a loopback address).</exception>
+    public CalDavClient(Uri serverUrl, CalDavCredentials credentials, HttpMessageHandler? handler = null)
+    {
+        ArgumentNullException.ThrowIfNull(serverUrl);
+        ArgumentNullException.ThrowIfNull(credentials);
+        if (!serverUrl.IsAbsoluteUri)
+            throw new ArgumentException("The server URL must be absolute, e.g. https://cloud.example.com.", nameof(serverUrl));
+        if (!IsAllowedScheme(serverUrl))
+            throw new ArgumentException($"The server URL must use HTTPS ({serverUrl}). Plain HTTP is only allowed to localhost.", nameof(serverUrl));
+
+        ServerUrl = serverUrl;
+        Credentials = credentials;
+        _authorization = new AuthenticationHeaderValue(
+            "Basic",
+            Convert.ToBase64String(Encoding.UTF8.GetBytes($"{credentials.UserName}:{credentials.Password}")));
+        _http = new HttpClient(handler ?? CreateDefaultHandler(), disposeHandler: true)
+        {
+            DefaultRequestVersion = HttpVersion.Version20,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+            Timeout = TimeSpan.FromSeconds(60),
+        };
+    }
+
+    public Uri ServerUrl { get; }
+
+    public CalDavCredentials Credentials { get; }
+
+    /// <summary>Receives one line per request and redirect. Never includes headers or credentials.</summary>
+    public Action<string>? Log { get; set; }
+
+    internal Task<DavResult> PropfindAsync(Uri url, int depth, string body, CancellationToken cancellationToken) =>
+        SendAsync(PropfindMethod, url, body, depth, cancellationToken);
+
+    internal async Task<DavResult> SendAsync(HttpMethod method, Uri url, string? body, int? depth, CancellationToken cancellationToken)
+    {
+        for (var redirects = 0; ; redirects++)
+        {
+            var sendCredentials = IsSameOrigin(url, ServerUrl);
+            using var request = new HttpRequestMessage(method, url);
+            if (body is not null) request.Content = new StringContent(body, Encoding.UTF8, "application/xml");
+            if (depth is { } d) request.Headers.Add("Depth", d.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            if (sendCredentials) request.Headers.Authorization = _authorization;
+
+            Log?.Invoke($"{method} {url}{(depth is null ? "" : $" (Depth {depth})")}{(sendCredentials ? "" : " [no credentials: other origin]")}");
+
+            HttpResponseMessage response;
+            try
+            {
+                response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            }
+            catch (HttpRequestException ex)
+            {
+                throw new CalDavException($"Couldn't reach {url.GetLeftPart(UriPartial.Authority)}: {ex.Message}", ex);
+            }
+            catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new CalDavException($"{url.GetLeftPart(UriPartial.Authority)} didn't respond within {_http.Timeout.TotalSeconds:0} seconds.", ex);
+            }
+
+            using (response)
+            {
+                if (IsRedirect(response.StatusCode) && response.Headers.Location is { } location)
+                {
+                    if (redirects >= MaxRedirects)
+                        throw new CalDavException($"Too many redirects, last from {url}.");
+                    var next = location.IsAbsoluteUri ? location : new Uri(url, location);
+                    if (url.Scheme == Uri.UriSchemeHttps && next.Scheme != Uri.UriSchemeHttps)
+                        throw new CalDavException($"Refused a redirect from HTTPS to {next.Scheme.ToUpperInvariant()} ({url} to {next}).");
+                    if (!IsAllowedScheme(next))
+                        throw new CalDavException($"Refused a redirect to a non-HTTPS URL ({next}).");
+                    Log?.Invoke($"  {(int)response.StatusCode} redirect to {next}");
+                    url = next;
+                    continue;
+                }
+
+                var content = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                Log?.Invoke($"  {(int)response.StatusCode} {response.ReasonPhrase}");
+                return new DavResult(response.StatusCode, url, content, sendCredentials);
+            }
+        }
+    }
+
+    public void Dispose() => _http.Dispose();
+
+    private static SocketsHttpHandler CreateDefaultHandler() => new()
+    {
+        AllowAutoRedirect = false,
+        AutomaticDecompression = DecompressionMethods.All,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        UseCookies = false,
+    };
+
+    private static bool IsRedirect(HttpStatusCode status) => status is
+        HttpStatusCode.MovedPermanently or HttpStatusCode.Found or
+        HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect;
+
+    private static bool IsAllowedScheme(Uri url) =>
+        url.Scheme == Uri.UriSchemeHttps || (url.Scheme == Uri.UriSchemeHttp && url.IsLoopback);
+
+    private static bool IsSameOrigin(Uri a, Uri b) =>
+        string.Equals(a.Scheme, b.Scheme, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(a.IdnHost, b.IdnHost, StringComparison.OrdinalIgnoreCase)
+        && a.Port == b.Port;
+}
