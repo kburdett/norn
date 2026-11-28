@@ -41,5 +41,6 @@ issue that happens on .NET 10 as well.
   promptly, and the CI, the AOT runner and the WinUI check catch regressions.
 - Libraries such as Ical.Net trail new .NET releases. They usually work through older target
   frameworks (Ical.Net targets .NET 8), but each upgrade must confirm it.
-- xUnit stays on v2 (2.9.3, the last v2 release). The current xUnit is the separate `xunit.v3`
-  package; migrating is a separate decision.
+- Test tooling follows the same rule. Done the same day: xUnit v2 to `xunit.v3` 4.0 on
+  Microsoft Testing Platform. Its Native AOT support (`xunit.v3.aot`) replaced Norn's
+  hand-written AOT fidelity runner, so every test now also runs as Native AOT.

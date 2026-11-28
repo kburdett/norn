@@ -2,7 +2,7 @@ namespace Norn.Sync.Tests.Fidelity;
 
 /// <summary>
 /// ADR 0003: Ical.Net must keep the meaning of every property Norn doesn't mean to change.
-/// The same checks also run as a Native AOT app (Norn.Sync.Tests.Aot).
+/// These tests also run as Native AOT (Norn.Tests.Aot), which is what ADR 0003 requires.
 /// </summary>
 public class FidelityTests
 {

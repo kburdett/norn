@@ -59,8 +59,8 @@ proves trim warnings are actually being reported.
 
 ## Fidelity: does Ical.Net keep the meaning of what it wasn't asked to change?
 
-> This check now lives in the test suite (`tests/Norn.Sync.Tests/Fidelity`, plus the Native
-> AOT runner `tests/Norn.Sync.Tests.Aot`), with a stricter comparer. It found one more loss
+> This check now lives in the test suite (`tests/Norn.Sync.Tests/Fidelity`, also run as Native
+> AOT by `tests/Norn.Tests.Aot`), with a stricter comparer. It found one more loss
 > that the spike missed: Apple Reminders' `X-APPLE-STRUCTURED-LOCATION;VALUE=URI` value gets
 > its comma escaped. See `KnownLosses.cs`.
 

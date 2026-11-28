@@ -9,7 +9,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Norn.Core.Tests/Norn.Core.Tests.csproj" />
-    <Project Path="tests/Norn.Sync.Tests.Aot/Norn.Sync.Tests.Aot.csproj" />
     <Project Path="tests/Norn.Sync.Tests/Norn.Sync.Tests.csproj" />
+    <Project Path="tests/Norn.Tests.Aot/Norn.Tests.Aot.csproj" />
   </Folder>
 </Solution>

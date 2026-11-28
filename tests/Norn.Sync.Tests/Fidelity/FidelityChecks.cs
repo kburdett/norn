@@ -9,9 +9,9 @@ public sealed record FidelityInput(string Name, string Text)
 }
 
 /// <summary>
-/// The fidelity checks from ADR 0003, independent of any test framework, so the same checks
-/// run under xUnit (FidelityTests) and as a Native AOT app (Norn.Sync.Tests.Aot).
-/// Each check returns a list of failures; empty means it passed.
+/// The fidelity checks from ADR 0003. FidelityTests runs them, under JIT here and as Native AOT
+/// in Norn.Tests.Aot. Each check returns a list of failures; empty means it passed, and a
+/// failing test prints all of them at once.
 /// </summary>
 public static class FidelityChecks
 {

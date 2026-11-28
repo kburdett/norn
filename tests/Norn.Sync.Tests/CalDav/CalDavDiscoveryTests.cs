@@ -112,7 +112,7 @@ public class CalDavDiscoveryTests
     private static async Task<CalDavDiscoveryResult> Discover(FakeDavServer server, string serverUrl = Server)
     {
         using var client = new CalDavClient(new Uri(serverUrl), Login, server);
-        return await CalDavDiscovery.DiscoverAsync(client);
+        return await CalDavDiscovery.DiscoverAsync(client, TestContext.Current.CancellationToken);
     }
 
     [Fact]

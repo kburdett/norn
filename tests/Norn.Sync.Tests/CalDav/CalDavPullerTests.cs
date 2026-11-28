@@ -28,7 +28,7 @@ public sealed class CalDavPullerTests : IDisposable
 
     private StoredCalendar List => _store.GetCollection(_accountId, FakeCalendar.Path)!;
 
-    private Task<PullReport> Pull() => CalDavPuller.PullAsync(_client, _store, List, FakeCalendar.Url);
+    private Task<PullReport> Pull() => CalDavPuller.PullAsync(_client, _store, List, FakeCalendar.Url, TestContext.Current.CancellationToken);
 
     private IEnumerable<string?> Summaries => _store.GetTasks().Select(t => t.Summary).Order();
 

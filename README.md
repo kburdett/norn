@@ -20,12 +20,14 @@ dotnet build
 dotnet test
 ```
 
-The iCalendar fidelity checks ([ADR 0003](docs/adr/0003-ical-net-reads-and-writes.md)) also run as
-a Native AOT app. This needs Visual Studio Build Tools with the C++ workload:
+Tests use xUnit v3 on Microsoft Testing Platform. Every test also runs as a Native AOT app, the
+way Norn ships, which catches trimming problems (see
+[ADR 0003](docs/adr/0003-ical-net-reads-and-writes.md)). This needs Visual Studio Build Tools
+with the C++ workload:
 
 ```sh
-dotnet publish tests/Norn.Sync.Tests.Aot -c Release -r win-x64 -o out/fidelity-aot
-out/fidelity-aot/Norn.Sync.Tests.Aot.exe
+dotnet publish tests/Norn.Tests.Aot -c Release -r win-x64 -o out/tests-aot
+out/tests-aot/Norn.Tests.Aot.exe
 ```
 
 ## Sync harness
