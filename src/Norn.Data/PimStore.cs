@@ -5,7 +5,11 @@ using Norn.Core.Ics;
 namespace Norn.Data;
 
 /// <summary>An account as stored.</summary>
-public sealed record StoredAccount(long Id, string DisplayName, Uri ServerUrl, string UserName);
+public sealed record StoredAccount(long Id, string DisplayName, Uri ServerUrl, string UserName)
+{
+    /// <summary>Where the password is kept in the <see cref="ICredentialStore"/>; never the password itself.</summary>
+    public string? CredentialReference { get; init; }
+}
 
 /// <summary>A CalDAV collection (task list or calendar) as stored, with the sync state Norn last reached.</summary>
 public sealed record StoredCalendar(
@@ -121,7 +125,41 @@ public sealed partial class PimStore : IDisposable
             ("$name", displayName), ("$server", serverUrl.AbsoluteUri), ("$user", userName),
             ("$principal", principalUrl?.AbsoluteUri), ("$home", calendarHomeUrl?.AbsoluteUri));
         var id = (long)command.ExecuteScalar()!;
-        return new StoredAccount(id, displayName, serverUrl, userName);
+        return GetAccounts().Single(a => a.Id == id);
+    }
+
+    /// <summary>Every account, in display order.</summary>
+    public IReadOnlyList<StoredAccount> GetAccounts()
+    {
+        using var command = Command("SELECT id, display_name, server_url, user_name, credential_ref FROM accounts ORDER BY display_name");
+        using var reader = command.ExecuteReader();
+        var accounts = new List<StoredAccount>();
+        while (reader.Read())
+        {
+            accounts.Add(new StoredAccount(reader.GetInt64(0), reader.GetString(1), new Uri(reader.GetString(2)), reader.GetString(3))
+            {
+                CredentialReference = NullableString(reader, 4),
+            });
+        }
+        return accounts;
+    }
+
+    /// <summary>Records where the account's password is kept (see <see cref="ICredentialStore"/>).</summary>
+    public void SetCredentialReference(long accountId, string reference)
+    {
+        using var command = Command("UPDATE accounts SET credential_ref = $ref WHERE id = $id", ("$ref", reference), ("$id", accountId));
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>An account's collections (task lists and calendars).</summary>
+    public IReadOnlyList<StoredCalendar> GetCalendars(long accountId)
+    {
+        using var command = Command("SELECT href FROM collections WHERE account_id = $account ORDER BY display_name", ("$account", accountId));
+        using var reader = command.ExecuteReader();
+        var hrefs = new List<string>();
+        while (reader.Read()) hrefs.Add(reader.GetString(0));
+        reader.Close();
+        return hrefs.Select(h => GetCollection(accountId, h)!).ToList();
     }
 
     /// <summary>Adds or updates a collection's metadata. Its sync state is left as it was.</summary>

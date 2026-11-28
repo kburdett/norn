@@ -18,21 +18,23 @@ public sealed partial class MainWindow : Window
         SetTitleBar(AppTitleBar);
         AppWindow.Resize(new SizeInt32(1200, 780));
 
+        ViewModel.ListsChanged += (_, _) => BuildSidebar();
         ViewModel.Load();
-        BuildSidebar();
     }
 
     public MainViewModel ViewModel { get; }
 
     /// <summary>
     /// The sidebar: a header per account, then its lists with their color and open count. Built
-    /// in code rather than bound, because NavigationView mixes headers and items.
+    /// in code rather than bound, because NavigationView mixes headers and items. Keeps the
+    /// selected list selected across reloads.
     /// </summary>
     private void BuildSidebar()
     {
+        var keep = ViewModel.SelectedListId;
         Navigation.MenuItems.Clear();
         string? account = null;
-        NavigationViewItem? first = null;
+        NavigationViewItem? first = null, selected = null;
         foreach (var list in ViewModel.Lists)
         {
             if (list.AccountName != account)
@@ -62,14 +64,34 @@ public sealed partial class MainWindow : Window
                 string.Create(CultureInfo.CurrentCulture, $"{list.Name}, {list.OpenTasks} open tasks"));
             Navigation.MenuItems.Add(item);
             first ??= item;
+            if (list.Id == keep) selected = item;
         }
 
-        if (first is not null) Navigation.SelectedItem = first;
+        var target = selected ?? first;
+        if (target is not null)
+        {
+            Navigation.SelectedItem = target;
+            ViewModel.Show((TaskListViewModel)target.Tag); // also refreshes when the selection didn't change
+        }
     }
 
     private void OnNavigationSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         if (args.SelectedItem is NavigationViewItem { Tag: TaskListViewModel list }) ViewModel.Show(list);
+    }
+
+    private async void OnNavigationItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    {
+        if (args.InvokedItemContainer?.Tag as string == "add-account") await AddAccountAsync();
+    }
+
+    private async void OnAddAccountClick(object sender, RoutedEventArgs e) => await AddAccountAsync();
+
+    private async Task AddAccountAsync()
+    {
+        var dialog = new AddAccountDialog(ViewModel.Accounts) { XamlRoot = Content.XamlRoot };
+        await dialog.ShowAsync();
+        if (dialog.Result is { } firstSync) ViewModel.OnAccountAdded(firstSync);
     }
 
     private void OnPaneToggleRequested(TitleBar sender, object args) => Navigation.IsPaneOpen = !Navigation.IsPaneOpen;

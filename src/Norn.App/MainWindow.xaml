@@ -22,23 +22,60 @@
     <NavigationView x:Name="Navigation" Grid.Row="1"
                     PaneDisplayMode="Left" IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="False"
                     IsSettingsVisible="False" OpenPaneLength="260"
-                    SelectionChanged="OnNavigationSelectionChanged">
+                    SelectionChanged="OnNavigationSelectionChanged" ItemInvoked="OnNavigationItemInvoked">
+      <NavigationView.FooterMenuItems>
+        <NavigationViewItem Content="Add account" Tag="add-account" SelectsOnInvoked="False">
+          <NavigationViewItem.Icon>
+            <SymbolIcon Symbol="Add" />
+          </NavigationViewItem.Icon>
+        </NavigationViewItem>
+      </NavigationView.FooterMenuItems>
+
       <Grid Padding="32,16,32,0" RowSpacing="4">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
           <RowDefinition Height="*" />
         </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
 
         <TextBlock Text="{x:Bind ViewModel.Heading, Mode=OneWay}" Style="{StaticResource TitleTextBlockStyle}" />
         <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.Subheading, Mode=OneWay}"
                    Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
-        <TextBlock Grid.Row="2" Margin="0,24,0,0" Text="{x:Bind ViewModel.EmptyMessage, Mode=OneWay}"
-                   Visibility="{x:Bind local:Bind.VisibleIfText(ViewModel.EmptyMessage), Mode=OneWay}"
-                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+        <!-- Sync now: push, then pull, every account. -->
+        <StackPanel Grid.Column="1" Grid.RowSpan="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
+                    Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasAccounts), Mode=OneWay}">
+          <ProgressRing Width="16" Height="16" IsActive="{x:Bind ViewModel.IsSyncing, Mode=OneWay}"
+                        Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.IsSyncing), Mode=OneWay}" />
+          <Button Command="{x:Bind ViewModel.SyncCommand}" IsEnabled="{x:Bind local:Bind.Not(ViewModel.IsSyncing), Mode=OneWay}"
+                  ToolTipService.ToolTip="Sync now (push local changes, then pull)" AutomationProperties.Name="Sync now">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <SymbolIcon Symbol="Sync" />
+              <TextBlock Text="Sync" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
 
-        <ListView Grid.Row="2" Margin="-12,12,-12,0" SelectionMode="None"
+        <InfoBar Grid.Row="2" Grid.ColumnSpan="2" Margin="0,8,0,0"
+                 IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=TwoWay}"
+                 Severity="{x:Bind ViewModel.StatusSeverity, Mode=OneWay}"
+                 Title="{x:Bind ViewModel.StatusTitle, Mode=OneWay}"
+                 Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}" />
+
+        <StackPanel Grid.Row="3" Grid.ColumnSpan="2" Margin="0,24,0,0" Spacing="16"
+                    Visibility="{x:Bind local:Bind.VisibleIfText(ViewModel.EmptyMessage), Mode=OneWay}">
+          <TextBlock Text="{x:Bind ViewModel.EmptyMessage, Mode=OneWay}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+          <Button Style="{StaticResource AccentButtonStyle}" Content="Add account" Click="OnAddAccountClick"
+                  Visibility="{x:Bind local:Bind.CollapsedIf(ViewModel.HasAccounts), Mode=OneWay}" />
+        </StackPanel>
+
+        <ListView Grid.Row="3" Grid.ColumnSpan="2" Margin="-12,12,-12,0" SelectionMode="None"
                   ItemsSource="{x:Bind ViewModel.Tasks}" AutomationProperties.Name="Tasks">
           <ListView.ItemTemplate>
             <DataTemplate x:DataType="vm:TaskRowViewModel">

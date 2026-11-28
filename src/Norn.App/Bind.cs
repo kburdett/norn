@@ -8,4 +8,10 @@ internal static class Bind
     /// <summary>Visible when <paramref name="text"/> has something to show.</summary>
     public static Visibility VisibleIfText(string? text) =>
         string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+
+    public static Visibility VisibleIf(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
+
+    public static Visibility CollapsedIf(bool value) => value ? Visibility.Collapsed : Visibility.Visible;
+
+    public static bool Not(bool value) => !value;
 }

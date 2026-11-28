@@ -36,8 +36,12 @@ out/tests-aot/Norn.Tests.Aot.exe
 dotnet run --project src/Norn.App
 ```
 
-Milestone 2 is in progress: the app shows task lists read-only. It can't add an account yet, so
-to see real tasks, pull them with the sync harness (below) and point the app at that database:
+Milestone 2 is in progress: add a CalDAV account (for Nextcloud, use an app password), and the
+app shows your task lists, read-only, with a Sync button. The password is kept in Windows
+Credential Manager (Web Credentials, under "Norn CalDAV …"), never in Norn's database.
+
+Data lives in `%LOCALAPPDATA%\Norn\pim.db`. To look at another database, such as the sync
+harness's, set `NORN_DB`:
 
 ```powershell
 $env:NORN_DB = "$env:LOCALAPPDATA\Norn\harness\pim.db"; dotnet run --project src/Norn.App

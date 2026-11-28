@@ -124,10 +124,13 @@ try
     using var client = new CalDavClient(serverUrl, new CalDavCredentials(user, password));
     if (verbose) client.Log = line => Console.Error.WriteLine($"  > {line}");
 
-    var discovery = await CalDavDiscovery.DiscoverAsync(client);
-    return command == "discover"
-        ? PrintDiscovery(discovery)
-        : await Sync(client, discovery, dbPath, full, push: command is "push" or "sync", pull: command is "pull" or "sync");
+    if (command == "discover") return PrintDiscovery(await CalDavDiscovery.DiscoverAsync(client));
+    return await Sync(client, dbPath, new SyncOptions(
+        Push: command is "push" or "sync",
+        Pull: command is "pull" or "sync",
+        Rediscover: true,
+        Full: full,
+        RetryFailedNow: true));
 }
 catch (CalDavException ex)
 {
@@ -140,76 +143,45 @@ catch (ArgumentException ex)
     return 2;
 }
 
-static async Task<int> Sync(CalDavClient client, CalDavDiscoveryResult discovery, string dbPath, bool full, bool push, bool pull)
+// The same sync the app runs (CalDavAccounts.SyncAsync), with a line per list.
+static async Task<int> Sync(CalDavClient client, string dbPath, SyncOptions options)
 {
     using var store = PimStore.Open(dbPath);
-    var account = store.UpsertAccount(client.ServerUrl, client.Credentials.UserName, discovery.PrincipalUrl, discovery.CalendarHomeUrl);
+    var account = store.UpsertAccount(client.ServerUrl, client.Credentials.UserName, null, null);
     Console.WriteLine($"Account {account.DisplayName}, database {Path.GetFullPath(dbPath)}");
 
-    var lists = discovery.Calendars.Where(c => c.SupportsTasks)
-        .Select(c => (Remote: c, Stored: store.UpsertCollection(
-            account.Id, c.Url.AbsolutePath, c.DisplayName, c.Color, c.SupportsTasks, c.SupportsEvents, c.IsReadOnly)))
-        .ToList();
-    if (lists.Count == 0)
-    {
-        Console.WriteLine("No task lists found.");
-        return 0;
-    }
+    var report = await CalDavAccounts.SyncAsync(client, store, account, options);
+    if (report.Lists.Count == 0) Console.WriteLine("No task lists found.");
 
-    var failures = 0;
-    if (push)
+    foreach (var list in report.Lists)
     {
-        // A manual push retries everything now, rather than waiting out the retry delay.
-        store.RetryNow();
-        // Push every list before pulling any, so a moved task's new copy exists before its old list is pulled.
-        foreach (var (remote, stored) in lists)
+        if (list.Push is { } push && push != new PushReport(0, 0, 0))
         {
-            var report = await CalDavPusher.PushAsync(client, store, stored, remote.Url);
-            if (report is { Pushed: 0, Conflicts: 0, Failed: 0 }) continue;
-            Console.WriteLine($"  {Name(remote)}: pushed {report.Pushed}"
-                + (report.Conflicts > 0 ? $", {report.Conflicts} conflict(s) kept for resolving" : "")
-                + (report.Failed > 0 ? $", {report.Failed} failed (will retry; see 'outbox')" : ""));
-            failures += report.Failed;
-        }
-        if (store.GetOutbox().Count == 0) Console.WriteLine("  Nothing left to push.");
-    }
-
-    if (pull)
-    {
-        foreach (var (remote, stored) in lists)
-        {
-            var current = stored;
-            if (full)
-            {
-                store.ResetSyncState(current.Id);
-                current = current with { SyncToken = null, CTag = null };
-            }
-            else
-            {
-                current = store.GetCollection(current.AccountId, current.Href)!;
-            }
-
-            try
-            {
-                var report = await CalDavPuller.PullAsync(client, store, current, remote.Url);
-                var a = report.Applied;
-                Console.WriteLine(
-                    $"  {Name(remote)}: {Describe(report.Method)}, listed {report.Listed}, downloaded {report.Downloaded}: "
-                    + $"+{a.Added} added, ~{a.Updated} updated, -{a.Deleted} deleted"
-                    + (a.SkippedLocalChanges > 0 ? $", {a.SkippedLocalChanges} kept (local changes)" : "")
-                    + (a.ParseErrors > 0 ? $", {a.ParseErrors} couldn't be parsed" : ""));
-            }
-            catch (CalDavException ex)
-            {
-                failures++;
-                Console.Error.WriteLine($"  {Name(remote)}: pull failed: {ex.Message}");
-            }
+            Console.WriteLine($"  {list.Name}: pushed {push.Pushed}"
+                + (push.Conflicts > 0 ? $", {push.Conflicts} conflict(s) kept for resolving" : "")
+                + (push.Failed > 0 ? $", {push.Failed} failed (will retry; see 'outbox')" : ""));
         }
     }
-    return failures == 0 ? 0 : 1;
+    if (options.Push && store.GetOutbox().Count == 0) Console.WriteLine("  Nothing left to push.");
+
+    foreach (var list in report.Lists)
+    {
+        if (list.Error is not null)
+        {
+            Console.Error.WriteLine($"  {list.Name}: pull failed: {list.Error}");
+        }
+        else if (list.Pull is { } pull)
+        {
+            var a = pull.Applied;
+            Console.WriteLine(
+                $"  {list.Name}: {Describe(pull.Method)}, listed {pull.Listed}, downloaded {pull.Downloaded}: "
+                + $"+{a.Added} added, ~{a.Updated} updated, -{a.Deleted} deleted"
+                + (a.SkippedLocalChanges > 0 ? $", {a.SkippedLocalChanges} kept (local changes)" : "")
+                + (a.ParseErrors > 0 ? $", {a.ParseErrors} couldn't be parsed" : ""));
+        }
+    }
+    return report.Failures == 0 ? 0 : 1;
 }
-
-static string Name(CalDavCalendar c) => c.DisplayName ?? c.Url.AbsolutePath;
 
 static string Describe(PullMethod method) => method switch
 {

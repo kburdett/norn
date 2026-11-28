@@ -1,0 +1,85 @@
+using Norn.Data;
+using Norn.Sync.CalDav;
+
+namespace Norn.App.Services;
+
+/// <summary>The outcome of syncing every account.</summary>
+public sealed record SyncSummary(IReadOnlyList<AccountSyncReport> Accounts, IReadOnlyList<string> Errors)
+{
+    public int Conflicts => Accounts.Sum(a => a.Conflicts);
+
+    public bool Succeeded => Errors.Count == 0 && Accounts.All(a => a.Failures == 0);
+}
+
+/// <summary>
+/// Adds and syncs accounts. Owns the app's writer connection to <c>pim.db</c>: everything that
+/// writes goes through here, one operation at a time, off the UI thread. The UI keeps its own
+/// connection for reading (SQLite's WAL mode lets them coexist).
+/// </summary>
+public sealed partial class AccountsService : IDisposable
+{
+    private readonly PimStore _writer;
+    private readonly ICredentialStore _credentials;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public AccountsService(string databasePath, ICredentialStore credentials)
+    {
+        _writer = PimStore.Open(databasePath);
+        _credentials = credentials;
+    }
+
+    /// <summary>Connects, discovers and stores a new account, then runs its first sync.</summary>
+    /// <exception cref="CalDavException">The server couldn't be reached, or the login failed.</exception>
+    /// <exception cref="ArgumentException">The URL isn't usable (e.g. plain HTTP to a remote server).</exception>
+    public Task<SyncSummary> AddAccountAsync(Uri serverUrl, string userName, string password, CancellationToken cancellationToken = default) =>
+        RunAsync(async () =>
+        {
+            var account = await CalDavAccounts.AddAsync(_writer, _credentials, serverUrl, userName, password, cancellationToken: cancellationToken).ConfigureAwait(false);
+            return await SyncCoreAsync(new[] { account }, new SyncOptions(), cancellationToken).ConfigureAwait(false);
+        });
+
+    /// <summary>Syncs every account: push, then pull, refreshing each account's lists first.</summary>
+    public Task<SyncSummary> SyncAllAsync(CancellationToken cancellationToken = default) =>
+        RunAsync(() => SyncCoreAsync(_writer.GetAccounts(), new SyncOptions(Rediscover: true, RetryFailedNow: true), cancellationToken));
+
+    public void Dispose()
+    {
+        _writer.Dispose();
+        _gate.Dispose();
+    }
+
+    private async Task<SyncSummary> SyncCoreAsync(IReadOnlyList<StoredAccount> accounts, SyncOptions options, CancellationToken cancellationToken)
+    {
+        var reports = new List<AccountSyncReport>();
+        var errors = new List<string>();
+        foreach (var account in accounts)
+        {
+            try
+            {
+                using var client = CalDavAccounts.Connect(account, _credentials);
+                reports.Add(await CalDavAccounts.SyncAsync(client, _writer, account, options, cancellationToken: cancellationToken).ConfigureAwait(false));
+            }
+            catch (CalDavException ex)
+            {
+                errors.Add($"{account.DisplayName}: {ex.Message}");
+            }
+        }
+        foreach (var failed in reports.SelectMany(r => r.Lists.Where(l => l.Error is not null)))
+            errors.Add($"{failed.Name}: {failed.Error}");
+        return new SyncSummary(reports, errors);
+    }
+
+    /// <summary>One operation at a time, on the thread pool so the UI stays responsive.</summary>
+    private async Task<T> RunAsync<T>(Func<Task<T>> operation)
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(operation).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+}

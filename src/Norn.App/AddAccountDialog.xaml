@@ -1,0 +1,31 @@
+<ContentDialog
+    x:Class="Norn.App.AddAccountDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Add a CalDAV account"
+    PrimaryButtonText="Connect"
+    CloseButtonText="Cancel"
+    DefaultButton="Primary"
+    IsPrimaryButtonEnabled="False"
+    PrimaryButtonClick="OnConnectClick">
+
+  <StackPanel Spacing="12" MinWidth="400">
+    <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+               Text="Norn syncs tasks with any CalDAV server, such as Nextcloud." />
+
+    <TextBox x:Name="ServerBox" Header="Server" PlaceholderText="cloud.example.com" InputScope="Url"
+             TextChanged="OnInputChanged" />
+    <TextBox x:Name="UserBox" Header="User name" TextChanged="OnInputChanged" />
+    <PasswordBox x:Name="PasswordInput" Header="App password" PasswordChanged="OnInputChanged" />
+
+    <TextBlock TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+               Text="For Nextcloud, create an app password in Settings &gt; Security &gt; Devices &amp; sessions. Norn keeps it in Windows Credential Manager, never in its own database." />
+
+    <InfoBar x:Name="ErrorBar" Severity="Error" Title="Couldn't add the account" IsClosable="False" IsOpen="False" />
+
+    <StackPanel x:Name="BusyPanel" Orientation="Horizontal" Spacing="10" Visibility="Collapsed">
+      <ProgressRing IsActive="True" Width="16" Height="16" />
+      <TextBlock Text="Connecting and downloading your task lists…" />
+    </StackPanel>
+  </StackPanel>
+</ContentDialog>

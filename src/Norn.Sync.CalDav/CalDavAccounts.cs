@@ -1,0 +1,155 @@
+using Norn.Data;
+
+namespace Norn.Sync.CalDav;
+
+/// <summary>What to do in one sync of an account.</summary>
+/// <param name="Push">Upload local changes first.</param>
+/// <param name="Pull">Then download what changed on the server.</param>
+/// <param name="Rediscover">Refresh the account's lists from the server first (finds new lists, renames, colors).</param>
+/// <param name="Full">Forget the sync state and list everything again.</param>
+/// <param name="RetryFailedNow">Retry failed pushes now instead of waiting out their delay (a manual sync).</param>
+public sealed record SyncOptions(bool Push = true, bool Pull = true, bool Rediscover = false, bool Full = false, bool RetryFailedNow = false);
+
+/// <summary>What one sync did to one list. <see cref="Error"/> is set if the list failed.</summary>
+public sealed record ListSyncReport(string Name, PushReport? Push, PullReport? Pull, string? Error);
+
+/// <summary>What one sync of an account did.</summary>
+public sealed record AccountSyncReport(StoredAccount Account, IReadOnlyList<ListSyncReport> Lists)
+{
+    public int Failures => Lists.Count(l => l.Error is not null) + Lists.Sum(l => l.Push?.Failed ?? 0);
+
+    public int Conflicts => Lists.Sum(l => l.Push?.Conflicts ?? 0);
+}
+
+/// <summary>
+/// Adding and syncing CalDAV accounts: the same code for the app and the sync harness.
+/// </summary>
+public static class CalDavAccounts
+{
+    /// <summary>
+    /// A server address as typed: <c>cloud.example.com</c> means <c>https://cloud.example.com/</c>.
+    /// </summary>
+    /// <exception cref="ArgumentException">It isn't a usable address.</exception>
+    public static Uri ParseServerUrl(string input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        var text = input.Trim();
+        if (text.Length == 0) throw new ArgumentException("Enter the server's address, for example cloud.example.com.", nameof(input));
+        if (!text.Contains("://", StringComparison.Ordinal)) text = "https://" + text;
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var url) || url.Host.Length == 0 || url.Scheme is not ("https" or "http"))
+            throw new ArgumentException($"'{input.Trim()}' isn't a server address Norn can use.", nameof(input));
+        return url;
+    }
+
+    /// <summary>The credential reference for an account (one per server URL and user name).</summary>
+    public static string CredentialReference(Uri serverUrl)
+    {
+        ArgumentNullException.ThrowIfNull(serverUrl);
+        return $"Norn CalDAV {serverUrl.AbsoluteUri}";
+    }
+
+    /// <summary>
+    /// Connects, discovers the account's lists, and stores the account, its lists and (only once
+    /// all that worked) its password. A failure leaves nothing behind.
+    /// </summary>
+    /// <exception cref="CalDavException">Discovery failed (unreachable, wrong password, not CalDAV).</exception>
+    /// <exception cref="ArgumentException">The URL isn't HTTPS (or HTTP to localhost).</exception>
+    public static async Task<StoredAccount> AddAsync(
+        PimStore store, ICredentialStore credentials, Uri serverUrl, string userName, string password,
+        HttpMessageHandler? handler = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(credentials);
+        using var client = new CalDavClient(serverUrl, new CalDavCredentials(userName, password), handler);
+        var discovery = await CalDavDiscovery.DiscoverAsync(client, cancellationToken).ConfigureAwait(false);
+
+        var account = Remember(store, client, discovery);
+        var reference = CredentialReference(serverUrl);
+        credentials.Save(reference, userName, password);
+        store.SetCredentialReference(account.Id, reference);
+        return account with { CredentialReference = reference };
+    }
+
+    /// <summary>A client for a stored account, with its password from <paramref name="credentials"/>.</summary>
+    /// <exception cref="CalDavException">No password is saved for the account.</exception>
+    public static CalDavClient Connect(StoredAccount account, ICredentialStore credentials, HttpMessageHandler? handler = null)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        ArgumentNullException.ThrowIfNull(credentials);
+        var password = account.CredentialReference is { } reference ? credentials.GetPassword(reference, account.UserName) : null;
+        if (password is null)
+            throw new CalDavException($"No password is saved for {account.DisplayName}. Add the account again to enter it.");
+        return new CalDavClient(account.ServerUrl, new CalDavCredentials(account.UserName, password), handler);
+    }
+
+    /// <summary>
+    /// Syncs every task list of <paramref name="account"/>: push (all lists first, so a moved
+    /// task's new copy exists before its old list is pulled), then pull. A list that fails is
+    /// reported and the rest carry on.
+    /// </summary>
+    public static async Task<AccountSyncReport> SyncAsync(
+        CalDavClient client, PimStore store, StoredAccount account, SyncOptions options,
+        TimeProvider? clock = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(account);
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (options.Rediscover)
+        {
+            var discovery = await CalDavDiscovery.DiscoverAsync(client, cancellationToken).ConfigureAwait(false);
+            Remember(store, client, discovery);
+        }
+
+        var lists = store.GetCalendars(account.Id).Where(c => c.SupportsTasks).ToList();
+        var reports = lists.ToDictionary(l => l.Id, l => new ListSyncReport(l.DisplayName ?? l.Href, null, null, null));
+
+        if (options.Push)
+        {
+            if (options.RetryFailedNow) store.RetryNow();
+            foreach (var list in lists)
+            {
+                var push = await CalDavPusher.PushAsync(client, store, list, UrlOf(client, list), clock, cancellationToken).ConfigureAwait(false);
+                reports[list.Id] = reports[list.Id] with { Push = push };
+            }
+        }
+
+        if (options.Pull)
+        {
+            foreach (var list in lists)
+            {
+                var current = store.GetCollection(list.AccountId, list.Href)!;
+                if (options.Full)
+                {
+                    store.ResetSyncState(current.Id);
+                    current = current with { SyncToken = null, CTag = null };
+                }
+                try
+                {
+                    var pull = await CalDavPuller.PullAsync(client, store, current, UrlOf(client, list), cancellationToken).ConfigureAwait(false);
+                    reports[list.Id] = reports[list.Id] with { Pull = pull };
+                }
+                catch (CalDavException ex)
+                {
+                    reports[list.Id] = reports[list.Id] with { Error = ex.Message };
+                }
+            }
+        }
+
+        return new AccountSyncReport(account, lists.Select(l => reports[l.Id]).ToList());
+    }
+
+    private static Uri UrlOf(CalDavClient client, StoredCalendar list) => new(client.ServerUrl, list.Href);
+
+    private static StoredAccount Remember(PimStore store, CalDavClient client, CalDavDiscoveryResult discovery)
+    {
+        var account = store.UpsertAccount(client.ServerUrl, client.Credentials.UserName, discovery.PrincipalUrl, discovery.CalendarHomeUrl);
+        foreach (var calendar in discovery.Calendars)
+        {
+            store.UpsertCollection(account.Id, calendar.Url.AbsolutePath, calendar.DisplayName, calendar.Color,
+                calendar.SupportsTasks, calendar.SupportsEvents, calendar.IsReadOnly);
+        }
+        return account;
+    }
+}
