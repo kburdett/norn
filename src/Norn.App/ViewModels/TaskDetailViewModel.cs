@@ -43,7 +43,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
 
         var task = detail.Task;
         _title = task?.Summary ?? "";
-        _description = task?.Description ?? "";
+        _description = (task?.Description ?? "").Replace("\r\n", "\n", StringComparison.Ordinal);
         _categories = task is null ? "" : string.Join(", ", task.Categories);
         _priorityLevel = Priority.Level(task?.Priority);
         _due = ToTaskDate(task?.Due);
@@ -51,6 +51,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
 
         Title = _title;
         Description = _description;
+        IsEditingNotes = string.IsNullOrWhiteSpace(_description);
         Categories = _categories;
         PriorityLevel = _priorityLevel;
         (DueDate, DueTime) = ToPickers(_due);
@@ -144,8 +145,28 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         await _save(ItemId, (raw, now) => TaskEdits.Rename(raw, title, now));
     }
 
-    public async Task CommitDescriptionAsync(string text)
+    /// <summary>
+    /// The notes box is showing (raw text, for editing) rather than the formatted notes. Empty
+    /// notes start in the box, so there's somewhere to type.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanStartEditingNotes))]
+    public partial bool IsEditingNotes { get; set; }
+
+    /// <summary>The pencil shows: the notes are formatted and can be edited.</summary>
+    public bool CanStartEditingNotes => IsEditable && !IsEditingNotes;
+
+    /// <summary>The notes, formatted (Markdown and links), for when they aren't being edited.</summary>
+    public IReadOnlyList<NoteBlock> NoteBlocks => Notes.Parse(Description);
+
+    /// <param name="keepEditing">Save, but leave the box open (focus went to another window, not elsewhere in Norn).</param>
+    public async Task CommitDescriptionAsync(string text, bool keepEditing = false)
     {
+        // WinUI's TextBox separates lines with \r; notes are stored with \n.
+        text = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        IsEditingNotes = keepEditing || string.IsNullOrWhiteSpace(text);
+        Description = text;
+        OnPropertyChanged(nameof(NoteBlocks));
         if (text == _description) return;
         _description = text;
         await _save(ItemId, (raw, now) => TaskEdits.SetDescription(raw, text, now));

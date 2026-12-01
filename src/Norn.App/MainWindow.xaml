@@ -315,9 +315,29 @@
                      IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}"
                      LostFocus="OnDetailCategoriesLostFocus" KeyDown="OnDetailCategoriesKeyDown" />
 
-            <TextBox Header="Notes" PlaceholderText="Add notes" Text="{x:Bind ViewModel.Detail.Description, Mode=OneWay}"
-                     IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}"
-                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120" LostFocus="OnDetailDescriptionLostFocus" />
+            <!-- Notes: shown formatted (Markdown; web, email, phone and street-address links), with
+                 the raw text in a box for editing (the pencil, or double-click the notes). -->
+            <StackPanel Spacing="6">
+              <Grid>
+                <TextBlock Text="Notes" VerticalAlignment="Center" />
+                <Button HorizontalAlignment="Right" Padding="6,2" Background="Transparent" BorderThickness="0" Click="OnEditNotesClick"
+                        ToolTipService.ToolTip="Edit notes" AutomationProperties.Name="Edit notes"
+                        Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.CanStartEditingNotes), Mode=OneWay, FallbackValue=Collapsed}">
+                  <SymbolIcon Symbol="Edit" />
+                </Button>
+              </Grid>
+              <Border Padding="12,8" CornerRadius="4" BorderThickness="1" MinHeight="60"
+                      Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                      DoubleTapped="OnNotesDoubleTapped"
+                      Visibility="{x:Bind local:Bind.CollapsedIf(ViewModel.Detail.IsEditingNotes), Mode=OneWay, FallbackValue=Collapsed}">
+                <RichTextBlock x:Name="NotesView" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.Name="Notes" />
+              </Border>
+              <TextBox x:Name="NotesBox" PlaceholderText="Add notes (Markdown works: **bold**, - lists, [links](https://…))"
+                       Text="{x:Bind ViewModel.Detail.Description, Mode=OneWay}" AutomationProperties.Name="Notes"
+                       IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}"
+                       Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.IsEditingNotes), Mode=OneWay, FallbackValue=Collapsed}"
+                       AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120" LostFocus="OnDetailDescriptionLostFocus" />
+            </StackPanel>
 
             <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        Text="{x:Bind local:Bind.Prefix('List: ', ViewModel.Detail.ListName), Mode=OneWay}" />

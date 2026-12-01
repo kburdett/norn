@@ -1,0 +1,283 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using Markdig;
+using Markdig.Extensions.TaskLists;
+using Markdig.Syntax;
+using Markdig.Syntax.Inlines;
+
+namespace Norn.Core.Tasks;
+
+public enum NoteBlockKind
+{
+    Paragraph,
+    Heading,
+    ListItem,
+    Quote,
+    Code,
+}
+
+[Flags]
+public enum NoteStyle
+{
+    None = 0,
+    Bold = 1,
+    Italic = 2,
+    Code = 4,
+    Strikethrough = 8,
+}
+
+public enum NoteLinkKind
+{
+    None,
+    Web,
+    Email,
+    Phone,
+    Address,
+}
+
+/// <summary>A run of text in a note: its style, and where it links to (if anywhere). "\n" is a line break.</summary>
+public sealed record NoteInline(string Text, NoteStyle Style = NoteStyle.None, Uri? Link = null, NoteLinkKind LinkKind = NoteLinkKind.None)
+{
+    public bool IsLineBreak => Text == "\n";
+}
+
+/// <summary>
+/// One block of a note, flattened for display: a paragraph, a heading (<paramref name="Level"/> 1–6),
+/// a list item (<paramref name="Level"/> is its nesting depth, <paramref name="Marker"/> "•", "1." or
+/// a checkbox), a quoted paragraph, or code.
+/// </summary>
+public sealed record NoteBlock(NoteBlockKind Kind, IReadOnlyList<NoteInline> Inlines, int Level = 0, string? Marker = null);
+
+/// <summary>
+/// Task notes (DESCRIPTION) for display: Markdown, plus links found in plain text: web
+/// addresses, email addresses, phone numbers and street addresses (design: "Detail pane").
+/// The text itself is never changed; this is only how it's shown.
+/// </summary>
+/// <remarks>
+/// Notes come from the server and from other apps, so they're untrusted: only http, https,
+/// mailto and tel links are made clickable, never <c>file:</c>, <c>javascript:</c> or a custom
+/// protocol, and raw HTML is shown as text.
+/// </remarks>
+public static partial class Notes
+{
+    // Single line breaks are kept: notes written on a phone rely on them, unlike Markdown's rule.
+    private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
+        .UseAutoLinks()
+        .UseTaskLists()
+        .UseEmphasisExtras()
+        .UseSoftlineBreakAsHardlineBreak()
+        .Build();
+
+    /// <summary>Where a clicked street address opens (the user chose Google Maps).</summary>
+    public static Uri MapsSearch(string address) =>
+        new("https://www.google.com/maps/search/?api=1&query=" + Uri.EscapeDataString(address));
+
+    public static IReadOnlyList<NoteBlock> Parse(string? text)
+    {
+        var blocks = new List<NoteBlock>();
+        if (string.IsNullOrWhiteSpace(text)) return blocks;
+        var document = Markdown.Parse(text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n'), Pipeline);
+        foreach (var block in document) AddBlock(blocks, block, listDepth: 0, quoted: false);
+        return blocks;
+    }
+
+    private static void AddBlock(List<NoteBlock> blocks, Block block, int listDepth, bool quoted)
+    {
+        switch (block)
+        {
+            case HeadingBlock heading:
+                blocks.Add(new NoteBlock(NoteBlockKind.Heading, Inlines(heading.Inline), heading.Level));
+                break;
+            case ParagraphBlock paragraph:
+                blocks.Add(new NoteBlock(quoted ? NoteBlockKind.Quote : NoteBlockKind.Paragraph, Inlines(paragraph.Inline), listDepth));
+                break;
+            case FencedCodeBlock or CodeBlock:
+                var code = string.Join('\n', ((LeafBlock)block).Lines.Lines.Take(((LeafBlock)block).Lines.Count).Select(l => l.ToString()));
+                blocks.Add(new NoteBlock(NoteBlockKind.Code, [new NoteInline(code, NoteStyle.Code)], listDepth));
+                break;
+            case HtmlBlock html:
+                // Shown as typed, never interpreted.
+                var raw = string.Join('\n', html.Lines.Lines.Take(html.Lines.Count).Select(l => l.ToString()));
+                blocks.Add(new NoteBlock(NoteBlockKind.Paragraph, Linkify(raw, NoteStyle.None), listDepth));
+                break;
+            case QuoteBlock quote:
+                foreach (var child in quote) AddBlock(blocks, child, listDepth, quoted: true);
+                break;
+            case ListBlock list:
+                var number = int.TryParse(list.OrderedStart, out var start) ? start : 1;
+                foreach (var item in list.OfType<ListItemBlock>())
+                {
+                    var marker = list.IsOrdered ? $"{number++}." : "•";
+                    var first = true;
+                    foreach (var child in item)
+                    {
+                        if (first && child is ParagraphBlock paragraph)
+                        {
+                            var inlines = paragraph.Inline;
+                            if (inlines?.FirstChild is TaskList task) marker = task.Checked ? "☑" : "☐";
+                            blocks.Add(new NoteBlock(NoteBlockKind.ListItem, Inlines(inlines), listDepth + 1, marker));
+                        }
+                        else
+                        {
+                            AddBlock(blocks, child, listDepth + 1, quoted);
+                        }
+                        first = false;
+                    }
+                }
+                break;
+            case ThematicBreakBlock:
+                blocks.Add(new NoteBlock(NoteBlockKind.Paragraph, [new NoteInline("———")], listDepth));
+                break;
+            case ContainerBlock container:
+                foreach (var child in container) AddBlock(blocks, child, listDepth, quoted);
+                break;
+        }
+    }
+
+    private static List<NoteInline> Inlines(ContainerInline? container)
+    {
+        var inlines = new List<NoteInline>();
+        if (container is not null) AddInlines(inlines, container, NoteStyle.None);
+
+        // Trim the line break a list item's checkbox or a trailing soft break can leave behind.
+        while (inlines.Count > 0 && inlines[^1].IsLineBreak) inlines.RemoveAt(inlines.Count - 1);
+        return inlines;
+    }
+
+    private static void AddInlines(List<NoteInline> inlines, ContainerInline container, NoteStyle style)
+    {
+        foreach (var inline in container)
+        {
+            switch (inline)
+            {
+                case TaskList:
+                    break; // shown as the list item's marker
+                case LiteralInline literal:
+                    inlines.AddRange(Linkify(literal.Content.ToString(), style));
+                    break;
+                case CodeInline code:
+                    inlines.Add(new NoteInline(code.Content, style | NoteStyle.Code));
+                    break;
+                case LineBreakInline:
+                    inlines.Add(new NoteInline("\n"));
+                    break;
+                case AutolinkInline auto:
+                    var autoLink = SafeLink(auto.IsEmail ? "mailto:" + auto.Url : auto.Url);
+                    inlines.Add(new NoteInline(auto.Url, style, autoLink, autoLink is null ? NoteLinkKind.None : auto.IsEmail ? NoteLinkKind.Email : NoteLinkKind.Web));
+                    break;
+                case LinkInline { IsImage: true } image:
+                    inlines.Add(new NoteInline($"[{TextOf(image)}]", style)); // no images: notes stay text
+                    break;
+                case LinkInline link:
+                    var target = SafeLink(link.Url);
+                    var kind = target is null ? NoteLinkKind.None : KindOf(target);
+                    var before = inlines.Count;
+                    AddInlines(inlines, link, style);
+                    if (inlines.Count == before) inlines.Add(new NoteInline(link.Url ?? "", style));
+                    for (var i = before; i < inlines.Count; i++)
+                        if (!inlines[i].IsLineBreak) inlines[i] = inlines[i] with { Link = target, LinkKind = kind };
+                    break;
+                case EmphasisInline emphasis:
+                    var added = emphasis.DelimiterChar == '~' ? NoteStyle.Strikethrough
+                        : emphasis.DelimiterCount >= 2 ? NoteStyle.Bold : NoteStyle.Italic;
+                    AddInlines(inlines, emphasis, style | added);
+                    break;
+                case HtmlEntityInline entity:
+                    inlines.Add(new NoteInline(entity.Transcoded.ToString(), style));
+                    break;
+                case HtmlInline html:
+                    inlines.Add(new NoteInline(html.Tag, style));
+                    break;
+                case ContainerInline other:
+                    AddInlines(inlines, other, style);
+                    break;
+                default:
+                    inlines.Add(new NoteInline(inline.ToString() ?? "", style));
+                    break;
+            }
+        }
+    }
+
+    private static string TextOf(ContainerInline container)
+    {
+        var text = new StringBuilder();
+        foreach (var literal in container.Descendants<LiteralInline>()) text.Append(literal.Content.ToString());
+        return text.ToString();
+    }
+
+    /// <summary>The link if it's one Norn will open: http, https, mailto or tel. "www." means https.</summary>
+    internal static Uri? SafeLink(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        url = url.Trim();
+        if (url.StartsWith("www.", StringComparison.OrdinalIgnoreCase)) url = "https://" + url;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return null;
+        return uri.Scheme is "http" or "https" or "mailto" or "tel" ? uri : null;
+    }
+
+    private static NoteLinkKind KindOf(Uri uri) => uri.Scheme switch
+    {
+        "mailto" => NoteLinkKind.Email,
+        "tel" => NoteLinkKind.Phone,
+        _ => NoteLinkKind.Web,
+    };
+
+    // ---- Links in plain text ----
+
+    /// <summary>Splits plain text into runs, with web, email, phone and street addresses as links.</summary>
+    public static IReadOnlyList<NoteInline> Linkify(string text, NoteStyle style = NoteStyle.None)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var result = new List<NoteInline>();
+        var at = 0;
+        foreach (Match match in LinkPattern().Matches(text))
+        {
+            var (value, uri, kind) = Classify(match);
+            if (uri is null) continue;
+            if (match.Index > at) result.Add(new NoteInline(text[at..match.Index], style));
+            result.Add(new NoteInline(value, style, uri, kind));
+            at = match.Index + value.Length;
+        }
+        if (at < text.Length) result.Add(new NoteInline(text[at..], style));
+        return result;
+    }
+
+    private static (string Value, Uri? Uri, NoteLinkKind Kind) Classify(Match match)
+    {
+        if (match.Groups["url"].Success)
+        {
+            // Trailing punctuation belongs to the sentence, not the link ("see example.com.").
+            var url = match.Value.TrimEnd('.', ',', ';', ':', '!', '?', ')', '\'', '"');
+            return (url, SafeLink(url), NoteLinkKind.Web);
+        }
+        if (match.Groups["email"].Success)
+            return (match.Value, SafeLink("mailto:" + match.Value), NoteLinkKind.Email);
+        if (match.Groups["phone"].Success)
+        {
+            var digits = new string(match.Value.Where(char.IsDigit).ToArray());
+            var plus = match.Value.TrimStart().StartsWith('+') ? "+" : "";
+            return digits.Length is >= 7 and <= 15 ? (match.Value, new Uri("tel:" + plus + digits), NoteLinkKind.Phone) : (match.Value, null, NoteLinkKind.None);
+        }
+        var address = match.Value.TrimEnd('.', ',');
+        return (address, MapsSearch(address), NoteLinkKind.Address);
+    }
+
+    /// <summary>
+    /// Web addresses; email addresses; phone numbers (North American 3-3-4, or international with
+    /// a leading +); and US-style street addresses: a house number, capitalized street words, a
+    /// street type, then optionally a direction, unit, city, state and ZIP code.
+    /// </summary>
+    [GeneratedRegex("""
+        (?<url>\b(?:https?://|www\.)[^\s<>"]+)
+        | (?<email>\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b)
+        | (?<phone>(?<![\w+])(?:\+\d{1,3}[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}(?!\w)
+            | (?<![\w+])\+\d[\d\s().-]{6,}\d(?!\w))
+        | (?<address>\b\d{1,6}\s+(?:[A-Z0-9][\w.'-]*\s+){1,5}
+            (?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Court|Ct|Way|Place|Pl|Parkway|Pkwy|Circle|Cir|Highway|Hwy|Terrace|Ter|Square|Sq|Trail|Trl)\b\.?
+            (?:\s+(?:N|S|E|W|NE|NW|SE|SW)\b)?
+            (?:,?\s+(?:Apt|Suite|Ste|Unit|\#)\.?\s*[\w-]+)?
+            (?:,\s*[A-Z][\w.'-]*(?:\s+[A-Z][\w.'-]*){0,3})?
+            (?:,\s*[A-Z]{2}(?:\s+\d{5}(?:-\d{4})?)?)?)
+        """, RegexOptions.IgnorePatternWhitespace | RegexOptions.CultureInvariant)]
+    private static partial Regex LinkPattern();
+}

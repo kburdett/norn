@@ -9,6 +9,12 @@
     <PackageVersion Include="Ical.Net" Version="5.2.4" />
   </ItemGroup>
 
+  <ItemGroup Label="Text">
+    <!-- Markdown in task notes (BSD-2-Clause). Parsed in Norn.Core into a plain model; the app
+         renders that, so no Markdig types reach the UI. -->
+    <PackageVersion Include="Markdig" Version="1.6.0" />
+  </ItemGroup>
+
   <ItemGroup Label="Storage">
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.0" />
   </ItemGroup>

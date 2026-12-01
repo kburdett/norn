@@ -34,6 +34,7 @@ public sealed partial class MainWindow : Window
         ViewModel.Edited += OnEdited;
         ViewModel.RowsReplaced += (_, _) => ReselectDetailRow();
         SearchBox.Loaded += (_, _) => AlignSearchBox();
+        ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         ViewModel.Load();
     }
 
@@ -286,9 +287,105 @@ public sealed partial class MainWindow : Window
         await detail.CommitCategoriesAsync(box.Text);
     }
 
+    // ---- Notes ----
+
+    private TaskDetailViewModel? _notesSource;
+
+    /// <summary>Follows the pane's task, redrawing the formatted notes when they change.</summary>
+    private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(MainViewModel.Detail)) return;
+        if (_notesSource is not null) _notesSource.PropertyChanged -= OnDetailPropertyChanged;
+        _notesSource = ViewModel.Detail;
+        if (_notesSource is not null) _notesSource.PropertyChanged += OnDetailPropertyChanged;
+        RenderNotes();
+    }
+
+    private void OnDetailPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(TaskDetailViewModel.NoteBlocks)) RenderNotes();
+    }
+
+    private void StartEditingNotes()
+    {
+        if (ViewModel.Detail is not { IsEditable: true } detail) return;
+        detail.IsEditingNotes = true;
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => NotesBox.Focus(FocusState.Programmatic));
+    }
+
+    private void OnEditNotesClick(object sender, RoutedEventArgs e) => StartEditingNotes();
+
+    private void OnNotesDoubleTapped(object sender, Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs e) => StartEditingNotes();
+
+    /// <summary>Draws the notes: Markdown blocks and styles, with links that open in their app.</summary>
+    private void RenderNotes()
+    {
+        NotesView.Blocks.Clear();
+        if (ViewModel.Detail is not { } detail) return;
+        var secondary = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        var mono = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas");
+
+        foreach (var block in detail.NoteBlocks)
+        {
+            var paragraph = new Microsoft.UI.Xaml.Documents.Paragraph { Margin = new Thickness(0, 0, 0, 6) };
+            switch (block.Kind)
+            {
+                case NoteBlockKind.Heading:
+                    paragraph.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                    paragraph.FontSize = block.Level switch { 1 => 20, 2 => 17, _ => 15 };
+                    break;
+                case NoteBlockKind.ListItem:
+                    paragraph.Margin = new Thickness(16 * (block.Level - 1), 0, 0, 2);
+                    paragraph.TextIndent = 0;
+                    paragraph.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = block.Marker + " ", Foreground = secondary });
+                    break;
+                case NoteBlockKind.Quote:
+                    paragraph.Margin = new Thickness(12, 0, 0, 6);
+                    paragraph.Foreground = secondary;
+                    paragraph.FontStyle = Windows.UI.Text.FontStyle.Italic;
+                    break;
+                case NoteBlockKind.Code:
+                    paragraph.FontFamily = mono;
+                    break;
+            }
+
+            foreach (var inline in block.Inlines)
+            {
+                if (inline.IsLineBreak)
+                {
+                    paragraph.Inlines.Add(new Microsoft.UI.Xaml.Documents.LineBreak());
+                    continue;
+                }
+                var run = new Microsoft.UI.Xaml.Documents.Run { Text = inline.Text };
+                if (inline.Style.HasFlag(NoteStyle.Bold)) run.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                if (inline.Style.HasFlag(NoteStyle.Italic)) run.FontStyle = Windows.UI.Text.FontStyle.Italic;
+                if (inline.Style.HasFlag(NoteStyle.Strikethrough)) run.TextDecorations = Windows.UI.Text.TextDecorations.Strikethrough;
+                if (inline.Style.HasFlag(NoteStyle.Code)) run.FontFamily = mono;
+
+                if (inline.Link is { } uri)
+                {
+                    // Only http(s), mailto and tel get here (Notes.SafeLink); Windows opens each in its app.
+                    var link = new Microsoft.UI.Xaml.Documents.Hyperlink { NavigateUri = uri };
+                    link.Inlines.Add(run);
+                    paragraph.Inlines.Add(link);
+                }
+                else
+                {
+                    paragraph.Inlines.Add(run);
+                }
+            }
+            NotesView.Blocks.Add(paragraph);
+        }
+    }
+
     private async void OnDetailDescriptionLostFocus(object sender, RoutedEventArgs e)
     {
-        if (ViewModel.Detail is { } detail && sender is TextBox box) await detail.CommitDescriptionAsync(box.Text);
+        if (ViewModel.Detail is not { } detail || sender is not TextBox box) return;
+
+        // Switching to another window also raises LostFocus, though the box keeps focus within
+        // Norn: save, but stay in the box so editing carries on on return.
+        var stillFocused = ReferenceEquals(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(box.XamlRoot), box);
+        await detail.CommitDescriptionAsync(box.Text, keepEditing: stillFocused);
     }
 
     private async void OnPriorityChecked(object sender, RoutedEventArgs e)

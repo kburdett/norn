@@ -274,6 +274,11 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
   - A start after the due date is refused with a message.
 - **Priority** is one row of numbered circles, `(1) (2) (3) (4)`: none, low, medium, high, colored gray, blue, yellow and red (Tasks.org's levels and colors). They're written as PRIORITY absent, 9, 5 and 1. Only a change of level is saved, so another app's PRIORITY:2 (high) isn't rewritten. The task list's round checkbox takes the same color. Quick add's `p1`–`p4` use the same numbers.
 - **Categories** are comma-separated, trimmed and de-duplicated.
+- **Notes** (DESCRIPTION) are shown formatted, and the pencil (or a double-click) opens the raw text for editing. The text is stored exactly as typed; formatting is only how it's shown (`Notes` in Norn.Core, using Markdig).
+  - **Markdown:** headings, bold, italic, strikethrough, code, bullet, numbered and task lists, quotes and links. Single line breaks are kept, since notes written on a phone rely on them.
+  - **Links found in plain text:** web addresses, email addresses (mailto), phone numbers (tel; North American or `+` international) and US-style street addresses, which open a Google Maps search. Clicking an address sends it to Google.
+  - **Safety:** notes are untrusted (they come from the server and other apps). Only `http`, `https`, `mailto` and `tel` links are clickable, never `file:`, `javascript:` or custom protocols, and HTML is shown as text.
+  - **Switching windows** while editing saves the notes but keeps the box open.
 - **Shown but not editable yet:** the list and the repeat rule, described in words ("Every month on the 2nd Tue · until 12/31/2026"). The recurrence editor and moving between lists are later slices. Reminders are M4.
 - **Not yet handled:** the pane doesn't refresh if a sync changes the open task. Reopening it shows the new values.
 

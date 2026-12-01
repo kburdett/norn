@@ -1,0 +1,125 @@
+using Norn.Core.Tasks;
+
+namespace Norn.Core.Tests.Tasks;
+
+public class NotesTests
+{
+    private static NoteInline OnlyLink(string text) => Assert.Single(Notes.Linkify(text), i => i.Link is not null);
+
+    [Theory]
+    [InlineData("See https://example.com/a?b=1 for details", "https://example.com/a?b=1")]
+    [InlineData("See www.example.com.", "https://www.example.com/")]
+    [InlineData("(http://example.com/x)", "http://example.com/x")]
+    public void WebAddresses(string text, string expected)
+    {
+        var link = OnlyLink(text);
+        Assert.Equal(NoteLinkKind.Web, link.LinkKind);
+        Assert.Equal(new Uri(expected), link.Link);
+    }
+
+    [Fact]
+    public void EmailAddresses()
+    {
+        var link = OnlyLink("Write to ana.lumiere+tasks@example.org about it");
+        Assert.Equal("ana.lumiere+tasks@example.org", link.Text);
+        Assert.Equal(NoteLinkKind.Email, link.LinkKind);
+        Assert.Equal("mailto", link.Link!.Scheme);
+    }
+
+    [Theory]
+    [InlineData("Call 555-867-5309 today", "555-867-5309", "tel:5558675309")]
+    [InlineData("Call (555) 867-5309", "(555) 867-5309", "tel:5558675309")]
+    [InlineData("Office +44 20 7946 0958.", "+44 20 7946 0958", "tel:+442079460958")]
+    public void PhoneNumbers(string text, string shown, string tel)
+    {
+        var link = OnlyLink(text);
+        Assert.Equal(shown, link.Text);
+        Assert.Equal(NoteLinkKind.Phone, link.LinkKind);
+        Assert.Equal(tel, link.Link!.OriginalString);
+    }
+
+    [Theory]
+    [InlineData("Meet at 1600 Pennsylvania Avenue NW, Washington, DC 20500 at noon", "1600 Pennsylvania Avenue NW, Washington, DC 20500")]
+    [InlineData("Drop off at 42 Main St, Springfield", "42 Main St, Springfield")]
+    [InlineData("Pick up from 221 Baker St. Apt 2B", "221 Baker St. Apt 2B")]
+    public void StreetAddressesOpenInGoogleMaps(string text, string address)
+    {
+        var link = OnlyLink(text);
+        Assert.Equal(address, link.Text);
+        Assert.Equal(NoteLinkKind.Address, link.LinkKind);
+        Assert.Equal(Notes.MapsSearch(address), link.Link);
+        Assert.StartsWith("https://www.google.com/maps/search/", link.Link!.AbsoluteUri, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Due 2026-12-05, 3 more days")]
+    [InlineData("Buy 12 eggs and 2 loaves")]
+    [InlineData("Version 1.2.3 of the app")]
+    [InlineData("Order #12345 shipped")]
+    public void OrdinaryTextHasNoLinks(string text) => Assert.DoesNotContain(Notes.Linkify(text), i => i.Link is not null);
+
+    [Fact]
+    public void LinkifiedTextKeepsEverySegment()
+    {
+        var text = "Call 555-867-5309 or email a@b.com, thanks";
+        Assert.Equal(text, string.Concat(Notes.Linkify(text).Select(i => i.Text)));
+    }
+
+    [Fact]
+    public void MarkdownBlocksAndStyles()
+    {
+        var blocks = Notes.Parse("# Plan\nSome **bold** and *italic* and `code` and ~~gone~~.\n\n- one\n- [x] done\n1. first\n\n> quoted\n\n```\nraw *text*\n```");
+
+        Assert.Equal(NoteBlockKind.Heading, blocks[0].Kind);
+        Assert.Equal(1, blocks[0].Level);
+
+        var styles = blocks[1].Inlines;
+        Assert.Contains(styles, i => i.Text == "bold" && i.Style == NoteStyle.Bold);
+        Assert.Contains(styles, i => i.Text == "italic" && i.Style == NoteStyle.Italic);
+        Assert.Contains(styles, i => i.Text == "code" && i.Style == NoteStyle.Code);
+        Assert.Contains(styles, i => i.Text == "gone" && i.Style == NoteStyle.Strikethrough);
+
+        Assert.Equal(("•", "one"), (blocks[2].Marker, blocks[2].Inlines[0].Text));
+        Assert.Equal("☑", blocks[3].Marker);
+        Assert.Equal("1.", blocks[4].Marker);
+        Assert.Equal(NoteBlockKind.Quote, blocks[5].Kind);
+        Assert.Equal(NoteBlockKind.Code, blocks[6].Kind);
+        Assert.Equal("raw *text*", blocks[6].Inlines[0].Text);
+    }
+
+    [Fact]
+    public void SingleLineBreaksAreKeptAsWrittenOnAPhone()
+    {
+        var block = Assert.Single(Notes.Parse("Milk\nEggs\nBread"));
+        Assert.Equal(["Milk", "\n", "Eggs", "\n", "Bread"], block.Inlines.Select(i => i.Text));
+    }
+
+    [Fact]
+    public void MarkdownLinksAndLinksInPlainText()
+    {
+        var inlines = Notes.Parse("[the form](https://example.gov/form) or call 555-867-5309")[0].Inlines;
+        Assert.Contains(inlines, i => i.Text == "the form" && i.Link == new Uri("https://example.gov/form"));
+        Assert.Contains(inlines, i => i.LinkKind == NoteLinkKind.Phone);
+    }
+
+    [Theory]
+    [InlineData("[click](javascript:alert(1))")]
+    [InlineData("[open](file:///C:/Windows/System32/calc.exe)")]
+    [InlineData("[app](ms-settings:privacy)")]
+    public void UnsafeLinksAreNotClickable(string markdown)
+    {
+        var inlines = Notes.Parse(markdown)[0].Inlines;
+        Assert.All(inlines, i => Assert.Null(i.Link));
+    }
+
+    [Fact]
+    public void HtmlIsShownAsText()
+    {
+        var text = string.Concat(Notes.Parse("<b>not bold</b> <script>x</script>").SelectMany(b => b.Inlines).Select(i => i.Text));
+        Assert.Contains("<b>", text, StringComparison.Ordinal);
+        Assert.Contains("<script>", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NoNotesNoBlocks() => Assert.Empty(Notes.Parse("  "));
+}
