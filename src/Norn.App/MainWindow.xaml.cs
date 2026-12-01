@@ -131,6 +131,7 @@ public sealed partial class MainWindow : Window
         SmartList.Today => "",    // CalendarDay
         SmartList.Upcoming => "", // Calendar
         SmartList.Overdue => "",  // Warning
+        SmartList.Current => "",  // Play: started
         SmartList.All => "",      // BulletedList
         _ => "",
     };

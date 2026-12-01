@@ -1,6 +1,6 @@
 namespace Norn.Core.Tasks;
 
-/// <summary>The built-in lists across all accounts (design: "UI and UX", Shell).</summary>
+/// <summary>The built-in lists across all accounts (design: "UI and UX", Shell). Sidebar order.</summary>
 public enum SmartList
 {
     /// <summary>Open tasks due today or earlier, overdue first.</summary>
@@ -11,6 +11,9 @@ public enum SmartList
 
     /// <summary>Open tasks past their due date (or due time).</summary>
     Overdue,
+
+    /// <summary>Open tasks that have started (start date reached, or none).</summary>
+    Current,
 
     /// <summary>Every open task.</summary>
     All,
@@ -24,8 +27,9 @@ public static class SmartLists
     /// <param name="list">The smart list.</param>
     /// <param name="isOpen">The task isn't completed or cancelled.</param>
     /// <param name="due">When it's due, or null.</param>
+    /// <param name="start">When it starts (DTSTART), or null.</param>
     /// <param name="now">The current local time.</param>
-    public static bool Includes(SmartList list, bool isOpen, DueMoment? due, DateTimeOffset now)
+    public static bool Includes(SmartList list, bool isOpen, TaskMoment? due, TaskMoment? start, DateTimeOffset now)
     {
         if (!isOpen) return false;
         var today = DateOnly.FromDateTime(now.DateTime);
@@ -34,13 +38,20 @@ public static class SmartLists
             SmartList.Today => due is not null && due.Day <= today,
             SmartList.Upcoming => due is not null && due.Day > today && due.Day <= today.AddDays(UpcomingDays),
             SmartList.Overdue => due is not null && due.IsOverdue(now),
+            SmartList.Current => HasStarted(start, now),
             SmartList.All => true,
             _ => throw new ArgumentOutOfRangeException(nameof(list)),
         };
     }
 
+    /// <summary>
+    /// A task has started if it has no start date, or its start has arrived: a date-only start
+    /// from that day on, a timed start once its time is reached.
+    /// </summary>
+    public static bool HasStarted(TaskMoment? start, DateTimeOffset now) => start is null || start.HasArrived(now);
+
     /// <summary>Earliest due first, undated last, then by title.</summary>
-    public static IEnumerable<T> Order<T>(IEnumerable<T> tasks, Func<T, DueMoment?> due, Func<T, string?> title) =>
+    public static IEnumerable<T> Order<T>(IEnumerable<T> tasks, Func<T, TaskMoment?> due, Func<T, string?> title) =>
         tasks.OrderBy(t => due(t) is null)
             .ThenBy(t => due(t)?.SortKey ?? DateTime.MaxValue)
             .ThenBy(t => title(t), StringComparer.CurrentCultureIgnoreCase);

@@ -131,7 +131,7 @@ public sealed partial class MainViewModel : ObservableObject
         var now = _clock.GetLocalNow();
         var open = _store.GetTasks().Where(IsOpen).ToList();
         SmartListCounts = Enum.GetValues<SmartList>()
-            .Select(kind => (kind, open.Count(t => SmartLists.Includes(kind, true, Due(t, now), now))))
+            .Select(kind => (kind, open.Count(t => SmartLists.Includes(kind, true, Due(t, now), Start(t, now), now))))
             .ToList();
         Categories = open
             .SelectMany(t => t.Categories.Split('\n', StringSplitOptions.RemoveEmptyEntries))
@@ -180,7 +180,7 @@ public sealed partial class MainViewModel : ObservableObject
             case TaskView.Smart(var kind):
             {
                 var tasks = SmartLists.Order(
-                    _store.GetTasks().Where(t => SmartLists.Includes(kind, IsOpen(t), Due(t, now), now)),
+                    _store.GetTasks().Where(t => SmartLists.Includes(kind, IsOpen(t), Due(t, now), Start(t, now), now)),
                     t => Due(t, now), t => t.Summary);
                 ShowMixed(tasks, now, culture);
                 Heading = kind.ToString();
@@ -189,6 +189,7 @@ public sealed partial class MainViewModel : ObservableObject
                     SmartList.Today => " due today or earlier",
                     SmartList.Upcoming => $" due in the next {SmartLists.UpcomingDays} days",
                     SmartList.Overdue => " past due",
+                    SmartList.Current => " that have started (or have no start date)",
                     SmartList.All => " in all lists",
                     _ => "",
                 };
@@ -197,6 +198,7 @@ public sealed partial class MainViewModel : ObservableObject
                     SmartList.Today => "Nothing due today.",
                     SmartList.Upcoming => "Nothing due in the next week.",
                     SmartList.Overdue => "Nothing overdue.",
+                    SmartList.Current => "No open tasks have started yet.",
                     _ => "No open tasks.",
                 };
                 break;
@@ -241,7 +243,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     private static bool IsOpen(StoredTask task) => task.Status is not ("COMPLETED" or "CANCELLED");
 
-    private static DueMoment? Due(StoredTask task, DateTimeOffset now) => DueMoment.Parse(task.Due, task.DueUtc, now.Offset);
+    private static TaskMoment? Due(StoredTask task, DateTimeOffset now) => TaskMoment.Parse(task.Due, task.DueUtc, now.Offset);
+
+    private static TaskMoment? Start(StoredTask task, DateTimeOffset now) => TaskMoment.Parse(task.Start, task.StartUtc, now.Offset);
 
     private static string Count(int n, string noun) => n == 1 ? $"1 {noun}" : $"{n} {noun}s";
     /// <summary>A new account was added (and synced once): show it.</summary>

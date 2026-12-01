@@ -7,7 +7,7 @@ public sealed record DueDisplay(string Text, bool IsOverdue, bool IsToday);
 
 /// <summary>
 /// Formats a stored due value for display. A date stays a date; a time is shown in local time
-/// (see <see cref="DueMoment"/>), without seconds.
+/// (see <see cref="TaskMoment"/>), without seconds.
 /// </summary>
 public static class DueText
 {
@@ -19,7 +19,7 @@ public static class DueText
     {
         ArgumentNullException.ThrowIfNull(culture);
         if (string.IsNullOrEmpty(value)) return null;
-        var due = DueMoment.Parse(value, utc, now.Offset);
+        var due = TaskMoment.Parse(value, utc, now.Offset);
         if (due is null) return new DueDisplay(value, false, false);
 
         var today = DateOnly.FromDateTime(now.DateTime);

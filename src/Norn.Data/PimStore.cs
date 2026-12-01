@@ -58,6 +58,9 @@ public sealed record StoredTask(
 
     /// <summary>The list (collection) the task is in.</summary>
     public long CalendarId { get; init; }
+
+    /// <summary>The start date's UTC instant, when it has one (see <c>IcsDateValue</c>).</summary>
+    public string? StartUtc { get; init; }
 }
 
 /// <summary>A task list for the sidebar: its account, name, color and open-task count.</summary>
@@ -417,7 +420,7 @@ public sealed partial class PimStore : IDisposable
 
     private const string TaskColumns = """
         SELECT COALESCE(c.display_name, c.href), t.summary, t.status, t.priority, t.due, t.dtstart, t.rrule,
-               t.parent_uid, i.uid, COALESCE(t.categories, ''), i.parse_error, i.local_state, t.due_utc, i.collection_id
+               t.parent_uid, i.uid, COALESCE(t.categories, ''), i.parse_error, i.local_state, t.due_utc, i.collection_id, t.dtstart_utc
         """;
 
     private static List<StoredTask> ReadTasks(SqliteCommand command)
@@ -434,6 +437,7 @@ public sealed partial class PimStore : IDisposable
             {
                 DueUtc = NullableString(reader, 12),
                 CalendarId = reader.GetInt64(13),
+                StartUtc = NullableString(reader, 14),
             });
         }
         return tasks;

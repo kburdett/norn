@@ -115,6 +115,11 @@
                   <StackPanel Orientation="Horizontal" Spacing="12" Visibility="{x:Bind HasDetails}">
                     <TextBlock Text="{x:Bind ListName}" Visibility="{x:Bind HasListName}"
                                Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Orientation="Horizontal" Spacing="4" Visibility="{x:Bind IsNotStarted}">
+                      <FontIcon Glyph="&#xE916;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                      <TextBlock Text="{x:Bind StartText}" Style="{StaticResource CaptionTextBlockStyle}"
+                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
                     <TextBlock Text="{x:Bind DueText}" Foreground="{x:Bind DueBrush}" Visibility="{x:Bind HasDue}"
                                Style="{StaticResource CaptionTextBlockStyle}" />
                     <FontIcon Glyph="&#xE8EE;" FontSize="12" Visibility="{x:Bind IsRecurring}"

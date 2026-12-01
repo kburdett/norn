@@ -7,10 +7,36 @@ public class SmartListsTests
     // Monday Nov 30, 2026, 3:00 PM in New York (UTC-5).
     private static readonly DateTimeOffset Now = new(2026, 11, 30, 15, 0, 0, TimeSpan.FromHours(-5));
 
-    private static DueMoment? Due(string? value, string? utc = null) => DueMoment.Parse(value, utc, Now.Offset);
+    private static TaskMoment? Due(string? value, string? utc = null) => TaskMoment.Parse(value, utc, Now.Offset);
 
     private static bool In(SmartList list, string? due, string? utc = null, bool open = true) =>
-        SmartLists.Includes(list, open, Due(due, utc), Now);
+        SmartLists.Includes(list, open, Due(due, utc), start: null, Now);
+
+    private static bool Current(string? start, string? startUtc = null, bool open = true) =>
+        SmartLists.Includes(SmartList.Current, open, due: null, Due(start, startUtc), Now);
+
+    [Theory]
+    [InlineData(null, null, true)]                                         // no start date: current
+    [InlineData("2026-11-20", null, true)]                                 // started last week
+    [InlineData("2026-11-30", null, true)]                                 // date-only start today: started
+    [InlineData("2026-12-01", null, false)]                                // starts tomorrow
+    [InlineData("2026-11-30T09:00:00", "2026-11-30T14:00:00Z", true)]      // 9 AM today, now 3 PM
+    [InlineData("2026-11-30T17:00:00", "2026-11-30T22:00:00Z", false)]     // 5 PM today, not yet
+    [InlineData("2026-11-30T15:00:00", "2026-11-30T20:00:00Z", true)]      // exactly now: started
+    public void CurrentIsTasksThatHaveStartedOrHaveNoStartDate(string? start, string? startUtc, bool expected) =>
+        Assert.Equal(expected, Current(start, startUtc));
+
+    [Fact]
+    public void CurrentLeavesOutCompletedTasks() => Assert.False(Current(null, open: false));
+
+    [Fact]
+    public void AStartTimeIsJudgedInLocalTime()
+    {
+        // 02:00 UTC on Dec 1 is 21:00 on Nov 30 in New York: still in the future at 3 PM.
+        Assert.False(Current("2026-12-01T02:00:00Z", "2026-12-01T02:00:00Z"));
+        // 19:00 UTC on Nov 30 is 2 PM in New York: started.
+        Assert.True(Current("2026-11-30T19:00:00Z", "2026-11-30T19:00:00Z"));
+    }
 
     [Theory]
     [InlineData("2026-11-30", true)]   // due today
@@ -62,7 +88,7 @@ public class SmartListsTests
     [Fact]
     public void OrdersByDueTimedBeforeDateOnlyOnTheSameDayUndatedLast()
     {
-        var tasks = new (string Title, DueMoment? Due)[]
+        var tasks = new (string Title, TaskMoment? Due)[]
         {
             ("undated", null),
             ("tomorrow", Due("2026-12-01")),

@@ -26,10 +26,16 @@ public sealed partial class TaskRowViewModel
         HasDue = due is not null;
         DueBrush = Resource(due is { IsOverdue: true } && !IsCompleted ? "SystemFillColorCriticalBrush" : "TextFillColorSecondaryBrush");
 
+        // Not started yet (start date in the future): dimmed, with "Starts …" saying when. The
+        // caption is what a screen reader announces; dimming alone wouldn't be.
+        var start = TaskMoment.Parse(task.Start, task.StartUtc, now.Offset);
+        IsNotStarted = !IsCompleted && !SmartLists.HasStarted(start, now);
+        StartText = IsNotStarted ? "Starts " + Norn.Core.Tasks.DueText.Describe(task.Start, task.StartUtc, now, culture)!.Text : "";
+
         IsRecurring = task.RecurrenceRule is not null;
         Categories = task.Categories.Length == 0 ? "" : "#" + task.Categories.Replace("\n", "  #", StringComparison.Ordinal);
         HasCategories = Categories.Length > 0;
-        HasDetails = HasDue || IsRecurring || HasCategories || HasListName;
+        HasDetails = HasDue || IsRecurring || HasCategories || HasListName || IsNotStarted;
 
         // RFC 5545 PRIORITY: 1-4 high, 5 medium, 6-9 low, 0 or absent none.
         PriorityBrush = task.Priority switch
@@ -39,7 +45,7 @@ public sealed partial class TaskRowViewModel
             >= 6 and <= 9 => Resource("AccentFillColorDefaultBrush"),
             _ => new SolidColorBrush(Microsoft.UI.Colors.Transparent),
         };
-        Opacity = IsCompleted ? 0.55 : 1.0;
+        Opacity = IsCompleted ? 0.55 : IsNotStarted ? 0.6 : 1.0;
         SyncNote = task.LocalState switch
         {
             "conflict" => "Conflict with the server's version",
@@ -56,6 +62,12 @@ public sealed partial class TaskRowViewModel
     public bool HasListName { get; }
 
     public bool IsCompleted { get; }
+
+    /// <summary>The start date is still in the future.</summary>
+    public bool IsNotStarted { get; }
+
+    /// <summary>"Starts Tuesday", for a task that hasn't started; empty otherwise.</summary>
+    public string StartText { get; }
 
     public Thickness Indent { get; }
 
