@@ -11,13 +11,27 @@
   </Window.SystemBackdrop>
 
   <Grid>
+    <Grid.KeyboardAccelerators>
+      <KeyboardAccelerator Modifiers="Control" Key="F" Invoked="OnFindInvoked" />
+    </Grid.KeyboardAccelerators>
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
     <TitleBar x:Name="AppTitleBar" Title="Norn" IsBackButtonVisible="False" IsPaneToggleButtonVisible="True"
-              PaneToggleRequested="OnPaneToggleRequested" />
+              PaneToggleRequested="OnPaneToggleRequested">
+      <TitleBar.Content>
+        <!-- Full-text search (design: Ctrl+F). Results replace the list as you type; Esc clears. -->
+        <AutoSuggestBox x:Name="SearchBox" Width="360" PlaceholderText="Search tasks (Ctrl+F)" QueryIcon="Find"
+                        AutomationProperties.Name="Search tasks"
+                        TextChanged="OnSearchTextChanged" QuerySubmitted="OnSearchSubmitted">
+          <AutoSuggestBox.KeyboardAccelerators>
+            <KeyboardAccelerator Key="Escape" Invoked="OnSearchEscape" />
+          </AutoSuggestBox.KeyboardAccelerators>
+        </AutoSuggestBox>
+      </TitleBar.Content>
+    </TitleBar>
 
     <NavigationView x:Name="Navigation" Grid.Row="1"
                     PaneDisplayMode="Left" IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="False"
@@ -99,6 +113,8 @@
                 <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2" Padding="0,6">
                   <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" />
                   <StackPanel Orientation="Horizontal" Spacing="12" Visibility="{x:Bind HasDetails}">
+                    <TextBlock Text="{x:Bind ListName}" Visibility="{x:Bind HasListName}"
+                               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <TextBlock Text="{x:Bind DueText}" Foreground="{x:Bind DueBrush}" Visibility="{x:Bind HasDue}"
                                Style="{StaticResource CaptionTextBlockStyle}" />
                     <FontIcon Glyph="&#xE8EE;" FontSize="12" Visibility="{x:Bind IsRecurring}"

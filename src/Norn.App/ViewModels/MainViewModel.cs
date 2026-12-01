@@ -25,7 +25,6 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly EventHandler<SyncTrigger> _onStarted;
     private readonly EventHandler<SyncRun<SyncSummary>> _onCompleted;
     private readonly EventHandler _onWaitingForNetwork;
-    private TaskListViewModel? _shown;
     private bool _statusFromBackgroundError;
     private bool _detached;
 
@@ -111,17 +110,39 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     public partial InfoBarSeverity StatusSeverity { get; set; }
 
-    /// <summary>The list to show after a reload; the window reselects it in the sidebar.</summary>
-    public long? SelectedListId => _shown?.Id;
+    /// <summary>The smart lists, with how many open tasks each holds.</summary>
+    public IReadOnlyList<(SmartList Kind, int Count)> SmartListCounts { get; private set; } = [];
+
+    /// <summary>Categories on open tasks, with how many tasks have each, by name.</summary>
+    public IReadOnlyList<(string Name, int Count)> Categories { get; private set; } = [];
+
+    /// <summary>What the main pane shows; the window reselects it in the sidebar after a reload.</summary>
+    public TaskView? CurrentView { get; private set; }
+
+    /// <summary>The view to go back to when the search box is cleared.</summary>
+    private TaskView? _viewBeforeSearch;
 
     public void Load()
     {
         Lists.Clear();
         foreach (var list in _store.GetTaskLists()) Lists.Add(new TaskListViewModel(list));
         HasAccounts = _store.GetAccounts().Count > 0;
+
+        var now = _clock.GetLocalNow();
+        var open = _store.GetTasks().Where(IsOpen).ToList();
+        SmartListCounts = Enum.GetValues<SmartList>()
+            .Select(kind => (kind, open.Count(t => SmartLists.Includes(kind, true, Due(t, now), now))))
+            .ToList();
+        Categories = open
+            .SelectMany(t => t.Categories.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            .GroupBy(c => c, StringComparer.CurrentCultureIgnoreCase)
+            .Select(g => (g.First(), g.Count()))
+            .OrderBy(c => c.Item1, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+
         if (Lists.Count == 0)
         {
-            _shown = null;
+            CurrentView = null;
             Tasks.Clear();
             Heading = "Norn";
             Subheading = "";
@@ -132,28 +153,102 @@ public sealed partial class MainViewModel : ObservableObject
         ListsChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public void Show(TaskListViewModel list)
+    public void Show(TaskView view)
     {
-        ArgumentNullException.ThrowIfNull(list);
-        _shown = list;
+        ArgumentNullException.ThrowIfNull(view);
+        CurrentView = view;
+        if (view is not TaskView.Search) _viewBeforeSearch = view;
         var now = _clock.GetLocalNow();
-        var tasks = _store.GetTasks(list.Id);
-
+        var culture = CultureInfo.CurrentCulture;
         Tasks.Clear();
-        foreach (var (task, depth) in TaskTree.Flatten(tasks, t => t.Uid, t => t.ParentUid))
-            Tasks.Add(new TaskRowViewModel(task, depth, now, CultureInfo.CurrentCulture));
 
-        Heading = list.Name;
-        var open = tasks.Count(t => t.Status is not ("COMPLETED" or "CANCELLED"));
-        Subheading = $"{open} open" + (tasks.Count > open ? $", {tasks.Count - open} completed" : "") + $" · {list.AccountName}";
-        EmptyMessage = Tasks.Count == 0 ? "No tasks in this list." : null;
+        switch (view)
+        {
+            case TaskView.List(var listId):
+            {
+                var list = Lists.FirstOrDefault(l => l.Id == listId);
+                var tasks = _store.GetTasks(listId);
+                foreach (var (task, depth) in TaskTree.Flatten(tasks, t => t.Uid, t => t.ParentUid))
+                    Tasks.Add(new TaskRowViewModel(task, depth, now, culture));
+                var openCount = tasks.Count(IsOpen);
+                Heading = list?.Name ?? "Tasks";
+                Subheading = $"{openCount} open" + (tasks.Count > openCount ? $", {tasks.Count - openCount} completed" : "")
+                    + (list is null ? "" : $" · {list.AccountName}");
+                EmptyMessage = Tasks.Count == 0 ? "No tasks in this list." : null;
+                break;
+            }
+            case TaskView.Smart(var kind):
+            {
+                var tasks = SmartLists.Order(
+                    _store.GetTasks().Where(t => SmartLists.Includes(kind, IsOpen(t), Due(t, now), now)),
+                    t => Due(t, now), t => t.Summary);
+                ShowMixed(tasks, now, culture);
+                Heading = kind.ToString();
+                Subheading = Count(Tasks.Count, "open task") + kind switch
+                {
+                    SmartList.Today => " due today or earlier",
+                    SmartList.Upcoming => $" due in the next {SmartLists.UpcomingDays} days",
+                    SmartList.Overdue => " past due",
+                    SmartList.All => " in all lists",
+                    _ => "",
+                };
+                EmptyMessage = Tasks.Count > 0 ? null : kind switch
+                {
+                    SmartList.Today => "Nothing due today.",
+                    SmartList.Upcoming => "Nothing due in the next week.",
+                    SmartList.Overdue => "Nothing overdue.",
+                    _ => "No open tasks.",
+                };
+                break;
+            }
+            case TaskView.Category(var name):
+            {
+                var tasks = SmartLists.Order(
+                    _store.GetTasks().Where(t => IsOpen(t) && t.Categories.Split('\n').Contains(name, StringComparer.CurrentCultureIgnoreCase)),
+                    t => Due(t, now), t => t.Summary);
+                ShowMixed(tasks, now, culture);
+                Heading = $"#{name}";
+                Subheading = Count(Tasks.Count, "open task");
+                EmptyMessage = Tasks.Count == 0 ? "No open tasks with this category." : null;
+                break;
+            }
+            case TaskView.Search(var query):
+            {
+                // Best match first; completed tasks are found too (dimmed), since you may be looking for one.
+                ShowMixed(_store.SearchTasks(query), now, culture);
+                Heading = "Search";
+                Subheading = $"{Count(Tasks.Count, "result")} for “{query}”";
+                EmptyMessage = Tasks.Count == 0 ? $"No tasks match “{query}”." : null;
+                break;
+            }
+        }
     }
 
+    /// <summary>
+    /// Shows search results for <paramref name="query"/>, or goes back to the view before the
+    /// search when it's empty.
+    /// </summary>
+    public void Search(string query)
+    {
+        if (!string.IsNullOrWhiteSpace(query)) Show(new TaskView.Search(query.Trim()));
+        else if (CurrentView is TaskView.Search && _viewBeforeSearch is { } previous) Show(previous);
+    }
+
+    private void ShowMixed(IEnumerable<StoredTask> tasks, DateTimeOffset now, CultureInfo culture)
+    {
+        foreach (var task in tasks) Tasks.Add(new TaskRowViewModel(task, 0, now, culture, showList: true));
+    }
+
+    private static bool IsOpen(StoredTask task) => task.Status is not ("COMPLETED" or "CANCELLED");
+
+    private static DueMoment? Due(StoredTask task, DateTimeOffset now) => DueMoment.Parse(task.Due, task.DueUtc, now.Offset);
+
+    private static string Count(int n, string noun) => n == 1 ? $"1 {noun}" : $"{n} {noun}s";
     /// <summary>A new account was added (and synced once): show it.</summary>
     public void OnAccountAdded(SyncSummary firstSync)
     {
         ArgumentNullException.ThrowIfNull(firstSync);
-        _shown = null;
+        CurrentView = null;
         Load();
         Report(firstSync, "Account added");
         LastSyncText = SyncedAt(_clock.GetLocalNow());

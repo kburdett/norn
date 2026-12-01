@@ -11,9 +11,12 @@ public sealed partial class TaskRowViewModel
 {
     private const double IndentPerLevel = 28;
 
-    public TaskRowViewModel(StoredTask task, int depth, DateTimeOffset now, CultureInfo culture)
+    /// <param name="showList">Show which list the task is in (views that mix lists).</param>
+    public TaskRowViewModel(StoredTask task, int depth, DateTimeOffset now, CultureInfo culture, bool showList = false)
     {
         ArgumentNullException.ThrowIfNull(task);
+        ListName = showList ? task.ListName : "";
+        HasListName = showList;
         Title = task.ParseError is not null ? $"Couldn't read this task: {task.ParseError}" : task.Summary ?? "(no title)";
         IsCompleted = task.Status is "COMPLETED" or "CANCELLED";
         Indent = new Thickness(depth * IndentPerLevel, 0, 0, 0);
@@ -26,7 +29,7 @@ public sealed partial class TaskRowViewModel
         IsRecurring = task.RecurrenceRule is not null;
         Categories = task.Categories.Length == 0 ? "" : "#" + task.Categories.Replace("\n", "  #", StringComparison.Ordinal);
         HasCategories = Categories.Length > 0;
-        HasDetails = HasDue || IsRecurring || HasCategories;
+        HasDetails = HasDue || IsRecurring || HasCategories || HasListName;
 
         // RFC 5545 PRIORITY: 1-4 high, 5 medium, 6-9 low, 0 or absent none.
         PriorityBrush = task.Priority switch
@@ -47,6 +50,10 @@ public sealed partial class TaskRowViewModel
     }
 
     public string Title { get; }
+
+    public string ListName { get; }
+
+    public bool HasListName { get; }
 
     public bool IsCompleted { get; }
 

@@ -55,6 +55,9 @@ public sealed record StoredTask(
 {
     /// <summary>The due date's UTC instant, when it has one (see <c>IcsDateValue</c>).</summary>
     public string? DueUtc { get; init; }
+
+    /// <summary>The list (collection) the task is in.</summary>
+    public long CalendarId { get; init; }
 }
 
 /// <summary>A task list for the sidebar: its account, name, color and open-task count.</summary>
@@ -363,9 +366,8 @@ public sealed partial class PimStore : IDisposable
     /// </summary>
     public IReadOnlyList<StoredTask> GetTasks(long? calendarId = null)
     {
-        using var command = Command("""
-            SELECT COALESCE(c.display_name, c.href), t.summary, t.status, t.priority, t.due, t.dtstart, t.rrule,
-                   t.parent_uid, i.uid, COALESCE(t.categories, ''), i.parse_error, i.local_state, t.due_utc
+        using var command = Command($"""
+            {TaskColumns}
             FROM items i
             JOIN collections c ON c.id = i.collection_id
             LEFT JOIN tasks t ON t.item_id = i.id
@@ -373,6 +375,53 @@ public sealed partial class PimStore : IDisposable
               AND ($calendar IS NULL OR i.collection_id = $calendar)
             ORDER BY 1, t.status = 'COMPLETED', t.due IS NULL, COALESCE(t.due_utc, t.due), t.summary
             """, ("$calendar", calendarId));
+        return ReadTasks(command);
+    }
+
+    /// <summary>
+    /// Tasks whose title, description or categories contain every word of <paramref name="query"/>,
+    /// as a word or the start of one, ignoring case and accents (FTS5; design: "Full-text search").
+    /// Best matches first, title matches weighing most.
+    /// </summary>
+    public IReadOnlyList<StoredTask> SearchTasks(string query, int limit = 200)
+    {
+        var match = FullTextQuery(query);
+        if (match is null) return [];
+        using var command = Command($"""
+            {TaskColumns}
+            FROM tasks_fts f
+            JOIN tasks t ON t.item_id = f.rowid
+            JOIN items i ON i.id = t.item_id
+            JOIN collections c ON c.id = i.collection_id
+            WHERE tasks_fts MATCH $match AND i.local_state <> 'deleted'
+            ORDER BY bm25(tasks_fts, 10.0, 1.0, 5.0)
+            LIMIT $limit
+            """, ("$match", match), ("$limit", limit));
+        return ReadTasks(command);
+    }
+
+    /// <summary>
+    /// Turns typed text into an FTS5 query: each word quoted (so FTS5's operators and
+    /// punctuation are just text) and matched as a prefix. Null if there are no words.
+    /// </summary>
+    internal static string? FullTextQuery(string? text)
+    {
+        if (text is null) return null;
+        var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Select(w => w.Replace("\"", "", StringComparison.Ordinal))
+            .Where(w => w.Length > 0)
+            .Select(w => $"\"{w}\"*")
+            .ToList();
+        return words.Count == 0 ? null : string.Join(' ', words);
+    }
+
+    private const string TaskColumns = """
+        SELECT COALESCE(c.display_name, c.href), t.summary, t.status, t.priority, t.due, t.dtstart, t.rrule,
+               t.parent_uid, i.uid, COALESCE(t.categories, ''), i.parse_error, i.local_state, t.due_utc, i.collection_id
+        """;
+
+    private static List<StoredTask> ReadTasks(SqliteCommand command)
+    {
         using var reader = command.ExecuteReader();
         var tasks = new List<StoredTask>();
         while (reader.Read())
@@ -384,6 +433,7 @@ public sealed partial class PimStore : IDisposable
                 reader.GetString(9), NullableString(reader, 10), reader.GetString(11))
             {
                 DueUtc = NullableString(reader, 12),
+                CalendarId = reader.GetInt64(13),
             });
         }
         return tasks;
@@ -401,13 +451,22 @@ public sealed partial class PimStore : IDisposable
             return;
         }
 
+        // An upsert, not INSERT OR REPLACE: REPLACE deletes without firing DELETE triggers, which
+        // would leave stale entries in the full-text index (tasks_fts).
         using var command = Command("""
-            INSERT OR REPLACE INTO tasks (item_id, summary, description, status, priority,
+            INSERT INTO tasks (item_id, summary, description, status, priority,
                 due, due_tzid, due_utc, dtstart, dtstart_tzid, dtstart_utc,
                 completed_utc, percent_complete, parent_uid, rrule, categories, sort_order)
             VALUES ($id, $summary, $description, $status, $priority,
                 $due, $dueTz, $dueUtc, $start, $startTz, $startUtc,
                 $completed, $percent, $parent, $rrule, $categories, $sort)
+            ON CONFLICT (item_id) DO UPDATE SET
+                summary = excluded.summary, description = excluded.description, status = excluded.status,
+                priority = excluded.priority, due = excluded.due, due_tzid = excluded.due_tzid, due_utc = excluded.due_utc,
+                dtstart = excluded.dtstart, dtstart_tzid = excluded.dtstart_tzid, dtstart_utc = excluded.dtstart_utc,
+                completed_utc = excluded.completed_utc, percent_complete = excluded.percent_complete,
+                parent_uid = excluded.parent_uid, rrule = excluded.rrule, categories = excluded.categories,
+                sort_order = excluded.sort_order
             """,
             ("$id", itemId), ("$summary", task.Summary), ("$description", task.Description),
             ("$status", task.Status), ("$priority", task.Priority),

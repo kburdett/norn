@@ -115,7 +115,7 @@ Each task is stored twice: as the raw iCalendar text exactly as the server sent 
 - Schema migrations use a version number in SQLite's `PRAGMA user_version` and forward-only SQL scripts.
 - Use WAL mode, and a single writer connection behind a queue. UI reads use separate read connections.
 - Store item text with CRLF line endings, as RFC 5545 requires. CalDAV reports carry it inside XML, and XML parsers turn CRLF into LF (XML 1.0 §2.11), so pull puts the CRs back.
-- Full-text search over summary and description uses an FTS5 table, kept up to date by triggers.
+- Full-text search over summary and description uses an FTS5 table, kept up to date by triggers. (Implemented as migration 3: `tasks_fts`, external content, `unicode61 remove_diacritics 2`, and categories indexed too. Writes to `tasks` must be upserts: `INSERT OR REPLACE` doesn't fire DELETE triggers and would leave stale index entries.)
 
 ## Muninn: sync engine
 
@@ -210,6 +210,13 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 
 - A Mica window with a custom TitleBar and a NavigationView sidebar.
 - Sidebar contents: smart lists (Today, Upcoming, Overdue, All), then the CalDAV task lists grouped by account, then categories.
+- Smart lists show open tasks from every account, each row naming its list:
+  - **Today:** due today or earlier, overdue first.
+  - **Upcoming:** due in the next 7 days, from tomorrow.
+  - **Overdue:** a date-only task from the day after its due date; a timed task once its time has passed.
+  - **All:** every open task.
+  - Order: earliest due first; on the same day, timed tasks before date-only ones; undated last. Days are local days, from the stored UTC instant (or the wall time, for floating times).
+- Search (Ctrl+F, in the title bar) finds tasks whose title, description or categories contain every typed word, as a word or the start of one, ignoring case and accents. Results update as you type; title matches rank first; Esc returns to the previous view.
 - Later modules (Calendar, Contacts, Mail) appear as top-level sidebar entries.
 
 ### Task views (v1)

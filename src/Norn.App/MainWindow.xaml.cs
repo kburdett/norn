@@ -1,14 +1,20 @@
 using System.Globalization;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Shapes;
 using Norn.App.ViewModels;
+using Norn.Core.Tasks;
 using Windows.Graphics;
 
 namespace Norn.App;
 
 public sealed partial class MainWindow : Window
 {
+    private readonly DispatcherQueueTimer _searchDelay;
+    private bool _building;
+
     public MainWindow(MainViewModel viewModel)
     {
         ViewModel = viewModel;
@@ -18,6 +24,12 @@ public sealed partial class MainWindow : Window
         SetTitleBar(AppTitleBar);
         AppWindow.Resize(new SizeInt32(1200, 780));
 
+        // Search as you type, a moment after the typing stops.
+        _searchDelay = DispatcherQueue.CreateTimer();
+        _searchDelay.Interval = TimeSpan.FromMilliseconds(250);
+        _searchDelay.IsRepeating = false;
+        _searchDelay.Tick += (_, _) => RunSearch();
+
         ViewModel.ListsChanged += (_, _) => BuildSidebar();
         ViewModel.Load();
     }
@@ -25,59 +37,116 @@ public sealed partial class MainWindow : Window
     public MainViewModel ViewModel { get; }
 
     /// <summary>
-    /// The sidebar: a header per account, then its lists with their color and open count. Built
-    /// in code rather than bound, because NavigationView mixes headers and items. Keeps the
-    /// selected list selected across reloads.
+    /// The sidebar (design: "smart lists, then the CalDAV task lists grouped by account, then
+    /// categories"). Built in code rather than bound, because NavigationView mixes headers and
+    /// items. Keeps the current view selected across reloads.
     /// </summary>
     private void BuildSidebar()
     {
-        var keep = ViewModel.SelectedListId;
-        Navigation.MenuItems.Clear();
-        string? account = null;
-        NavigationViewItem? first = null, selected = null;
-        foreach (var list in ViewModel.Lists)
+        _building = true;
+        try
         {
-            if (list.AccountName != account)
+            Navigation.MenuItems.Clear();
+            if (ViewModel.HasAccounts)
             {
-                account = list.AccountName;
-                Navigation.MenuItems.Add(new NavigationViewItemHeader { Content = account });
+                foreach (var (kind, count) in ViewModel.SmartListCounts)
+                {
+                    var item = Item(new TaskView.Smart(kind), kind.ToString(), Glyph(kind), count,
+                        critical: kind == SmartList.Overdue && count > 0);
+                    Navigation.MenuItems.Add(item);
+                }
             }
 
-            // The list's color as a dot before its name, as in Tasks.org.
-            var item = new NavigationViewItem
+            string? account = null;
+            foreach (var list in ViewModel.Lists)
             {
-                Tag = list,
-                Content = new StackPanel
+                if (list.AccountName != account)
                 {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 10,
-                    Children =
-                    {
-                        new Ellipse { Width = 10, Height = 10, Fill = list.ColorBrush, VerticalAlignment = VerticalAlignment.Center },
-                        new TextBlock { Text = list.Name, VerticalAlignment = VerticalAlignment.Center },
-                    },
-                },
-            };
-            if (list.OpenTasks > 0) item.InfoBadge = new InfoBadge { Value = list.OpenTasks };
-            ToolTipService.SetToolTip(item, list.IsReadOnly ? $"{list.Name} (read-only)" : list.Name);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item,
-                string.Create(CultureInfo.CurrentCulture, $"{list.Name}, {list.OpenTasks} open tasks"));
-            Navigation.MenuItems.Add(item);
-            first ??= item;
-            if (list.Id == keep) selected = item;
+                    account = list.AccountName;
+                    Navigation.MenuItems.Add(new NavigationViewItemHeader { Content = account });
+                }
+                Navigation.MenuItems.Add(ListItem(list));
+            }
+
+            if (ViewModel.Categories.Count > 0)
+            {
+                Navigation.MenuItems.Add(new NavigationViewItemHeader { Content = "Categories" });
+                foreach (var (name, count) in ViewModel.Categories)
+                    Navigation.MenuItems.Add(Item(new TaskView.Category(name), name, "", count, critical: false));
+            }
+        }
+        finally
+        {
+            _building = false;
         }
 
-        var target = selected ?? first;
-        if (target is not null)
+        // Show the same view as before the reload; on first load, Today (or the first list).
+        var view = ViewModel.CurrentView
+            ?? (ViewModel.HasAccounts && ViewModel.Lists.Count > 0 ? new TaskView.Smart(SmartList.Today) : null);
+        if (view is not null) Display(view);
+    }
+
+    private static NavigationViewItem Item(TaskView view, string name, string glyph, int count, bool critical)
+    {
+        var item = new NavigationViewItem { Content = name, Tag = view, Icon = new FontIcon { Glyph = glyph } };
+        if (count > 0)
         {
-            Navigation.SelectedItem = target;
-            ViewModel.Show((TaskListViewModel)target.Tag); // also refreshes when the selection didn't change
+            item.InfoBadge = new InfoBadge { Value = count };
+            if (critical) item.InfoBadge.Style = (Style)Application.Current.Resources["CriticalValueInfoBadgeStyle"];
         }
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, OpenTasksName(name, count));
+        return item;
+    }
+
+    private static NavigationViewItem ListItem(TaskListViewModel list)
+    {
+        // The list's color as a dot before its name, as in Tasks.org.
+        var item = new NavigationViewItem
+        {
+            Tag = new TaskView.List(list.Id),
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 10,
+                Children =
+                {
+                    new Ellipse { Width = 10, Height = 10, Fill = list.ColorBrush, VerticalAlignment = VerticalAlignment.Center },
+                    new TextBlock { Text = list.Name, VerticalAlignment = VerticalAlignment.Center },
+                },
+            },
+        };
+        if (list.OpenTasks > 0) item.InfoBadge = new InfoBadge { Value = list.OpenTasks };
+        ToolTipService.SetToolTip(item, list.IsReadOnly ? $"{list.Name} (read-only)" : list.Name);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item,
+            OpenTasksName(list.Name, list.OpenTasks));
+        return item;
+    }
+
+    /// <summary>The accessible name of a sidebar item: "Today, 1 open task".</summary>
+    private static string OpenTasksName(string name, int count) =>
+        string.Create(CultureInfo.CurrentCulture, $"{name}, {count} open task{(count == 1 ? "" : "s")}");
+
+    private static string Glyph(SmartList kind) => kind switch
+    {
+        SmartList.Today => "",    // CalendarDay
+        SmartList.Upcoming => "", // Calendar
+        SmartList.Overdue => "",  // Warning
+        SmartList.All => "",      // BulletedList
+        _ => "",
+    };
+
+    /// <summary>Shows <paramref name="view"/> and selects its sidebar item (none for a search).</summary>
+    private void Display(TaskView view)
+    {
+        SelectFor(view);
+        ViewModel.Show(view); // also refreshes when the selection didn't change
     }
 
     private void OnNavigationSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
-        if (args.SelectedItem is NavigationViewItem { Tag: TaskListViewModel list }) ViewModel.Show(list);
+        if (_building || args.SelectedItem is not NavigationViewItem { Tag: TaskView view }) return;
+        SearchBox.Text = ""; // picking a list leaves the search
+        ViewModel.Show(view);
     }
 
     private async void OnNavigationItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
@@ -92,6 +161,54 @@ public sealed partial class MainWindow : Window
         var dialog = new AddAccountDialog(ViewModel.Accounts) { XamlRoot = Content.XamlRoot };
         await dialog.ShowAsync();
         if (dialog.Result is { } firstSync) ViewModel.OnAccountAdded(firstSync);
+    }
+
+    private void OnSearchTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+        _searchDelay.Stop();
+        _searchDelay.Start();
+    }
+
+    private void OnSearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        _searchDelay.Stop();
+        RunSearch();
+    }
+
+    private void RunSearch()
+    {
+        var wasSearching = ViewModel.CurrentView is TaskView.Search;
+        ViewModel.Search(SearchBox.Text);
+        if (ViewModel.CurrentView is { } view && (view is TaskView.Search || wasSearching)) SelectFor(view);
+    }
+
+    /// <summary>Selects the sidebar item for <paramref name="view"/>, without showing it again.</summary>
+    private void SelectFor(TaskView view)
+    {
+        _building = true;
+        try
+        {
+            Navigation.SelectedItem = Navigation.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(i => Equals(i.Tag, view));
+        }
+        finally
+        {
+            _building = false;
+        }
+    }
+
+    private void OnSearchEscape(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        SearchBox.Text = "";
+        _searchDelay.Stop();
+        RunSearch();
+    }
+
+    private void OnFindInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        SearchBox.Focus(FocusState.Keyboard);
     }
 
     private void OnPaneToggleRequested(TitleBar sender, object args) => Navigation.IsPaneOpen = !Navigation.IsPaneOpen;

@@ -109,5 +109,36 @@ internal static class Migrations
         );
         CREATE INDEX outbox_source ON outbox(source_collection_id, source_href);
         """,
+
+        // 3: full-text search over tasks (design: "Full-text search over summary and description
+        // uses an FTS5 table, kept up to date by triggers"). External content: the text lives in
+        // `tasks`; the index holds only tokens. unicode61 with remove_diacritics finds "café"
+        // from "cafe". Rows already present are indexed by 'rebuild'.
+        """
+        CREATE VIRTUAL TABLE tasks_fts USING fts5(
+            summary, description, categories,
+            content = 'tasks', content_rowid = 'item_id',
+            tokenize = 'unicode61 remove_diacritics 2'
+        );
+
+        CREATE TRIGGER tasks_fts_insert AFTER INSERT ON tasks BEGIN
+            INSERT INTO tasks_fts (rowid, summary, description, categories)
+            VALUES (new.item_id, new.summary, new.description, new.categories);
+        END;
+
+        CREATE TRIGGER tasks_fts_delete AFTER DELETE ON tasks BEGIN
+            INSERT INTO tasks_fts (tasks_fts, rowid, summary, description, categories)
+            VALUES ('delete', old.item_id, old.summary, old.description, old.categories);
+        END;
+
+        CREATE TRIGGER tasks_fts_update AFTER UPDATE ON tasks BEGIN
+            INSERT INTO tasks_fts (tasks_fts, rowid, summary, description, categories)
+            VALUES ('delete', old.item_id, old.summary, old.description, old.categories);
+            INSERT INTO tasks_fts (rowid, summary, description, categories)
+            VALUES (new.item_id, new.summary, new.description, new.categories);
+        END;
+
+        INSERT INTO tasks_fts (tasks_fts) VALUES ('rebuild');
+        """,
     ];
 }

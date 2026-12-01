@@ -6,9 +6,8 @@ namespace Norn.Core.Tasks;
 public sealed record DueDisplay(string Text, bool IsOverdue, bool IsToday);
 
 /// <summary>
-/// Formats a stored due value for display (design: "never lose whether something was date only
-/// versus date and time"). A date stays a date. A time with a known instant is shown in local
-/// time; a floating time is shown as written.
+/// Formats a stored due value for display. A date stays a date; a time is shown in local time
+/// (see <see cref="DueMoment"/>), without seconds.
 /// </summary>
 public static class DueText
 {
@@ -20,26 +19,14 @@ public static class DueText
     {
         ArgumentNullException.ThrowIfNull(culture);
         if (string.IsNullOrEmpty(value)) return null;
+        var due = DueMoment.Parse(value, utc, now.Offset);
+        if (due is null) return new DueDisplay(value, false, false);
+
         var today = DateOnly.FromDateTime(now.DateTime);
-
-        if (value.Length == 10)
-        {
-            if (!DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) return new DueDisplay(value, false, false);
-            return new DueDisplay(Day(date, today, culture), date < today, date == today);
-        }
-
-        DateTime local;
-        if (utc is not null && DateTimeOffset.TryParse(utc, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var instant))
-            local = instant.ToOffset(now.Offset).DateTime;
-        else if (DateTime.TryParseExact(value.TrimEnd('Z'), "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var wall))
-            local = wall; // floating: the same wall time wherever you are
-        else
-            return new DueDisplay(value, false, false);
-
-        var day = DateOnly.FromDateTime(local);
+        var day = Day(due.Day, today, culture);
         // Tasks.org writes :01 seconds on timed due dates; seconds never show.
-        var time = local.ToString(culture.DateTimeFormat.ShortTimePattern, culture);
-        return new DueDisplay($"{Day(day, today, culture)}, {time}", local < now.DateTime, day == today);
+        var text = due.LocalTime is { } time ? $"{day}, {time.ToString(culture.DateTimeFormat.ShortTimePattern, culture)}" : day;
+        return new DueDisplay(text, due.IsOverdue(now), due.Day == today);
     }
 
     private static string Day(DateOnly date, DateOnly today, CultureInfo culture)
