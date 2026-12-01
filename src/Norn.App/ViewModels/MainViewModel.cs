@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Controls;
 using Norn.App.Services;
+using Norn.Core.Ics;
 using Norn.Core.Tasks;
 using Norn.Data;
 using Norn.Sync;
@@ -160,7 +161,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (view is not TaskView.Search) _viewBeforeSearch = view;
         var now = _clock.GetLocalNow();
         var culture = CultureInfo.CurrentCulture;
-        Tasks.Clear();
+        var rows = new List<TaskRowViewModel>();
 
         switch (view)
         {
@@ -169,12 +170,12 @@ public sealed partial class MainViewModel : ObservableObject
                 var list = Lists.FirstOrDefault(l => l.Id == listId);
                 var tasks = _store.GetTasks(listId);
                 foreach (var (task, depth) in TaskTree.Flatten(tasks, t => t.Uid, t => t.ParentUid))
-                    Tasks.Add(new TaskRowViewModel(task, depth, now, culture));
+                    rows.Add(new TaskRowViewModel(task, depth, now, culture));
                 var openCount = tasks.Count(IsOpen);
                 Heading = list?.Name ?? "Tasks";
                 Subheading = $"{openCount} open" + (tasks.Count > openCount ? $", {tasks.Count - openCount} completed" : "")
                     + (list is null ? "" : $" · {list.AccountName}");
-                EmptyMessage = Tasks.Count == 0 ? "No tasks in this list." : null;
+                EmptyMessage = rows.Count == 0 ? "No tasks in this list." : null;
                 break;
             }
             case TaskView.Smart(var kind):
@@ -182,9 +183,9 @@ public sealed partial class MainViewModel : ObservableObject
                 var tasks = SmartLists.Order(
                     _store.GetTasks().Where(t => SmartLists.Includes(kind, NeedsDoing(t), Due(t, now), Start(t, now), now)),
                     t => Due(t, now), t => t.Summary);
-                ShowMixed(tasks, now, culture);
+                ShowMixed(rows, tasks, now, culture);
                 Heading = kind.ToString();
-                Subheading = Count(Tasks.Count, "open task") + kind switch
+                Subheading = Count(rows.Count, "open task") + kind switch
                 {
                     SmartList.Today => " due today or earlier",
                     SmartList.Upcoming => $" due in the next {SmartLists.UpcomingDays} days",
@@ -193,7 +194,7 @@ public sealed partial class MainViewModel : ObservableObject
                     SmartList.All => " in all lists",
                     _ => "",
                 };
-                EmptyMessage = Tasks.Count > 0 ? null : kind switch
+                EmptyMessage = rows.Count > 0 ? null : kind switch
                 {
                     SmartList.Today => "Nothing due today.",
                     SmartList.Upcoming => "Nothing due in the next week.",
@@ -208,22 +209,23 @@ public sealed partial class MainViewModel : ObservableObject
                 var tasks = SmartLists.Order(
                     _store.GetTasks().Where(t => NeedsDoing(t) && t.Categories.Split('\n').Contains(name, StringComparer.CurrentCultureIgnoreCase)),
                     t => Due(t, now), t => t.Summary);
-                ShowMixed(tasks, now, culture);
+                ShowMixed(rows, tasks, now, culture);
                 Heading = $"#{name}";
-                Subheading = Count(Tasks.Count, "open task");
-                EmptyMessage = Tasks.Count == 0 ? "No open tasks with this category." : null;
+                Subheading = Count(rows.Count, "open task");
+                EmptyMessage = rows.Count == 0 ? "No open tasks with this category." : null;
                 break;
             }
             case TaskView.Search(var query):
             {
                 // Best match first; completed tasks are found too (dimmed), since you may be looking for one.
-                ShowMixed(_store.SearchTasks(query), now, culture);
+                ShowMixed(rows, _store.SearchTasks(query), now, culture);
                 Heading = "Search";
-                Subheading = $"{Count(Tasks.Count, "result")} for “{query}”";
-                EmptyMessage = Tasks.Count == 0 ? $"No tasks match “{query}”." : null;
+                Subheading = $"{Count(rows.Count, "result")} for “{query}”";
+                EmptyMessage = rows.Count == 0 ? $"No tasks match “{query}”." : null;
                 break;
             }
         }
+        ReplaceRows(rows);
     }
 
     /// <summary>
@@ -236,10 +238,48 @@ public sealed partial class MainViewModel : ObservableObject
         else if (CurrentView is TaskView.Search && _viewBeforeSearch is { } previous) Show(previous);
     }
 
-    private void ShowMixed(IEnumerable<StoredTask> tasks, DateTimeOffset now, CultureInfo culture)
+    private static void ShowMixed(List<TaskRowViewModel> rows, IEnumerable<StoredTask> tasks, DateTimeOffset now, CultureInfo culture)
     {
-        foreach (var task in tasks) Tasks.Add(new TaskRowViewModel(task, 0, now, culture, showList: true));
+        foreach (var task in tasks) rows.Add(new TaskRowViewModel(task, 0, now, culture, showList: true));
     }
+
+    /// <summary>
+    /// Puts <paramref name="rows"/> in <see cref="Tasks"/> by replacing items in place rather
+    /// than clearing it, so the list keeps its scroll position when it refreshes after an edit.
+    /// </summary>
+    private void ReplaceRows(List<TaskRowViewModel> rows)
+    {
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (i < Tasks.Count) Tasks[i] = rows[i];
+            else Tasks.Add(rows[i]);
+        }
+        while (Tasks.Count > rows.Count) Tasks.RemoveAt(Tasks.Count - 1);
+    }
+
+    /// <summary>Raised after an edit has been saved and shown, with the task it was made to (for keyboard focus).</summary>
+    public event EventHandler<long>? Edited;
+
+    /// <summary>
+    /// The checkbox: completes an open task (a repeating one moves on to its next date), or
+    /// unchecks a completed one, on the same date. For a series another app completed early,
+    /// unchecking is what unticking it in Tasks.org does; Repair is the other option.
+    /// </summary>
+    public Task ToggleCompletedAsync(TaskRowViewModel row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        if (row.IsCompleted)
+            return EditAsync(row, "Couldn't uncheck the task", id => Accounts.ReopenTaskAsync(id));
+
+        return EditAsync(row, "Couldn't complete the task", async id =>
+        {
+            if (await Accounts.CompleteTaskAsync(id) == CompletionOutcome.Advanced)
+                _advancedTitle = row.Title;
+        });
+    }
+
+    /// <summary>The repeating task just completed, to say where it went once the list has reloaded.</summary>
+    private string? _advancedTitle;
 
     /// <summary>"Repair": a series another app completed early reopens at its next date.</summary>
     public Task RepairEarlyCompletionAsync(TaskRowViewModel row) =>
@@ -257,15 +297,32 @@ public sealed partial class MainViewModel : ObservableObject
         {
             await edit(row.ItemId);
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ex is InvalidOperationException or FormatException)
         {
+            // Read-only list, a conflict, or text that can't be edited. Refresh anyway, so a
+            // checkbox the click toggled shows the real state again.
+            if (_detached) return;
             ShowStatus(InfoBarSeverity.Error, failureTitle, ex.Message, fromBackground: false);
+            if (CurrentView is { } current) Show(current);
             return;
         }
         if (_detached) return;
-        var view = CurrentView;
-        Load();
-        if (view is not null) Show(view);
+        Load(); // rebuilds the sidebar counts, which re-shows the current view
+
+        // An earlier "Next occurrence" note is about another task by now.
+        if (IsStatusOpen && StatusSeverity == InfoBarSeverity.Informational) IsStatusOpen = false;
+        if (_advancedTitle is { } title)
+        {
+            // Say where it went, even when that takes it out of this view (e.g. Today).
+            _advancedTitle = null;
+            var now = _clock.GetLocalNow();
+            var moved = _store.GetTasks().FirstOrDefault(t => t.ItemId == row.ItemId);
+            var due = moved is null ? null : Norn.Core.Tasks.DueText.Describe(moved.Due, moved.DueUtc, now, CultureInfo.CurrentCulture);
+            ShowStatus(InfoBarSeverity.Informational, "Next occurrence",
+                due is null ? $"“{title}” moved on to its next date." : $"“{title}” is next due {due.Text}.",
+                fromBackground: false);
+        }
+        Edited?.Invoke(this, row.ItemId);
         _scheduler.Request(SyncTrigger.LocalChange);
     }
 

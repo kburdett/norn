@@ -49,6 +49,17 @@ public sealed partial class TaskRowViewModel
         // completed tasks, since it needs a decision (Repair, or Ended on purpose).
         ItemId = task.ItemId;
         IsCompletedEarly = task.SeriesCompletedEarly;
+
+        // The checkbox works unless the task can't be edited: a read-only list, a conflict
+        // waiting to be resolved, or text Norn couldn't read.
+        CanToggle = !task.IsReadOnly && task.ParseError is null && task.LocalState != "conflict";
+        CheckBoxName = (IsCompleted ? "Uncheck " : "Complete ") + Title;
+        CheckBoxTip = task.IsReadOnly ? "This list is read-only"
+            : task.ParseError is not null ? "Norn couldn't read this task, so it can't change it"
+            : !CanToggle ? "Can't be changed until the conflict is resolved"
+            : IsCompleted ? "Mark as not done"
+            : IsRecurring ? "Complete (moves on to the next date)"
+            : "Complete";
         Opacity = IsCompletedEarly ? 1.0 : IsCompleted ? 0.55 : IsNotStarted ? 0.6 : 1.0;
         SyncNote = task.LocalState switch
         {
@@ -66,6 +77,14 @@ public sealed partial class TaskRowViewModel
 
     /// <summary>Another app (usually Thunderbird) completed this whole repeating series while dates were left.</summary>
     public bool IsCompletedEarly { get; }
+
+    /// <summary>The checkbox can complete or uncheck this task.</summary>
+    public bool CanToggle { get; }
+
+    /// <summary>What the checkbox does, for screen readers: "Complete Pay rent".</summary>
+    public string CheckBoxName { get; }
+
+    public string CheckBoxTip { get; }
 
     /// <summary>Screen-reader names for the two buttons, which say which task they act on.</summary>
     public string RepairName => $"Repair {Title}";

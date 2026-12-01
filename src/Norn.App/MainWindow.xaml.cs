@@ -31,6 +31,7 @@ public sealed partial class MainWindow : Window
         _searchDelay.Tick += (_, _) => RunSearch();
 
         ViewModel.ListsChanged += (_, _) => BuildSidebar();
+        ViewModel.Edited += OnEdited;
         ViewModel.Load();
     }
 
@@ -157,6 +158,46 @@ public sealed partial class MainWindow : Window
 
     private async void OnAddAccountClick(object sender, RoutedEventArgs e) => await AddAccountAsync();
 
+    private async void OnCheckBoxClick(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } row) return;
+        if (sender is Control control) control.IsEnabled = false; // no double toggles while it saves
+        await ViewModel.ToggleCompletedAsync(row);
+    }
+
+    /// <summary>Where the edited row was, for focus when the edit takes it out of the view.</summary>
+    private int _editedIndex;
+
+    /// <summary>
+    /// After an edit the rows are rebuilt; keyboard focus goes back to the edited task's
+    /// checkbox, or, if the edit took it out of this view, to the task now in its place, so Tab
+    /// and Space carry on from the same spot.
+    /// </summary>
+    private void OnEdited(object? sender, long itemId)
+    {
+        var tasks = ViewModel.Tasks;
+        var row = tasks.FirstOrDefault(t => t.ItemId == itemId)
+            ?? (tasks.Count == 0 ? null : tasks[Math.Min(_editedIndex, tasks.Count - 1)]);
+        if (row is null) return;
+
+        // The rebuilt rows get their containers on the next layout pass, so wait for it.
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            if (TaskList.ContainerFromItem(row) is DependencyObject container && FindCheckBox(container) is { } checkBox)
+                checkBox.Focus(FocusState.Keyboard);
+        });
+    }
+
+    private static CheckBox? FindCheckBox(DependencyObject parent)
+    {
+        for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, i);
+            if ((child as CheckBox ?? FindCheckBox(child)) is { } found) return found;
+        }
+        return null;
+    }
+
     private async void OnRepairClick(object sender, RoutedEventArgs e)
     {
         if (RowOf(sender) is { } row) await ViewModel.RepairEarlyCompletionAsync(row);
@@ -168,7 +209,12 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>The task row a button in the list's item template belongs to.</summary>
-    private static TaskRowViewModel? RowOf(object sender) => (sender as FrameworkElement)?.DataContext as TaskRowViewModel;
+    private TaskRowViewModel? RowOf(object sender)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not TaskRowViewModel row) return null;
+        _editedIndex = Math.Max(0, ViewModel.Tasks.IndexOf(row));
+        return row;
+    }
 
     private async Task AddAccountAsync()
     {

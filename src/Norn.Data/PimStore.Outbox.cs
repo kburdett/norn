@@ -161,6 +161,14 @@ public sealed partial class PimStore
     }
 
     /// <summary>
+    /// Unchecks a completed task (<see cref="TaskEdits.Reopen"/>): it needs doing again, on the
+    /// same date. For a series another app completed early, that's what unticking it in
+    /// Tasks.org does (capture round 5, task S).
+    /// </summary>
+    public void ReopenTask(long itemId, DateTimeOffset now) =>
+        RecordLocalEdit(itemId, TaskEdits.Reopen(GetItem(itemId).RawIcs, now));
+
+    /// <summary>
     /// Repairs a series another app completed early (<see cref="TaskEdits.RepairEarlyCompletion"/>):
     /// it reopens at its next occurrence, and its completed subtasks reopen with it, as for any
     /// completion that advances.

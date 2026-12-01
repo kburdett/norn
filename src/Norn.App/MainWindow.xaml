@@ -92,7 +92,7 @@
                   Visibility="{x:Bind local:Bind.CollapsedIf(ViewModel.HasAccounts), Mode=OneWay}" />
         </StackPanel>
 
-        <ListView Grid.Row="3" Grid.ColumnSpan="2" Margin="-12,12,-12,0" SelectionMode="None"
+        <ListView x:Name="TaskList" Grid.Row="3" Grid.ColumnSpan="2" Margin="-12,12,-12,0" SelectionMode="None"
                   ItemsSource="{x:Bind ViewModel.Tasks}" AutomationProperties.Name="Tasks">
           <ListView.ItemTemplate>
             <DataTemplate x:DataType="vm:TaskRowViewModel">
@@ -105,10 +105,11 @@
 
                 <Rectangle Width="3" Height="24" RadiusX="1.5" RadiusY="1.5" VerticalAlignment="Center" Fill="{x:Bind PriorityBrush}" />
 
-                <!-- Read-only until editing arrives in M3: shows the state, can't be toggled. -->
+                <!-- Completes (a repeating task moves on to its next date) or unchecks. Space toggles it. -->
                 <CheckBox Grid.Column="1" MinWidth="0" Padding="0" IsChecked="{x:Bind IsCompleted}"
-                          IsHitTestVisible="False" IsTabStop="False" VerticalAlignment="Center"
-                          AutomationProperties.Name="{x:Bind Title}" />
+                          IsEnabled="{x:Bind CanToggle}" Click="OnCheckBoxClick" VerticalAlignment="Center"
+                          ToolTipService.ToolTip="{x:Bind CheckBoxTip}"
+                          AutomationProperties.Name="{x:Bind CheckBoxName}" />
 
                 <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2" Padding="0,6">
                   <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" />

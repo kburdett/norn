@@ -246,6 +246,14 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 - **Detail pane:** opens on the right, with description, dates, recurrence editor, reminders, subtasks and category.
 - **Keyboard:** Ctrl+N new task, Space to complete, Ctrl+F search, Ctrl+1–9 to switch lists, Ctrl+K command palette (optional).
 
+*Implemented in M3* (`MainViewModel.ToggleCompletedAsync`, `PimStore.CompleteTask` and `ReopenTask`):
+
+- **Ticking a task** saves the change locally, shows it, and asks for a sync a few seconds later (debounced) to send it.
+- **Repeating tasks** move on to their next date (see "Recurrence"). A note says when the task is next due, even when that takes it out of the current view, and the note closes on the next edit.
+- **Unticking** reopens a task on the same date, as Tasks.org does.
+- **Disabled checkboxes.** The checkbox is disabled, with a tooltip saying why, for read-only lists, conflicts, and tasks Norn couldn't read.
+- **Scroll and focus.** The list refreshes in place, so it keeps its scroll position. Keyboard focus returns to the task's checkbox, or to the task now in its place, so Tab and Space carry on.
+
 ### Background, reminders and Windows integration
 
 - Closing the window keeps Norn in the system tray. An optional startup task launches it minimized.

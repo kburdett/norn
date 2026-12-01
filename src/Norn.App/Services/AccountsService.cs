@@ -1,3 +1,4 @@
+using Norn.Core.Ics;
 using Norn.Data;
 using Norn.Sync;
 using Norn.Sync.CalDav;
@@ -55,6 +56,14 @@ public sealed partial class AccountsService : IDisposable
             RetryFailedNow: trigger == SyncTrigger.Manual);
         return RunAsync(() => SyncCoreAsync(_writer.GetAccounts(), options, cancellationToken));
     }
+
+    /// <summary>Completes a task: a repeating one moves on to its next date (saved locally; the next sync sends it).</summary>
+    public Task<CompletionOutcome> CompleteTaskAsync(long itemId) =>
+        RunAsync(() => Task.FromResult(_writer.CompleteTask(itemId, DateTimeOffset.Now)));
+
+    /// <summary>Unchecks a completed task, on the same date (saved locally; the next sync sends it).</summary>
+    public Task ReopenTaskAsync(long itemId) =>
+        RunAsync(() => Edit(() => _writer.ReopenTask(itemId, DateTimeOffset.Now)));
 
     /// <summary>Reopens a series another app completed early at its next date (saved locally; the next sync sends it).</summary>
     public Task RepairEarlyCompletionAsync(long itemId) =>

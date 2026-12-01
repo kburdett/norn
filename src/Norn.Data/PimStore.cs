@@ -67,6 +67,9 @@ public sealed record StoredTask(
 
     /// <summary>Another app ended this repeating series while it still had dates left (see <c>TaskFields</c>).</summary>
     public bool SeriesCompletedEarly { get; init; }
+
+    /// <summary>The task's list is read-only (shared without write access).</summary>
+    public bool IsReadOnly { get; init; }
 }
 
 /// <summary>A task list for the sidebar: its account, name, color and open-task count.</summary>
@@ -427,7 +430,7 @@ public sealed partial class PimStore : IDisposable
     private const string TaskColumns = """
         SELECT COALESCE(c.display_name, c.href), t.summary, t.status, t.priority, t.due, t.dtstart, t.rrule,
                t.parent_uid, i.uid, COALESCE(t.categories, ''), i.parse_error, i.local_state, t.due_utc, i.collection_id, t.dtstart_utc,
-               i.id, COALESCE(t.completed_early, 0)
+               i.id, COALESCE(t.completed_early, 0), c.read_only
         """;
 
     private static List<StoredTask> ReadTasks(SqliteCommand command)
@@ -447,6 +450,7 @@ public sealed partial class PimStore : IDisposable
                 StartUtc = NullableString(reader, 14),
                 ItemId = reader.GetInt64(15),
                 SeriesCompletedEarly = reader.GetInt64(16) != 0,
+                IsReadOnly = reader.GetInt64(17) != 0,
             });
         }
         return tasks;
