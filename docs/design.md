@@ -273,7 +273,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
   - Moving the day keeps the time's seconds, including Tasks.org's `:01`.
   - "No time" and "No … date" clear them explicitly. The calendar's "deselected" events are ignored, since picking a new day first deselects the old one.
   - A start after the due date is refused with a message.
-- **Priority** is one row of numbered circles, `(1) (2) (3) (4)`: none, low, medium, high, colored gray, blue, yellow and red (Tasks.org's levels and colors). They're written as PRIORITY absent, 9, 5 and 1. Only a change of level is saved, so another app's PRIORITY:2 (high) isn't rewritten. The task list's round checkbox takes the same color. Quick add's `p1`–`p4` use the same numbers.
+- **Priority** is one row of numbered circles, `(1) (2) (3) (4)`: none, low, medium, high, colored gray, blue, yellow and red (Tasks.org's levels and colors). They're written as PRIORITY absent, 9, 5 and 1. Only a change of level is saved, so another app's PRIORITY:2 (high) isn't rewritten. The task list's checkbox (a rounded box, like Windows' own) takes the same color. Quick add's `p1`–`p4` use the same numbers.
 - **Categories** are comma-separated, trimmed and de-duplicated.
 - **Notes** (DESCRIPTION) are shown formatted, and the pencil (or a double-click) opens the raw text for editing. The text is stored exactly as typed; formatting is only how it's shown (`Notes` in Norn.Core, using Markdig).
   - **Markdown:** headings, bold, italic, strikethrough, code, bullet, numbered and task lists, quotes and links. Single line breaks are kept, since notes written on a phone rely on them.

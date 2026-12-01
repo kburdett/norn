@@ -16,7 +16,7 @@
       <SolidColorBrush x:Key="PriorityHighBrush" Color="#F87171" />
       <SolidColorBrush x:Key="PriorityOnFillBrush" Color="#1A1A1A" />
 
-      <!-- The task list's checkbox: a round ring in the task's priority color (BorderBrush),
+      <!-- The task list's checkbox: a rounded box (like Windows' own) in the task's priority color (BorderBrush),
            filled with a check when completed. -->
       <Style x:Key="PriorityCheckBoxStyle" TargetType="CheckBox">
         <Setter Property="UseSystemFocusVisuals" Value="True" />
@@ -75,8 +75,8 @@
                     <VisualState x:Name="IndeterminateDisabled" />
                   </VisualStateGroup>
                 </VisualStateManager.VisualStateGroups>
-                <Ellipse x:Name="Fill" Width="20" Height="20" Fill="{TemplateBinding BorderBrush}" Opacity="0" />
-                <Ellipse Width="20" Height="20" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="2" />
+                <Rectangle x:Name="Fill" Width="20" Height="20" RadiusX="4" RadiusY="4" Fill="{TemplateBinding BorderBrush}" Opacity="0" />
+                <Rectangle Width="20" Height="20" RadiusX="4" RadiusY="4" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="2" />
                 <FontIcon x:Name="Check" Glyph="&#xE73E;" FontSize="11" Opacity="0"
                           Foreground="{StaticResource PriorityOnFillBrush}" />
               </Grid>
