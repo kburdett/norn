@@ -1,0 +1,74 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+CALSCALE:GREGORIAN
+PRODID:-//SabreDAV//SabreDAV//EN
+X-WR-CALNAME:Inbox
+X-APPLE-CALENDAR-COLOR:#4d7071
+REFRESH-INTERVAL;VALUE=DURATION:PT4H
+X-PUBLISHED-TTL:PT4H
+BEGIN:VTODO
+DTSTAMP:20261201T050825Z
+UID:norn-test-q@norn.invalid
+SUMMARY:Norn test Q - complete one occurrence early
+SEQUENCE:1
+DTSTART;VALUE=DATE:20261211
+DUE;VALUE=DATE:20261211
+DESCRIPTION:Due Friday Dec 4. Tick it off today. Expect it to move to Dec 1
+ 1 and stay open.
+STATUS:NEEDS-ACTION
+RRULE:FREQ=WEEKLY
+END:VTODO
+BEGIN:VTODO
+DTSTAMP:20261201T050825Z
+UID:norn-test-p@norn.invalid
+SUMMARY:Norn test P - end this series your usual way
+SEQUENCE:1
+DTSTART;VALUE=DATE:20261202
+DUE;VALUE=DATE:20261202
+DESCRIPTION:Stop this weekly task for good\, the way you normally would in
+ Tasks.org. Shows what Tasks.org writes for a deliberate end.
+STATUS:COMPLETED
+COMPLETED:20261201T050718Z
+PERCENT-COMPLETE:100
+END:VTODO
+BEGIN:VTODO
+DTSTAMP:20261201T050824Z
+UID:norn-test-r@norn.invalid
+SUMMARY:Norn test R - set an end date\, then complete
+SEQUENCE:1
+DTSTART;VALUE=DATE:20261201
+DUE;VALUE=DATE:20261201
+DESCRIPTION:Edit the repeat to end on Dec 1\, save\, then tick it off. Show
+ s how Tasks.org writes an end date and finishes the series.
+STATUS:COMPLETED
+COMPLETED:20261201T050758Z
+PERCENT-COMPLETE:100
+END:VTODO
+BEGIN:VTODO
+DTSTAMP:20261201T050825Z
+UID:norn-test-s@norn.invalid
+SUMMARY:Norn test S - completed early by Thunderbird\, untick it
+SEQUENCE:1
+DTSTART;VALUE=DATE:20261203
+DUE;VALUE=DATE:20261203
+DESCRIPTION:Arrives completed\, as Thunderbird leaves a repeating task. Unt
+ ick it in Tasks.org. Shows whether it reopens on Dec 3 or moves on.
+STATUS:NEEDS-ACTION
+RRULE:FREQ=WEEKLY
+X-MOZ-GENERATION:1
+END:VTODO
+BEGIN:VTODO
+DTSTAMP:20261201T050825Z
+UID:norn-test-t@norn.invalid
+SUMMARY:Norn test T - ended on purpose by Norn\, rename it checked
+SEQUENCE:1
+DTSTART;VALUE=DATE:20261202
+DUE;VALUE=DATE:20261202
+DESCRIPTION:Arrives as Norn's "complete forever" leaves it (UNTIL at the cu
+ rrent occurrence). Check the repeat shows an end date\, then change only t
+ he title. Shows whether Tasks.org keeps UNTIL when it rewrites the task.
+STATUS:COMPLETED
+COMPLETED:20261130T170000Z
+PERCENT-COMPLETE:100
+END:VTODO
+END:VCALENDAR

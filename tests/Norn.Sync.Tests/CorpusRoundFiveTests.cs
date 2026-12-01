@@ -1,0 +1,78 @@
+using System.Text.RegularExpressions;
+using Norn.Core.Ics;
+
+namespace Norn.Sync.Tests;
+
+/// <summary>
+/// Capture round 5 (Dec 1, 2026): how Tasks.org ends a series, completes one occurrence early,
+/// and treats a series completed early. Checks the "series completed early" flag against what
+/// Tasks.org actually left (<c>corpus/round-5/</c>).
+/// </summary>
+public partial class CorpusRoundFiveTests
+{
+    private static readonly DateTimeOffset CompletedOnThePhone = new(2026, 12, 1, 0, 8, 0, TimeSpan.FromHours(-5));
+
+    /// <summary>Each VTODO in a capture file, as its own one-task calendar, by UID letter.</summary>
+    private static Dictionary<string, string> Tasks(string file)
+    {
+        var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "corpus", "round-5", file));
+        return TodoPattern().Matches(text).ToDictionary(
+            m => UidPattern().Match(m.Value).Groups[1].Value,
+            m => "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n" + m.Value + "END:VCALENDAR\r\n");
+    }
+
+    private static readonly Dictionary<string, string> Before = Tasks("00-round5-input.ics");
+    private static readonly Dictionary<string, string> After = Tasks("01-tasksorg.ics");
+
+    [Fact]
+    public void CompletingOneOccurrenceEarlyMatchesTasksOrgAndIsNeverFlagged()
+    {
+        // Q: due Dec 4, ticked off on Nov 30 (local): Dec 11, still open.
+        var done = TaskEdits.Complete(Before["q"], CompletedOnThePhone);
+
+        Assert.Equal(CompletionOutcome.Advanced, done.Outcome);
+        Assert.Equal(IcsItemParser.Parse(After["q"]).Task!.Due, IcsItemParser.Parse(done.Ics).Task!.Due);
+        Assert.False(TaskEdits.IsSeriesCompletedEarly(After["q"]));
+    }
+
+    [Theory]
+    [InlineData("p")]
+    [InlineData("r")]
+    public void EndingASeriesInTasksOrgRemovesTheRuleSoItIsNotFlagged(string uid)
+    {
+        // Set an end date at the current occurrence, then completed: Tasks.org drops the RRULE.
+        var task = IcsItemParser.Parse(After[uid]).Task!;
+        Assert.Equal("COMPLETED", task.Status);
+        Assert.Null(task.RecurrenceRule);
+        Assert.False(task.SeriesCompletedEarly);
+    }
+
+    [Fact]
+    public void UntickingInTasksOrgReopensTheSameOccurrenceAndClearsTheFlag()
+    {
+        Assert.True(TaskEdits.IsSeriesCompletedEarly(Before["s"]));
+
+        var task = IcsItemParser.Parse(After["s"]).Task!;
+        Assert.Equal("NEEDS-ACTION", task.Status);
+        Assert.Equal("2026-12-03", task.Due!.Value);
+        Assert.Null(task.CompletedUtc);
+        Assert.False(task.SeriesCompletedEarly);
+    }
+
+    [Fact]
+    public void TasksOrgDropsNornsEndedRuleWhenItRewritesTheTaskWhichStaysUnflagged()
+    {
+        Assert.False(TaskEdits.IsSeriesCompletedEarly(Before["t"]));
+
+        var task = IcsItemParser.Parse(After["t"]).Task!;
+        Assert.Equal("COMPLETED", task.Status);
+        Assert.Null(task.RecurrenceRule);
+        Assert.False(task.SeriesCompletedEarly);
+    }
+
+    [GeneratedRegex(@"BEGIN:VTODO\r\n.*?END:VTODO\r\n", RegexOptions.Singleline)]
+    private static partial Regex TodoPattern();
+
+    [GeneratedRegex(@"(?m)^UID:norn-test-(\w+)@")]
+    private static partial Regex UidPattern();
+}

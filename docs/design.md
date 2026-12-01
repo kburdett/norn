@@ -174,7 +174,11 @@ Observed in capture rounds 1 and 2 (Nov 27, 2026), using Tasks.org with Nextclou
   - **When the flag clears.** Nothing about the flag is stored except as derived from the task's text. It clears when the task stops matching: repaired, reopened, ended on purpose, its rule changed so nothing is left, or deleted. It never clears with time, because occurrences are counted from the task's own date, not from today.
   - **Where it shows.** Flagged tasks are not dimmed, and they stay in the smart lists and counts as if open, so a series ended by mistake doesn't silently drop out of Today.
   - **Auto-repair** stays off by default, since a deliberate end in another app looks the same as a mistake.
-  - *Capture round 5 (pending)* checks the assumptions: tasks P–T in `tests/corpus/round-5/`. They cover how Tasks.org ends a series on purpose, completing one occurrence early, setting an end date, unticking a series Thunderbird completed, and whether Tasks.org keeps Norn's UNTIL.
+  - **Capture round 5** (Dec 1, 2026; tasks P–T in `tests/corpus/round-5/`) confirmed that deliberate early completions in Tasks.org are never flagged:
+    - **Ending a series.** Tasks.org has no "stop repeating" action. The way to end a series (P, R) is to set the repeat's end date to the current occurrence and complete it. Tasks.org then **removes the RRULE**, so nothing is left to flag.
+    - **One occurrence early.** Completing one occurrence early (Q, due Dec 4, done Nov 30) advanced it to Dec 11, as Norn does.
+    - **Unticking.** Unticking a series Thunderbird completed (S) reopens the **same** occurrence (Dec 3), clearing COMPLETED and PERCENT-COMPLETE. Norn's Repair advances instead, since it counts the mistaken completion as one. Both clear the flag.
+    - **Norn's UNTIL.** Tasks.org drops Norn's ended-on-purpose UNTIL (T) when it rewrites the task, leaving a completed task with no rule, which is still unflagged. Round 2's F kept its UNTIL, which was after the last occurrence. So Tasks.org appears to drop a rule only when its end is at or before the current occurrence. Norn keeps writing UNTIL, which is RFC-correct and keeps the repeat visible until another app rewrites the task.
 - RRULE coverage must still include `BYDAY=2TU`, COUNT, UNTIL and EXDATE.
 
 *Implemented in M3* (`TaskEdits.Complete`, `TaskRecurrence`, `PimStore.CompleteTask`): all of the above.
