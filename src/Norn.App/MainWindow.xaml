@@ -18,13 +18,20 @@
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
     <TitleBar x:Name="AppTitleBar" Title="Norn" IsBackButtonVisible="False" IsPaneToggleButtonVisible="True"
-              PaneToggleRequested="OnPaneToggleRequested">
+              PaneToggleRequested="OnPaneToggleRequested" SizeChanged="OnTitleBarSizeChanged">
+      <TitleBar.Resources>
+        <!-- The template centers its content; the search box should fill the bar instead. -->
+        <HorizontalAlignment x:Key="TitleBarContentHorizontalAlignment">Stretch</HorizontalAlignment>
+      </TitleBar.Resources>
       <TitleBar.Content>
-        <!-- Full-text search (design: Ctrl+F). Results replace the list as you type; Esc clears. -->
-        <AutoSuggestBox x:Name="SearchBox" Width="360" PlaceholderText="Search tasks (Ctrl+F)" QueryIcon="Find"
+        <!-- Full-text search (design: Ctrl+F). Starts where the sidebar ends and runs to the window
+             buttons (the left margin is set in code, as the sidebar opens and closes). Esc clears. -->
+        <AutoSuggestBox x:Name="SearchBox" HorizontalAlignment="Stretch" Margin="0,0,4,0"
+                        PlaceholderText="Search tasks (Ctrl+F)" QueryIcon="Find"
                         AutomationProperties.Name="Search tasks"
                         TextChanged="OnSearchTextChanged" QuerySubmitted="OnSearchSubmitted">
           <AutoSuggestBox.KeyboardAccelerators>
@@ -37,14 +44,27 @@
     <NavigationView x:Name="Navigation" Grid.Row="1"
                     PaneDisplayMode="Left" IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="False"
                     IsSettingsVisible="False" OpenPaneLength="260"
-                    SelectionChanged="OnNavigationSelectionChanged" ItemInvoked="OnNavigationItemInvoked">
-      <NavigationView.FooterMenuItems>
-        <NavigationViewItem Content="Add account" Tag="add-account" SelectsOnInvoked="False">
-          <NavigationViewItem.Icon>
-            <SymbolIcon Symbol="Add" />
-          </NavigationViewItem.Icon>
-        </NavigationViewItem>
-      </NavigationView.FooterMenuItems>
+                    PaneOpened="OnPaneOpenedOrClosed" PaneClosed="OnPaneOpenedOrClosed"
+                    SelectionChanged="OnNavigationSelectionChanged">
+      <!-- Add account, with Sync to its right (just the buttons, stacked, when the sidebar is narrow). -->
+      <NavigationView.PaneFooter>
+        <StackPanel x:Name="PaneFooterPanel" Orientation="Horizontal" Margin="4,4,4,8" Spacing="4">
+          <Button x:Name="AddAccountButton" Click="OnAddAccountClick" Background="Transparent" BorderThickness="0"
+                  HorizontalContentAlignment="Left" Padding="12,8" ToolTipService.ToolTip="Add a CalDAV account"
+                  AutomationProperties.Name="Add account">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <SymbolIcon Symbol="Add" />
+              <TextBlock x:Name="AddAccountText" Text="Add account" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="SyncButton" Command="{x:Bind ViewModel.SyncCommand}" Background="Transparent" BorderThickness="0"
+                  Padding="12,8" IsEnabled="{x:Bind local:Bind.Not(ViewModel.IsSyncing), Mode=OneWay}"
+                  Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasAccounts), Mode=OneWay}"
+                  ToolTipService.ToolTip="Sync now (push local changes, then pull)" AutomationProperties.Name="Sync now">
+            <SymbolIcon Symbol="Sync" />
+          </Button>
+        </StackPanel>
+      </NavigationView.PaneFooter>
 
       <Grid>
         <Grid.ColumnDefinitions>
@@ -68,42 +88,43 @@
         <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.Subheading, Mode=OneWay}"
                    Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
-        <!-- Sync now: push, then pull, every account. Background syncs only update the caption. -->
-        <StackPanel Grid.Column="1" Grid.RowSpan="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
-                    Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasAccounts), Mode=OneWay}">
-          <TextBlock Text="{x:Bind ViewModel.LastSyncText, Mode=OneWay}" VerticalAlignment="Center"
-                     Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                     AutomationProperties.LiveSetting="Polite" />
-          <ProgressRing Width="16" Height="16" IsActive="{x:Bind ViewModel.IsSyncing, Mode=OneWay}"
-                        Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.IsSyncing), Mode=OneWay}" />
-          <Button Command="{x:Bind ViewModel.SyncCommand}" IsEnabled="{x:Bind local:Bind.Not(ViewModel.IsSyncing), Mode=OneWay}"
-                  ToolTipService.ToolTip="Sync now (push local changes, then pull)" AutomationProperties.Name="Sync now">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <SymbolIcon Symbol="Sync" />
-              <TextBlock Text="Sync" />
-            </StackPanel>
-          </Button>
-        </StackPanel>
-
-        <StackPanel Grid.Row="2" Grid.ColumnSpan="2">
-          <InfoBar Margin="0,8,0,0"
-                   IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=TwoWay}"
-                   Severity="{x:Bind ViewModel.StatusSeverity, Mode=OneWay}"
-                   Title="{x:Bind ViewModel.StatusTitle, Mode=OneWay}"
-                   Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}" />
-
-          <!-- Quick add (design: "Quick add syntax"). Enter adds; the line below says what was understood. -->
-          <StackPanel Margin="0,12,0,0" Spacing="4" Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.CanQuickAdd), Mode=OneWay}">
-            <TextBox x:Name="QuickAddBox" PlaceholderText="Add a task: Pay water bill fri 5pm %Errands p2 (Ctrl+N)"
-                     Text="{x:Bind ViewModel.QuickAddText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                     KeyDown="OnQuickAddKeyDown" AutomationProperties.Name="Add a task"
-                     AutomationProperties.HelpText="{x:Bind ViewModel.QuickAddPreview, Mode=OneWay}" />
-            <TextBlock Text="{x:Bind ViewModel.QuickAddPreview, Mode=OneWay}" TextTrimming="CharacterEllipsis"
-                       Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Visibility="{x:Bind local:Bind.VisibleIfText(ViewModel.QuickAddPreview), Mode=OneWay}"
-                       AutomationProperties.LiveSetting="Polite" />
+        <!-- Quick add (design: "Quick add syntax"): a button on the title's row (or Ctrl+N) opens a
+             flyout with the box and a line saying what was understood. Enter adds and keeps it open. -->
+        <Button x:Name="QuickAddButton" Grid.Column="1" Grid.RowSpan="2" VerticalAlignment="Center"
+                Style="{StaticResource AccentButtonStyle}"
+                Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.CanQuickAdd), Mode=OneWay}"
+                ToolTipService.ToolTip="Add a task (Ctrl+N)" AutomationProperties.Name="Add a task">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <SymbolIcon Symbol="Add" />
+            <TextBlock Text="Add task" />
           </StackPanel>
-        </StackPanel>
+          <Button.Flyout>
+            <Flyout x:Name="QuickAddFlyout" Placement="BottomEdgeAlignedRight" Opened="OnQuickAddOpened">
+              <Flyout.FlyoutPresenterStyle>
+                <Style TargetType="FlyoutPresenter">
+                  <Setter Property="MaxWidth" Value="640" />
+                  <Setter Property="ScrollViewer.HorizontalScrollMode" Value="Disabled" />
+                  <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+                </Style>
+              </Flyout.FlyoutPresenterStyle>
+              <StackPanel Width="460" Spacing="6">
+                <TextBox x:Name="QuickAddBox" PlaceholderText="Pay water bill fri 5pm %Errands p3"
+                         Text="{x:Bind ViewModel.QuickAddText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         KeyDown="OnQuickAddKeyDown" AutomationProperties.Name="Add a task"
+                         AutomationProperties.HelpText="{x:Bind ViewModel.QuickAddPreview, Mode=OneWay}" />
+                <TextBlock Text="{x:Bind local:Bind.Or(ViewModel.QuickAddPreview, 'Dates (fri 5pm), repeats (every mon), #List, %Category, p1–p4, {start}'), Mode=OneWay}"
+                           TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
+
+        <InfoBar Grid.Row="2" Grid.ColumnSpan="2" Margin="0,8,0,0"
+                 IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=TwoWay}"
+                 Severity="{x:Bind ViewModel.StatusSeverity, Mode=OneWay}"
+                 Title="{x:Bind ViewModel.StatusTitle, Mode=OneWay}"
+                 Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}" />
 
         <StackPanel Grid.Row="3" Grid.ColumnSpan="2" Margin="0,24,0,0" Spacing="16"
                     Visibility="{x:Bind local:Bind.VisibleIfText(ViewModel.EmptyMessage), Mode=OneWay}">
@@ -269,5 +290,48 @@
       </Border>
       </Grid>
     </NavigationView>
+
+    <!-- Status bar (VS Code style): sync state and when it last finished on the left; unsynced
+         changes on the right. Clicking the sync item syncs now, or after a failure shows why. -->
+    <Grid Grid.Row="2" Height="26" Padding="8,0" ColumnSpacing="8" BorderThickness="0,1,0,0"
+          Background="{ThemeResource LayerOnMicaBaseAltFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+          Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasAccounts), Mode=OneWay}">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+
+      <Button x:Name="SyncStatusButton" Click="OnSyncStatusClick" Padding="6,0" MinHeight="0" Height="22"
+              Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="{x:Bind ViewModel.SyncStatusTip, Mode=OneWay}"
+              AutomationProperties.Name="{x:Bind ViewModel.SyncStatusText, Mode=OneWay}">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <ProgressRing Width="12" Height="12" MinWidth="0" MinHeight="0" IsActive="{x:Bind ViewModel.IsSyncing, Mode=OneWay}"
+                        Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.IsSyncing), Mode=OneWay}" />
+          <FontIcon FontSize="12" Glyph="{x:Bind ViewModel.SyncStatusGlyph, Mode=OneWay}" Foreground="{x:Bind ViewModel.SyncStatusBrush, Mode=OneWay}"
+                    Visibility="{x:Bind local:Bind.CollapsedIf(ViewModel.IsSyncing), Mode=OneWay}" />
+          <TextBlock Text="{x:Bind ViewModel.SyncStatusText, Mode=OneWay}" FontSize="12" VerticalAlignment="Center"
+                     AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+        <FlyoutBase.AttachedFlyout>
+          <Flyout Placement="TopEdgeAlignedLeft">
+            <StackPanel Width="420" Spacing="8">
+              <TextBlock Text="Sync didn't finish" Style="{StaticResource BodyStrongTextBlockStyle}" />
+              <ItemsControl ItemsSource="{x:Bind ViewModel.SyncErrors}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <TextBlock Text="{x:Bind}" TextWrapping="Wrap" IsTextSelectionEnabled="True" Margin="0,0,0,6" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Content="Try again" Command="{x:Bind ViewModel.SyncCommand}" Click="OnSyncRetryClick" />
+            </StackPanel>
+          </Flyout>
+        </FlyoutBase.AttachedFlyout>
+      </Button>
+
+      <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.PendingChangesText, Mode=OneWay}" FontSize="12" VerticalAlignment="Center"
+                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+    </Grid>
   </Grid>
 </Window>

@@ -26,7 +26,6 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly EventHandler<SyncTrigger> _onStarted;
     private readonly EventHandler<SyncRun<SyncSummary>> _onCompleted;
     private readonly EventHandler _onWaitingForNetwork;
-    private bool _statusFromBackgroundError;
     private bool _detached;
 
     public MainViewModel(PimStore store, AccountsService accounts, SyncScheduler<SyncSummary> scheduler, TimeProvider clock)
@@ -42,10 +41,14 @@ public sealed partial class MainViewModel : ObservableObject
         _onStarted = (_, _) => OnUi(() =>
         {
             IsSyncing = true;
-            LastSyncText = "Syncing…";
+            SyncStatusText = "Syncing…";
         });
         _onCompleted = (_, run) => OnUi(() => OnSyncCompleted(run));
-        _onWaitingForNetwork = (_, _) => OnUi(() => LastSyncText = "Offline. Will sync when you're back online.");
+        _onWaitingForNetwork = (_, _) => OnUi(() =>
+        {
+            SyncStatusText = "Offline · will sync when you're back online";
+            SyncStatusGlyph = ""; // NetworkOffline
+        });
         scheduler.Started += _onStarted;
         scheduler.Completed += _onCompleted;
         scheduler.WaitingForNetwork += _onWaitingForNetwork;
@@ -94,10 +97,6 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     public partial bool IsSyncing { get; set; }
-
-    /// <summary>A quiet line under the Sync button: "Synced 2:15 PM", "Syncing…", "Offline…".</summary>
-    [ObservableProperty]
-    public partial string LastSyncText { get; set; } = "";
 
     [ObservableProperty]
     public partial bool IsStatusOpen { get; set; }
@@ -154,6 +153,7 @@ public sealed partial class MainViewModel : ObservableObject
         // The pane's task may have been deleted on the server by the sync that caused this reload.
         if (Detail is { } shown && _store.GetTaskDetail(shown.ItemId) is null) Detail = null;
         OnPropertyChanged(nameof(CanQuickAdd));
+        UpdatePendingChanges();
         ListsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -399,7 +399,7 @@ public sealed partial class MainViewModel : ObservableObject
             // Read-only list, a conflict, or text that can't be edited. Refresh anyway, so a
             // checkbox the click toggled shows the real state again.
             if (_detached) return false;
-            ShowStatus(InfoBarSeverity.Error, failureTitle, ex.Message, fromBackground: false);
+            ShowStatus(InfoBarSeverity.Error, failureTitle, ex.Message);
             if (CurrentView is { } current) Show(current);
             return false;
         }
@@ -416,8 +416,7 @@ public sealed partial class MainViewModel : ObservableObject
             var moved = _store.GetTasks().FirstOrDefault(t => t.ItemId == itemId);
             var due = moved is null ? null : Norn.Core.Tasks.DueText.Describe(moved.Due, moved.DueUtc, now, CultureInfo.CurrentCulture);
             ShowStatus(InfoBarSeverity.Informational, "Next occurrence",
-                due is null ? $"“{title}” moved on to its next date." : $"“{title}” is next due {due.Text}.",
-                fromBackground: false);
+                due is null ? $"“{title}” moved on to its next date." : $"“{title}” is next due {due.Text}.");
         }
         if (fromList) Edited?.Invoke(this, itemId); // from the pane, focus stays where the user moved it
         _scheduler.Request(SyncTrigger.LocalChange);
@@ -443,8 +442,7 @@ public sealed partial class MainViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(firstSync);
         CurrentView = null;
         Load();
-        Report(firstSync, "Account added");
-        LastSyncText = SyncedAt(_clock.GetLocalNow());
+        ReportSync(firstSync, error: null, _clock.GetLocalNow());
     }
 
     /// <summary>Sync now: waits behind a sync already running, then runs a fresh one.</summary>
@@ -454,64 +452,96 @@ public sealed partial class MainViewModel : ObservableObject
     private void OnSyncCompleted(SyncRun<SyncSummary> run)
     {
         IsSyncing = false;
-        var manual = run.Trigger == SyncTrigger.Manual;
-        LastSyncText = run.Succeeded ? SyncedAt(run.Finished.ToLocalTime()) : "Last sync didn't finish";
 
         // Reload only when something changed, so the list doesn't jump under the user every
         // 15 minutes. Startup and manual syncs may also have found new or renamed lists.
+        var manual = run.Trigger == SyncTrigger.Manual;
         var reload = manual || run.Trigger == SyncTrigger.Startup || run.Result is not { Changes: 0 };
         if (reload) Load();
-
-        if (run.Error is not null)
-        {
-            ShowStatus(InfoBarSeverity.Error, "Sync didn't finish", run.Error.Message, fromBackground: !manual);
-        }
-        else if (run.Result is { } summary)
-        {
-            if (manual || !summary.Succeeded || summary.Conflicts > 0)
-            {
-                Report(summary, "Up to date");
-                _statusFromBackgroundError = !manual && !summary.Succeeded;
-            }
-            else if (_statusFromBackgroundError)
-            {
-                // A background sync failed earlier and this one worked: take the error down.
-                IsStatusOpen = false;
-                _statusFromBackgroundError = false;
-            }
-        }
+        ReportSync(run.Result, run.Error, run.Finished.ToLocalTime());
     }
 
-    private void Report(SyncSummary summary, string successTitle)
+    // ---- Status bar ----
+
+    /// <summary>"Synced at 1:06 AM", "Syncing…", "Sync didn't finish · last synced 1:06 AM", "Offline…".</summary>
+    [ObservableProperty]
+    public partial string SyncStatusText { get; set; } = "";
+
+    /// <summary>Tooltip for the sync item: what clicking it does.</summary>
+    [ObservableProperty]
+    public partial string SyncStatusTip { get; set; } = "Sync now";
+
+    [ObservableProperty]
+    public partial string SyncStatusGlyph { get; set; } = ""; // CheckMark
+
+    [ObservableProperty]
+    public partial Microsoft.UI.Xaml.Media.Brush SyncStatusBrush { get; set; } = Resource("TextFillColorSecondaryBrush");
+
+    /// <summary>The last sync failed; <see cref="SyncErrors"/> says why (the status bar's flyout).</summary>
+    [ObservableProperty]
+    public partial bool HasSyncError { get; set; }
+
+    public ObservableCollection<string> SyncErrors { get; } = [];
+
+    /// <summary>"2 changes not synced"; empty when everything is on the server.</summary>
+    [ObservableProperty]
+    public partial string PendingChangesText { get; set; } = "";
+
+    private DateTimeOffset? _lastSynced;
+
+    private void ReportSync(SyncSummary? summary, Exception? error, DateTimeOffset finished)
     {
-        if (summary.Errors.Count > 0)
+        SyncErrors.Clear();
+        if (error is not null) SyncErrors.Add(error.Message);
+        if (summary is not null)
         {
-            ShowStatus(InfoBarSeverity.Error, "Sync didn't finish", string.Join(Environment.NewLine, summary.Errors.Take(3)), fromBackground: false);
+            foreach (var message in summary.Errors) SyncErrors.Add(message);
+            if (SyncErrors.Count == 0 && !summary.Succeeded)
+                SyncErrors.Add("Some changes didn't upload. They'll be retried on the next sync.");
         }
-        else if (summary.Conflicts > 0)
+
+        HasSyncError = SyncErrors.Count > 0;
+        if (HasSyncError)
         {
-            ShowStatus(InfoBarSeverity.Warning, "Synced, with conflicts",
-                $"{summary.Conflicts} task(s) changed both here and on the server. Both versions are kept; resolving them comes in milestone 3.",
-                fromBackground: false);
-        }
-        else if (!summary.Succeeded)
-        {
-            ShowStatus(InfoBarSeverity.Warning, "Some changes didn't upload", "They'll be retried on the next sync.", fromBackground: false);
+            SyncStatusText = "Sync didn't finish" + (_lastSynced is { } last ? $" · last synced {Time(last)}" : "");
+            SyncStatusTip = "Show what went wrong";
+            SyncStatusGlyph = ""; // Error
+            SyncStatusBrush = Resource("SystemFillColorCriticalBrush");
         }
         else
         {
-            ShowStatus(InfoBarSeverity.Success, successTitle, $"{SyncedAt(_clock.GetLocalNow())}.", fromBackground: false);
+            _lastSynced = finished;
+            SyncStatusText = $"Synced at {Time(finished)}";
+            SyncStatusTip = "Sync now (push local changes, then pull)";
+            SyncStatusGlyph = "";
+            SyncStatusBrush = Resource("TextFillColorSecondaryBrush");
         }
+
+        // Conflicts need a decision, so they get the banner, not just the status bar.
+        if (summary is { Conflicts: > 0 })
+        {
+            ShowStatus(InfoBarSeverity.Warning, "Synced, with conflicts",
+                $"{summary.Conflicts} task(s) changed both here and on the server. Both versions are kept; resolving them comes in milestone 3.");
+        }
+        UpdatePendingChanges();
     }
 
-    private void ShowStatus(InfoBarSeverity severity, string title, string message, bool fromBackground)
+    private void UpdatePendingChanges()
+    {
+        var pending = _store.GetOutbox().Count;
+        PendingChangesText = pending == 0 ? "" : pending == 1 ? "1 change not synced" : $"{pending} changes not synced";
+    }
+
+    private void ShowStatus(InfoBarSeverity severity, string title, string message)
     {
         StatusSeverity = severity;
         StatusTitle = title;
         StatusMessage = message;
         IsStatusOpen = true;
-        _statusFromBackgroundError = fromBackground;
     }
 
-    private static string SyncedAt(DateTimeOffset when) => $"Synced at {when.ToString("t", CultureInfo.CurrentCulture)}";
+    private static string Time(DateTimeOffset when) => when.ToString("t", CultureInfo.CurrentCulture);
+
+    private static Microsoft.UI.Xaml.Media.Brush Resource(string key) =>
+        (Microsoft.UI.Xaml.Media.Brush)Microsoft.UI.Xaml.Application.Current.Resources[key];
 }

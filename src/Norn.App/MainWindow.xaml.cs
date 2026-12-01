@@ -33,6 +33,7 @@ public sealed partial class MainWindow : Window
         ViewModel.ListsChanged += (_, _) => BuildSidebar();
         ViewModel.Edited += OnEdited;
         ViewModel.RowsReplaced += (_, _) => ReselectDetailRow();
+        SearchBox.Loaded += (_, _) => AlignSearchBox();
         ViewModel.Load();
     }
 
@@ -102,20 +103,12 @@ public sealed partial class MainWindow : Window
 
     private static NavigationViewItem ListItem(TaskListViewModel list)
     {
-        // The list's color as a dot before its name, as in Tasks.org.
+        // The list's color as a dot for its icon, as in Tasks.org (all that shows when the sidebar is narrow).
         var item = new NavigationViewItem
         {
             Tag = new TaskView.List(list.Id),
-            Content = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 10,
-                Children =
-                {
-                    new Ellipse { Width = 10, Height = 10, Fill = list.ColorBrush, VerticalAlignment = VerticalAlignment.Center },
-                    new TextBlock { Text = list.Name, VerticalAlignment = VerticalAlignment.Center },
-                },
-            },
+            Content = list.Name,
+            Icon = new FontIcon { Glyph = "", FontSize = 10, Foreground = list.ColorBrush }, // CircleFill
         };
         if (list.OpenTasks > 0) item.InfoBadge = new InfoBadge { Value = list.OpenTasks };
         ToolTipService.SetToolTip(item, list.IsReadOnly ? $"{list.Name} (read-only)" : list.Name);
@@ -152,12 +145,42 @@ public sealed partial class MainWindow : Window
         ViewModel.Show(view);
     }
 
-    private async void OnNavigationItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    private async void OnAddAccountClick(object sender, RoutedEventArgs e) => await AddAccountAsync();
+
+    // ---- Title bar and sidebar ----
+
+    private void OnTitleBarSizeChanged(object sender, SizeChangedEventArgs e) => AlignSearchBox();
+
+    private void OnPaneOpenedOrClosed(NavigationView sender, object args)
     {
-        if (args.InvokedItemContainer?.Tag as string == "add-account") await AddAccountAsync();
+        // Narrow sidebar: just the two buttons, one above the other.
+        var open = Navigation.IsPaneOpen;
+        PaneFooterPanel.Orientation = open ? Orientation.Horizontal : Orientation.Vertical;
+        AddAccountText.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        AlignSearchBox();
     }
 
-    private async void OnAddAccountClick(object sender, RoutedEventArgs e) => await AddAccountAsync();
+    /// <summary>
+    /// Starts the search box where the sidebar ends: its left margin makes up the difference
+    /// between where the title bar puts its content and the sidebar's current width.
+    /// </summary>
+    private void AlignSearchBox()
+    {
+        if (Content is not UIElement root || !SearchBox.IsLoaded) return;
+        var paneWidth = Navigation.IsPaneOpen ? Navigation.OpenPaneLength : Navigation.CompactPaneLength;
+        var left = SearchBox.TransformToVisual(root).TransformPoint(default).X - SearchBox.Margin.Left;
+        SearchBox.Margin = new Thickness(Math.Max(0, paneWidth - left), 0, 4, 0);
+    }
+
+    // ---- Status bar ----
+
+    private void OnSyncStatusClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.HasSyncError) Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase.ShowAttachedFlyout(SyncStatusButton);
+        else ViewModel.SyncCommand.Execute(null);
+    }
+
+    private void OnSyncRetryClick(object sender, RoutedEventArgs e) => Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase.GetAttachedFlyout(SyncStatusButton)?.Hide();
 
     // ---- Quick add ----
 
@@ -165,8 +188,10 @@ public sealed partial class MainWindow : Window
     {
         if (!ViewModel.CanQuickAdd) return;
         args.Handled = true;
-        QuickAddBox.Focus(FocusState.Keyboard);
+        QuickAddFlyout.ShowAt(QuickAddButton);
     }
+
+    private void OnQuickAddOpened(object sender, object e) => QuickAddBox.Focus(FocusState.Programmatic);
 
     private async void OnQuickAddKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
     {

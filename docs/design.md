@@ -254,6 +254,14 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 - **Disabled checkboxes.** The checkbox is disabled, with a tooltip saying why, for read-only lists, conflicts, and tasks Norn couldn't read.
 - **Scroll and focus.** The list refreshes in place, so it keeps its scroll position. Keyboard focus returns to the task's checkbox, or to the task now in its place, so Tab and Space carry on.
 
+*Window layout, implemented in M3:*
+
+- **Search** fills the title bar from where the sidebar ends to the window buttons, following the sidebar as it opens and closes.
+- **Quick add** sits behind an "Add task" button on the view's title row (or Ctrl+N). It opens a flyout with the box and the preview, and Enter adds and keeps it open for the next task.
+- **The sidebar's footer** has Add account with Sync now to its right; they stack as icons when the sidebar is narrow. Lists show their color as a dot icon.
+- **A status bar** (VS Code style) shows the sync state and when it last finished; clicking it syncs now, or after a failure lists what went wrong with a Try again button. Its right side counts changes not yet synced.
+- **The banner** above the list is kept for things that need a decision or explain an edit: conflicts, failed edits, and where a repeating task moved to.
+
 *Detail pane, implemented in M3* (`TaskDetailViewModel`; `TaskEdits.SetDescription`, `SetPriority`, `SetCategories`, `SetDue`, `SetStart`):
 
 - **Opening.** Selecting a task opens the pane on the right; Esc or the close button hides it.

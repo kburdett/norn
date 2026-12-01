@@ -17,6 +17,9 @@ internal static class Bind
 
     public static bool Both(bool a, bool b) => a && b;
 
+    /// <summary><paramref name="value"/>, or <paramref name="fallback"/> when it's empty.</summary>
+    public static string Or(string? value, string fallback) => string.IsNullOrEmpty(value) ? fallback : value;
+
     /// <summary>"List: Inbox"; empty when there's no value.</summary>
     public static string Prefix(string prefix, string? value) => string.IsNullOrEmpty(value) ? "" : prefix + value;
 }
