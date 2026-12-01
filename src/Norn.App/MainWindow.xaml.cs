@@ -187,6 +187,15 @@ public sealed partial class MainWindow : Window
         else ViewModel.SyncCommand.Execute(null);
     }
 
+    private void OnToastClosed(InfoBar sender, object args)
+    {
+        if (sender.DataContext is NotificationViewModel notice) ViewModel.DismissToast(notice);
+    }
+
+    private void OnNotificationsOpened(object sender, object e) => ViewModel.MarkNotificationsRead();
+
+    private void OnClearNotificationsClick(object sender, RoutedEventArgs e) => ViewModel.ClearNotifications();
+
     private void OnSyncRetryClick(object sender, RoutedEventArgs e) => Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase.GetAttachedFlyout(SyncStatusButton)?.Hide();
 
     // ---- Quick add ----

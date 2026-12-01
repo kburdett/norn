@@ -128,11 +128,6 @@
           </Button.Flyout>
         </Button>
 
-        <InfoBar Grid.Row="2" Grid.ColumnSpan="2" Margin="0,8,0,0"
-                 IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=TwoWay}"
-                 Severity="{x:Bind ViewModel.StatusSeverity, Mode=OneWay}"
-                 Title="{x:Bind ViewModel.StatusTitle, Mode=OneWay}"
-                 Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}" />
 
         <StackPanel Grid.Row="3" Grid.ColumnSpan="2" Margin="0,24,0,0" Spacing="16"
                     Visibility="{x:Bind local:Bind.VisibleIfText(ViewModel.EmptyMessage), Mode=OneWay}">
@@ -347,6 +342,31 @@
       </Grid>
     </NavigationView>
 
+    <!-- Toasts: notices stack in the bottom-right corner, newest at the bottom, at most five.
+         Information fades after a few seconds; warnings and errors stay until closed. Every notice
+         is also kept behind the bell in the status bar. -->
+    <ItemsControl Grid.Row="1" ItemsSource="{x:Bind ViewModel.Toasts}" Width="380" Margin="0,0,16,16"
+                  HorizontalAlignment="Right" VerticalAlignment="Bottom" AutomationProperties.LiveSetting="Polite"
+                  AutomationProperties.Name="Notifications">
+      <ItemsControl.ItemContainerTransitions>
+        <TransitionCollection>
+          <EntranceThemeTransition FromHorizontalOffset="40" FromVerticalOffset="0" />
+          <RepositionThemeTransition />
+        </TransitionCollection>
+      </ItemsControl.ItemContainerTransitions>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:NotificationViewModel">
+          <Border Margin="0,8,0,0" CornerRadius="8" Translation="0,0,24" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+            <Border.Shadow>
+              <ThemeShadow />
+            </Border.Shadow>
+            <InfoBar IsOpen="True" IsClosable="True" Severity="{x:Bind Severity}" Title="{x:Bind Title}" Message="{x:Bind Message}"
+                     CloseButtonClick="OnToastClosed" />
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
     <!-- Status bar (VS Code style): sync state and when it last finished on the left; unsynced
          changes on the right. Clicking the sync item syncs now, or after a failure shows why. -->
     <Grid Grid.Row="2" Height="26" Padding="8,0" ColumnSpacing="8" BorderThickness="0,1,0,0"
@@ -355,6 +375,7 @@
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
 
@@ -388,6 +409,53 @@
 
       <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.PendingChangesText, Mode=OneWay}" FontSize="12" VerticalAlignment="Center"
                  Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+      <!-- The bell: this session's notices, newest first, with a count of unseen ones. -->
+      <Button x:Name="NotificationsButton" Grid.Column="3" Padding="6,0" MinHeight="0" Height="22"
+              Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Notifications"
+              AutomationProperties.Name="{x:Bind local:Bind.Unread(ViewModel.UnreadCount), Mode=OneWay}">
+        <StackPanel Orientation="Horizontal" Spacing="4">
+          <FontIcon Glyph="&#xEA8F;" FontSize="13" />
+          <InfoBadge Value="{x:Bind ViewModel.UnreadCount, Mode=OneWay}" Style="{StaticResource AttentionValueInfoBadgeStyle}"
+                     Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasUnread), Mode=OneWay}" />
+        </StackPanel>
+        <Button.Flyout>
+          <Flyout Placement="TopEdgeAlignedRight" Opened="OnNotificationsOpened">
+            <StackPanel Width="380" Spacing="8">
+              <Grid>
+                <TextBlock Text="Notifications" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+                <HyperlinkButton HorizontalAlignment="Right" Content="Clear" Click="OnClearNotificationsClick"
+                                 Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasNotifications), Mode=OneWay}" />
+              </Grid>
+              <TextBlock Text="Nothing yet this session." Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                         Visibility="{x:Bind local:Bind.CollapsedIf(ViewModel.HasNotifications), Mode=OneWay}" />
+              <ScrollViewer MaxHeight="420" Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasNotifications), Mode=OneWay}">
+                <ItemsControl ItemsSource="{x:Bind ViewModel.Notifications}" Margin="0,0,16,0">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:NotificationViewModel">
+                      <Grid ColumnSpacing="10" Padding="0,6" AutomationProperties.Name="{x:Bind}">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="Auto" />
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="14" VerticalAlignment="Top" Margin="0,2,0,0" />
+                        <StackPanel Grid.Column="1" Spacing="2">
+                          <TextBlock Text="{x:Bind Title}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                          <TextBlock Text="{x:Bind Message}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="2" Text="{x:Bind TimeText}" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </StackPanel>
+          </Flyout>
+        </Button.Flyout>
+      </Button>
     </Grid>
   </Grid>
 </Window>

@@ -98,17 +98,6 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsSyncing { get; set; }
 
-    [ObservableProperty]
-    public partial bool IsStatusOpen { get; set; }
-
-    [ObservableProperty]
-    public partial string StatusTitle { get; set; } = "";
-
-    [ObservableProperty]
-    public partial string StatusMessage { get; set; } = "";
-
-    [ObservableProperty]
-    public partial InfoBarSeverity StatusSeverity { get; set; }
 
     /// <summary>The smart lists, with how many open tasks each holds.</summary>
     public IReadOnlyList<(SmartList Kind, int Count)> SmartListCounts { get; private set; } = [];
@@ -406,8 +395,6 @@ public sealed partial class MainViewModel : ObservableObject
         if (_detached) return true;
         Load(); // rebuilds the sidebar counts, which re-shows the current view
 
-        // An earlier "Next occurrence" note is about another task by now.
-        if (IsStatusOpen && StatusSeverity == InfoBarSeverity.Informational) IsStatusOpen = false;
         if (_advancedTitle is { } title)
         {
             // Say where it went, even when that takes it out of this view (e.g. Today).
@@ -443,6 +430,7 @@ public sealed partial class MainViewModel : ObservableObject
         CurrentView = null;
         Load();
         ReportSync(firstSync, error: null, _clock.GetLocalNow());
+        if (firstSync.Succeeded) ShowStatus(InfoBarSeverity.Success, "Account added", $"{Lists.Count} task list(s) synced.");
     }
 
     /// <summary>Sync now: waits behind a sync already running, then runs a fresh one.</summary>
@@ -532,12 +520,61 @@ public sealed partial class MainViewModel : ObservableObject
         PendingChangesText = pending == 0 ? "" : pending == 1 ? "1 change not synced" : $"{pending} changes not synced";
     }
 
+    // ---- Notifications (toasts, and the bell's list) ----
+
+    /// <summary>How many toasts show at once; older ones leave the corner but stay behind the bell.</summary>
+    private const int MaxToasts = 5;
+
+    /// <summary>The toasts in the window's corner, oldest first (the newest is at the bottom).</summary>
+    public ObservableCollection<NotificationViewModel> Toasts { get; } = [];
+
+    /// <summary>Every notice this session, newest first (behind the bell in the status bar).</summary>
+    public ObservableCollection<NotificationViewModel> Notifications { get; } = [];
+
+    /// <summary>Notices since the bell's list was last opened.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUnread))]
+    public partial int UnreadCount { get; set; }
+
+    public bool HasUnread => UnreadCount > 0;
+
+    public bool HasNotifications => Notifications.Count > 0;
+
+    /// <summary>Shows a toast, and keeps the notice in the session's list.</summary>
     private void ShowStatus(InfoBarSeverity severity, string title, string message)
     {
-        StatusSeverity = severity;
-        StatusTitle = title;
-        StatusMessage = message;
-        IsStatusOpen = true;
+        var notice = new NotificationViewModel(severity, title, message, _clock.GetLocalNow());
+        Notifications.Insert(0, notice);
+        UnreadCount++;
+        OnPropertyChanged(nameof(HasNotifications));
+
+        Toasts.Add(notice);
+        while (Toasts.Count > MaxToasts) Toasts.RemoveAt(0);
+        if (!notice.StaysUntilClosed)
+        {
+            var timer = _ui.CreateTimer();
+            timer.Interval = TimeSpan.FromSeconds(6);
+            timer.IsRepeating = false;
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                DismissToast(notice);
+            };
+            timer.Start();
+        }
+    }
+
+    public void DismissToast(NotificationViewModel notice) => Toasts.Remove(notice);
+
+    /// <summary>The bell's list was opened: everything in it has been seen.</summary>
+    public void MarkNotificationsRead() => UnreadCount = 0;
+
+    public void ClearNotifications()
+    {
+        Notifications.Clear();
+        Toasts.Clear();
+        UnreadCount = 0;
+        OnPropertyChanged(nameof(HasNotifications));
     }
 
     private static string Time(DateTimeOffset when) => when.ToString("t", CultureInfo.CurrentCulture);
