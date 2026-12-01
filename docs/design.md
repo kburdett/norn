@@ -298,7 +298,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
   - "No time" and "No … date" clear them explicitly. The calendar's "deselected" events are ignored, since picking a new day first deselects the old one.
   - A start after the due date is refused with a message.
 - **Priority** is one row of numbered circles, `(1) (2) (3) (4)`: none, low, medium, high, colored gray, blue, yellow and red (Tasks.org's levels and colors). They're written as PRIORITY absent, 9, 5 and 1. Only a change of level is saved, so another app's PRIORITY:2 (high) isn't rewritten. The task list's checkbox (a rounded box, like Windows' own) takes the same color. Quick add's `p1`–`p4` use the same numbers.
-- **Categories** are comma-separated, trimmed and de-duplicated.
+- **Categories** are one line ("Errands, Household"); clicking it opens a flyout with a checkbox for every category used on any task (the task's own first and checked), and a box to add a new one. The choice is saved when the flyout closes.
 - **Notes** (DESCRIPTION) are shown formatted, and the pencil (or a double-click) opens the raw text for editing. The text is stored exactly as typed; formatting is only how it's shown (`Notes` in Norn.Core, using Markdig).
   - **Markdown:** headings, bold, italic, strikethrough, code, bullet, numbered and task lists, quotes and links. Single line breaks are kept, since notes written on a phone rely on them.
   - **Links found in plain text:** web addresses, email addresses (mailto), phone numbers (tel; North American or `+` international) and US-style street addresses, which open a Google Maps search. Clicking an address sends it to Google.
@@ -316,7 +316,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 
 ### Quick add syntax
 
-Modeled on [Todoist Quick Add](https://www.todoist.com/help/todoist/features/use-task-quick-add-in-todoist-va4Lhpzz), but deliberately small: a predictable grammar that works offline, with no model. Anything richer is Huginn's job (see below). A preview line under the box says what was understood and which list the task goes to, before Enter adds it.
+Modeled on [Todoist Quick Add](https://www.todoist.com/help/todoist/features/use-task-quick-add-in-todoist-va4Lhpzz), but deliberately small: a predictable grammar that works offline, with no model. Anything richer is Huginn's job (see below). A preview line under the box says what was understood and which list the task goes to ("→ Inbox"), before Enter adds it. The list appears only as that destination, whether `#List` named it or the view chose it.
 
 | Token | Example | Maps to |
 | --- | --- | --- |

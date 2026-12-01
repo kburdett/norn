@@ -121,7 +121,7 @@ public static class QuickAdd
         return new QuickAddResult(string.Join(' ', title), due, start, rule, fromCompletion, list, categories, priority);
     }
 
-    /// <summary>The preview under the box: "Due Fri, Dec 4, 5:00 PM · Every week · #Inbox · %Errands · High".</summary>
+    /// <summary>The preview under the box: "Due Fri, Dec 4, 5:00 PM · Every week · %Errands · High priority". The list isn't included: the app shows where the task goes ("→ Inbox") whether or not #List named it.</summary>
     public static string Describe(QuickAddResult result, DateOnly today, CultureInfo culture)
     {
         ArgumentNullException.ThrowIfNull(result);
@@ -131,7 +131,6 @@ public static class QuickAdd
         if (result.Start is { } start && result.Start != result.Due) parts.Add("Starts " + DateText(start, today, culture));
         if (result.RecurrenceRule is { } rule)
             parts.Add(RecurrenceText.Describe(rule, culture) + (result.RepeatFromCompletion ? " after completion" : ""));
-        if (result.List is { } list) parts.Add("#" + list);
         parts.AddRange(result.Categories.Select(c => "%" + c));
         if (result.Priority is { } p) parts.Add(Tasks.Priority.Describe(Tasks.Priority.Level(p)));
         return string.Join(" · ", parts);

@@ -169,9 +169,15 @@ public sealed partial class MainWindow : Window
         Grid.SetRow(SyncButton, open ? 0 : 1);
         SyncButton.HorizontalAlignment = open ? HorizontalAlignment.Right : HorizontalAlignment.Left;
 
-        // The narrow sidebar is 48 px: no outer margin, and padding that centers a 20 px icon.
-        PaneFooterPanel.Margin = open ? new Thickness(4, 4, 4, 8) : new Thickness(0, 4, 0, 8);
-        AddAccountButton.Padding = SyncButton.Padding = open ? new Thickness(12, 8, 12, 8) : new Thickness(14, 8, 14, 8);
+        // The narrow sidebar is 48 px: fixed 40 px buttons with the icon centered fit at any display
+        // scale (sizing them by padding left no room to spare, and clipped at some scales).
+        PaneFooterPanel.Margin = new Thickness(4, 4, 4, 8);
+        foreach (var button in new[] { AddAccountButton, SyncButton })
+        {
+            button.Padding = open ? new Thickness(12, 8, 12, 8) : new Thickness(0, 8, 0, 8);
+            button.Width = open ? double.NaN : 40;
+            button.HorizontalContentAlignment = open && button == AddAccountButton ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        }
         AddAccountText.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         AlignSearchBox();
     }
@@ -380,16 +386,52 @@ public sealed partial class MainWindow : Window
         await detail.CommitTitleAsync(box.Text);
     }
 
-    private async void OnDetailCategoriesLostFocus(object sender, RoutedEventArgs e)
+    // ---- Categories picker ----
+
+    /// <summary>Fills the flyout: a checkbox per category in use (the task's own checked), task's first.</summary>
+    private void OnCategoriesOpening(object sender, object e)
     {
-        if (ViewModel.Detail is { } detail && sender is TextBox box) await detail.CommitCategoriesAsync(box.Text);
+        CategoryChecks.Children.Clear();
+        NewCategoryBox.Text = "";
+        if (ViewModel.Detail is not { } detail) return;
+        var mine = detail.CategoryList;
+        var all = mine.Concat(ViewModel.AllCategoryNames().Where(n => !mine.Contains(n, StringComparer.CurrentCultureIgnoreCase)));
+        foreach (var name in all) AddCategoryCheck(name, isChecked: mine.Contains(name, StringComparer.CurrentCultureIgnoreCase));
+        NoCategoriesText.Visibility = CategoryChecks.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private async void OnDetailCategoriesKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    private void AddCategoryCheck(string name, bool isChecked) =>
+        CategoryChecks.Children.Add(new CheckBox { Content = name, IsChecked = isChecked });
+
+    /// <summary>A typed category: checks it if it's listed already, else adds it checked.</summary>
+    private void AddTypedCategory()
     {
-        if (e.Key != Windows.System.VirtualKey.Enter || ViewModel.Detail is not { } detail || sender is not TextBox box) return;
+        var name = NewCategoryBox.Text.Trim().Trim(',');
+        if (name.Length == 0) return;
+        var existing = CategoryChecks.Children.OfType<CheckBox>()
+            .FirstOrDefault(c => string.Equals(c.Content as string, name, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null) existing.IsChecked = true;
+        else AddCategoryCheck(name, isChecked: true);
+        NoCategoriesText.Visibility = Visibility.Collapsed;
+        NewCategoryBox.Text = "";
+    }
+
+    private void OnAddCategoryClick(object sender, RoutedEventArgs e) => AddTypedCategory();
+
+    private void OnNewCategoryKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key != Windows.System.VirtualKey.Enter) return;
         e.Handled = true;
-        await detail.CommitCategoriesAsync(box.Text);
+        AddTypedCategory();
+    }
+
+    /// <summary>Saves when the flyout closes: whatever is checked (and anything still typed in the box).</summary>
+    private async void OnCategoriesClosed(object sender, object e)
+    {
+        AddTypedCategory();
+        if (ViewModel.Detail is not { IsEditable: true } detail) return;
+        var chosen = CategoryChecks.Children.OfType<CheckBox>().Where(c => c.IsChecked == true).Select(c => (string)c.Content).ToList();
+        await detail.CommitCategoryListAsync(chosen);
     }
 
     // ---- Notes ----

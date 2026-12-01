@@ -374,6 +374,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ---- Delete and move ----
 
+    /// <summary>Every category in use, for the detail pane's category picker.</summary>
+    public IReadOnlyList<string> AllCategoryNames() => _store.GetCategoryNames();
+
     /// <summary>How many subtasks go along with a delete or move (for the confirmation).</summary>
     public int CountSubtasks(long itemId) => _store.CountSubtasks(itemId);
 

@@ -262,6 +262,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
               </Grid.RowDefinitions>
 
               <TextBlock Text="Start" VerticalAlignment="Center" />
@@ -327,6 +328,34 @@
                              IsChecked="{x:Bind local:Bind.Is(ViewModel.Detail.PriorityLevel, 4), Mode=OneWay}" Checked="OnPriorityChecked"
                              ToolTipService.ToolTip="High priority" AutomationProperties.Name="Priority 4, high" />
               </StackPanel>
+
+              <!-- Categories: one line; the flyout checks off categories already in use, or adds new ones. -->
+              <TextBlock Grid.Row="3" Text="Categories" VerticalAlignment="Center" />
+              <DropDownButton x:Name="CategoriesButton" Grid.Row="3" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                              AutomationProperties.Name="{x:Bind local:Bind.Prefix('Categories: ', ViewModel.Detail.CategoriesText), Mode=OneWay}"
+                              IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
+                <TextBlock Text="{x:Bind ViewModel.Detail.CategoriesText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                <DropDownButton.Flyout>
+                  <Flyout x:Name="CategoriesFlyout" Placement="BottomEdgeAlignedLeft" Opening="OnCategoriesOpening" Closed="OnCategoriesClosed">
+                    <StackPanel Width="260" Spacing="8">
+                      <ScrollViewer MaxHeight="260">
+                        <StackPanel x:Name="CategoryChecks" Spacing="2" />
+                      </ScrollViewer>
+                      <TextBlock x:Name="NoCategoriesText" Text="No categories yet. Add one below." TextWrapping="Wrap"
+                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                      <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="NewCategoryBox" PlaceholderText="New category" KeyDown="OnNewCategoryKeyDown"
+                                 AutomationProperties.Name="New category" />
+                        <Button Grid.Column="1" Content="Add" Click="OnAddCategoryClick" />
+                      </Grid>
+                    </StackPanel>
+                  </Flyout>
+                </DropDownButton.Flyout>
+              </DropDownButton>
             </Grid>
 
             <StackPanel Orientation="Horizontal" Spacing="8"
@@ -336,9 +365,6 @@
                          AutomationProperties.Name="{x:Bind local:Bind.Prefix('Repeats: ', ViewModel.Detail.RepeatText), Mode=OneWay}" />
             </StackPanel>
 
-            <TextBox Header="Categories" PlaceholderText="Separate with commas" Text="{x:Bind ViewModel.Detail.Categories, Mode=OneWay}"
-                     IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}"
-                     LostFocus="OnDetailCategoriesLostFocus" KeyDown="OnDetailCategoriesKeyDown" />
 
             <!-- Notes: shown formatted (Markdown; web, email, phone and street-address links), with
                  the raw text in a box for editing (the pencil, or double-click the notes). -->
@@ -358,6 +384,7 @@
                 <RichTextBlock x:Name="NotesView" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.Name="Notes" />
               </Border>
               <TextBox x:Name="NotesBox" PlaceholderText="Add notes (Markdown works: **bold**, - lists, [links](https://…))"
+                       PlaceholderForeground="{ThemeResource TextFillColorTertiaryBrush}"
                        Text="{x:Bind ViewModel.Detail.Description, Mode=OneWay}" AutomationProperties.Name="Notes"
                        IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}"
                        Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.IsEditingNotes), Mode=OneWay, FallbackValue=Collapsed}"

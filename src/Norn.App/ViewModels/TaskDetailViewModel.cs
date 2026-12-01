@@ -63,6 +63,18 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     /// <summary>The task's text the pane shows (kept current by the pane's own saves), so a sync that changed it can be noticed.</summary>
     public string SourceIcs { get; set; } = "";
 
+    // ---- Categories (picker) ----
+
+    /// <summary>"Errands, Household", or "None": the category row's label.</summary>
+    public string CategoriesText => string.IsNullOrWhiteSpace(Categories) ? "None" : Categories;
+
+    /// <summary>The task's categories, one per entry.</summary>
+    public IReadOnlyList<string> CategoryList =>
+        Categories.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>Saves the categories chosen in the picker (in the order given).</summary>
+    public Task CommitCategoryListAsync(IEnumerable<string> categories) => CommitCategoriesAsync(string.Join(", ", categories));
+
     // ---- List (move) ----
 
     /// <summary>The lists this task can move to: its account's writable lists (and its own).</summary>
@@ -155,6 +167,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
 
     /// <summary>Comma-separated, as typed.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CategoriesText), nameof(CategoryList))]
     public partial string Categories { get; set; }
 
     /// <summary>1 none, 2 low, 3 medium, 4 high (see <see cref="Priority"/>).</summary>

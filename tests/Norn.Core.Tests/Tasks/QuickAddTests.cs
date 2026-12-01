@@ -196,7 +196,7 @@ public class QuickAddTests
     public void ThePreviewSaysWhatWasUnderstood()
     {
         var result = Parse("Pay water bill fri 5pm every! month #Inbox %Errands p4");
-        Assert.Equal("Due Fri, Dec 4, 5:00 PM · Every month after completion · #Inbox · %Errands · High priority",
+        Assert.Equal("Due Fri, Dec 4, 5:00 PM · Every month after completion · %Errands · High priority",
             QuickAdd.Describe(result, Today, CultureInfo.GetCultureInfo("en-US")).Replace(' ', ' '));
     }
 

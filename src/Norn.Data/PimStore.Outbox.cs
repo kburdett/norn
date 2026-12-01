@@ -285,6 +285,21 @@ public sealed partial class PimStore
         return ids.Distinct().Select(GetItem).ToList();
     }
 
+    /// <summary>Every category used on any task (open or completed), for the category picker, sorted.</summary>
+    public IReadOnlyList<string> GetCategoryNames()
+    {
+        using var command = Command("""
+            SELECT t.categories FROM tasks t JOIN items i ON i.id = t.item_id
+            WHERE t.categories IS NOT NULL AND i.local_state <> 'deleted'
+            """);
+        using var reader = command.ExecuteReader();
+        var names = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
+        while (reader.Read())
+            foreach (var name in reader.GetString(0).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                names.Add(name);
+        return names.Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
     /// <summary>How many subtasks (any depth) a delete or move would take along.</summary>
     public int CountSubtasks(long itemId)
     {
