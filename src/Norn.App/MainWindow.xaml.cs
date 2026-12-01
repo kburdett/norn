@@ -157,6 +157,19 @@ public sealed partial class MainWindow : Window
 
     private async void OnAddAccountClick(object sender, RoutedEventArgs e) => await AddAccountAsync();
 
+    private async void OnRepairClick(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is { } row) await ViewModel.RepairEarlyCompletionAsync(row);
+    }
+
+    private async void OnEndedOnPurposeClick(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is { } row) await ViewModel.ConfirmSeriesEndedAsync(row);
+    }
+
+    /// <summary>The task row a button in the list's item template belongs to.</summary>
+    private static TaskRowViewModel? RowOf(object sender) => (sender as FrameworkElement)?.DataContext as TaskRowViewModel;
+
     private async Task AddAccountAsync()
     {
         var dialog = new AddAccountDialog(ViewModel.Accounts) { XamlRoot = Content.XamlRoot };

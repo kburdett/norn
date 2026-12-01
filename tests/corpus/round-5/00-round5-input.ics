@@ -1,0 +1,75 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Norn//corpus round 5//EN
+BEGIN:VTODO
+UID:norn-test-p@norn.invalid
+DTSTAMP:20261130T170000Z
+CREATED:20261130T170000Z
+LAST-MODIFIED:20261130T170000Z
+SUMMARY:Norn test P - end this series your usual way
+DESCRIPTION:Stop this weekly task for good\, the way you normally would in
+  Tasks.org. Shows what Tasks.org writes for a deliberate end.
+STATUS:NEEDS-ACTION
+DTSTART;VALUE=DATE:20261202
+DUE;VALUE=DATE:20261202
+RRULE:FREQ=WEEKLY
+END:VTODO
+BEGIN:VTODO
+UID:norn-test-q@norn.invalid
+DTSTAMP:20261130T170000Z
+CREATED:20261130T170000Z
+LAST-MODIFIED:20261130T170000Z
+SUMMARY:Norn test Q - complete one occurrence early
+DESCRIPTION:Due Friday Dec 4. Tick it off today. Expect it to move to Dec 11
+  and stay open.
+STATUS:NEEDS-ACTION
+DTSTART;VALUE=DATE:20261204
+DUE;VALUE=DATE:20261204
+RRULE:FREQ=WEEKLY
+END:VTODO
+BEGIN:VTODO
+UID:norn-test-r@norn.invalid
+DTSTAMP:20261130T170000Z
+CREATED:20261130T170000Z
+LAST-MODIFIED:20261130T170000Z
+SUMMARY:Norn test R - set an end date\, then complete
+DESCRIPTION:Edit the repeat to end on Dec 1\, save\, then tick it off. Shows
+  how Tasks.org writes an end date and finishes the series.
+STATUS:NEEDS-ACTION
+DTSTART;VALUE=DATE:20261201
+DUE;VALUE=DATE:20261201
+RRULE:FREQ=WEEKLY
+END:VTODO
+BEGIN:VTODO
+UID:norn-test-s@norn.invalid
+DTSTAMP:20261130T170000Z
+CREATED:20261130T170000Z
+LAST-MODIFIED:20261130T170000Z
+SUMMARY:Norn test S - completed early by Thunderbird\, untick it
+DESCRIPTION:Arrives completed\, as Thunderbird leaves a repeating task. Untic
+ k it in Tasks.org. Shows whether it reopens on Dec 3 or moves on.
+STATUS:COMPLETED
+COMPLETED:20261130T170000Z
+PERCENT-COMPLETE:100
+DTSTART;VALUE=DATE:20261203
+DUE;VALUE=DATE:20261203
+RRULE:FREQ=WEEKLY
+X-MOZ-GENERATION:1
+END:VTODO
+BEGIN:VTODO
+UID:norn-test-t@norn.invalid
+DTSTAMP:20261130T170000Z
+CREATED:20261130T170000Z
+LAST-MODIFIED:20261130T170000Z
+SUMMARY:Norn test T - ended on purpose by Norn\, rename it
+DESCRIPTION:Arrives as Norn's "complete forever" leaves it (UNTIL at the cur
+ rent occurrence). Check the repeat shows an end date\, then change only the
+  title. Shows whether Tasks.org keeps UNTIL when it rewrites the task.
+STATUS:COMPLETED
+COMPLETED:20261130T170000Z
+PERCENT-COMPLETE:100
+DTSTART;VALUE=DATE:20261202
+DUE;VALUE=DATE:20261202
+RRULE:FREQ=WEEKLY;UNTIL=20261202
+END:VTODO
+END:VCALENDAR

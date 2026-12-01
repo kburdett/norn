@@ -45,7 +45,11 @@ public sealed partial class TaskRowViewModel
             >= 6 and <= 9 => Resource("AccentFillColorDefaultBrush"),
             _ => new SolidColorBrush(Microsoft.UI.Colors.Transparent),
         };
-        Opacity = IsCompleted ? 0.55 : IsNotStarted ? 0.6 : 1.0;
+        // Another app ended this repeating series with dates still left: not dimmed like other
+        // completed tasks, since it needs a decision (Repair, or Ended on purpose).
+        ItemId = task.ItemId;
+        IsCompletedEarly = task.SeriesCompletedEarly;
+        Opacity = IsCompletedEarly ? 1.0 : IsCompleted ? 0.55 : IsNotStarted ? 0.6 : 1.0;
         SyncNote = task.LocalState switch
         {
             "conflict" => "Conflict with the server's version",
@@ -56,6 +60,17 @@ public sealed partial class TaskRowViewModel
     }
 
     public string Title { get; }
+
+    /// <summary>The stored item, for edits.</summary>
+    public long ItemId { get; }
+
+    /// <summary>Another app (usually Thunderbird) completed this whole repeating series while dates were left.</summary>
+    public bool IsCompletedEarly { get; }
+
+    /// <summary>Screen-reader names for the two buttons, which say which task they act on.</summary>
+    public string RepairName => $"Repair {Title}";
+
+    public string EndedOnPurposeName => $"{Title} ended on purpose";
 
     public string ListName { get; }
 

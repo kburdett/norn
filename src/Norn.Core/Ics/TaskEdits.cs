@@ -87,13 +87,8 @@ public static class TaskEdits
     /// task K). Tasks.org would have advanced it instead. Thunderbird's <c>X-MOZ-GENERATION</c>
     /// often comes with it, but isn't required.
     /// </summary>
-    public static bool IsSeriesCompletedEarly(string rawIcs)
-    {
-        var todo = MainTodo(IcsCodec.Parse(rawIcs));
-        return todo.RecurrenceRule is not null
-            && todo.Status == "COMPLETED"
-            && TaskRecurrence.HasOccurrencesLeft(todo);
-    }
+    public static bool IsSeriesCompletedEarly(string rawIcs) =>
+        IcsItemParser.Parse(rawIcs).Task?.SeriesCompletedEarly == true;
 
     /// <summary>
     /// Repairs a series completed early (<see cref="IsSeriesCompletedEarly"/>): the completion
@@ -108,6 +103,14 @@ public static class TaskEdits
                 TaskRecurrence.AdvanceTo(todo, next);
             MarkOpen(todo);
         });
+
+    /// <summary>
+    /// Keeps a series completed early as ended, on purpose: sets UNTIL to the current occurrence
+    /// (as <see cref="CompleteForever"/> does) so the rule has nothing left and it's no longer
+    /// flagged, here or on any other device running Norn. The completion itself is left as it was.
+    /// </summary>
+    public static string ConfirmSeriesEnded(string rawIcs, DateTimeOffset now) =>
+        Edit(rawIcs, now, TaskRecurrence.EndAtCurrent);
 
     private static void MarkCompleted(Todo todo, DateTimeOffset now)
     {

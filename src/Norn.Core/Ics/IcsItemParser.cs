@@ -32,7 +32,14 @@ public sealed record TaskFields(
     string? ParentUid,
     string? RecurrenceRule,
     IReadOnlyList<string> Categories,
-    long? SortOrder);
+    long? SortOrder)
+{
+    /// <summary>
+    /// A repeating task marked completed while its rule still has dates left: what another app
+    /// (usually Thunderbird) leaves when it ends the whole series (see <see cref="TaskEdits.IsSeriesCompletedEarly"/>).
+    /// </summary>
+    public bool SeriesCompletedEarly { get; init; }
+}
 
 /// <summary>One CalDAV resource, parsed.</summary>
 /// <param name="Uid">The UID of its main component.</param>
@@ -78,7 +85,24 @@ public static class IcsItemParser
             ParentUid: parent?.Value?.ToString(),
             RecurrenceRule: todo.RecurrenceRule?.ToString(),
             Categories: todo.Categories.ToList(),
-            SortOrder: long.TryParse(sortOrderText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var order) ? order : null);
+            SortOrder: long.TryParse(sortOrderText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var order) ? order : null)
+        {
+            SeriesCompletedEarly = IsSeriesCompletedEarly(todo),
+        };
+    }
+
+    private static bool IsSeriesCompletedEarly(Todo todo)
+    {
+        if (todo.RecurrenceRule is null || todo.Status != "COMPLETED") return false;
+        try
+        {
+            return TaskRecurrence.HasOccurrencesLeft(todo);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or FormatException or KeyNotFoundException)
+        {
+            // A rule Ical.Net can't expand: don't flag what we can't check.
+            return false;
+        }
     }
 
     private static IcsDateValue? ToDateValue(CalDateTime? value)

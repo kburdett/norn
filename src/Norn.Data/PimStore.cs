@@ -61,6 +61,12 @@ public sealed record StoredTask(
 
     /// <summary>The start date's UTC instant, when it has one (see <c>IcsDateValue</c>).</summary>
     public string? StartUtc { get; init; }
+
+    /// <summary>The stored item, for edits.</summary>
+    public long ItemId { get; init; }
+
+    /// <summary>Another app ended this repeating series while it still had dates left (see <c>TaskFields</c>).</summary>
+    public bool SeriesCompletedEarly { get; init; }
 }
 
 /// <summary>A task list for the sidebar: its account, name, color and open-task count.</summary>
@@ -420,7 +426,8 @@ public sealed partial class PimStore : IDisposable
 
     private const string TaskColumns = """
         SELECT COALESCE(c.display_name, c.href), t.summary, t.status, t.priority, t.due, t.dtstart, t.rrule,
-               t.parent_uid, i.uid, COALESCE(t.categories, ''), i.parse_error, i.local_state, t.due_utc, i.collection_id, t.dtstart_utc
+               t.parent_uid, i.uid, COALESCE(t.categories, ''), i.parse_error, i.local_state, t.due_utc, i.collection_id, t.dtstart_utc,
+               i.id, COALESCE(t.completed_early, 0)
         """;
 
     private static List<StoredTask> ReadTasks(SqliteCommand command)
@@ -438,6 +445,8 @@ public sealed partial class PimStore : IDisposable
                 DueUtc = NullableString(reader, 12),
                 CalendarId = reader.GetInt64(13),
                 StartUtc = NullableString(reader, 14),
+                ItemId = reader.GetInt64(15),
+                SeriesCompletedEarly = reader.GetInt64(16) != 0,
             });
         }
         return tasks;
@@ -460,17 +469,17 @@ public sealed partial class PimStore : IDisposable
         using var command = Command("""
             INSERT INTO tasks (item_id, summary, description, status, priority,
                 due, due_tzid, due_utc, dtstart, dtstart_tzid, dtstart_utc,
-                completed_utc, percent_complete, parent_uid, rrule, categories, sort_order)
+                completed_utc, percent_complete, parent_uid, rrule, categories, sort_order, completed_early)
             VALUES ($id, $summary, $description, $status, $priority,
                 $due, $dueTz, $dueUtc, $start, $startTz, $startUtc,
-                $completed, $percent, $parent, $rrule, $categories, $sort)
+                $completed, $percent, $parent, $rrule, $categories, $sort, $early)
             ON CONFLICT (item_id) DO UPDATE SET
                 summary = excluded.summary, description = excluded.description, status = excluded.status,
                 priority = excluded.priority, due = excluded.due, due_tzid = excluded.due_tzid, due_utc = excluded.due_utc,
                 dtstart = excluded.dtstart, dtstart_tzid = excluded.dtstart_tzid, dtstart_utc = excluded.dtstart_utc,
                 completed_utc = excluded.completed_utc, percent_complete = excluded.percent_complete,
                 parent_uid = excluded.parent_uid, rrule = excluded.rrule, categories = excluded.categories,
-                sort_order = excluded.sort_order
+                sort_order = excluded.sort_order, completed_early = excluded.completed_early
             """,
             ("$id", itemId), ("$summary", task.Summary), ("$description", task.Description),
             ("$status", task.Status), ("$priority", task.Priority),
@@ -479,7 +488,7 @@ public sealed partial class PimStore : IDisposable
             ("$completed", task.CompletedUtc), ("$percent", task.PercentComplete), ("$parent", task.ParentUid),
             ("$rrule", task.RecurrenceRule),
             ("$categories", task.Categories.Count == 0 ? null : string.Join('\n', task.Categories)),
-            ("$sort", task.SortOrder));
+            ("$sort", task.SortOrder), ("$early", task.SeriesCompletedEarly ? 1 : 0));
         command.Transaction = transaction;
         command.ExecuteNonQuery();
     }
@@ -503,7 +512,44 @@ public sealed partial class PimStore : IDisposable
             // PRAGMA can't take a parameter; the value is an integer we control.
             command.CommandText = Migrations.All[next - 1] + $"\nPRAGMA user_version = {next.ToString(CultureInfo.InvariantCulture)};";
             command.ExecuteNonQuery();
+            if (next == Migrations.CompletedEarly) BackfillCompletedEarly(connection, transaction);
             transaction.Commit();
+        }
+    }
+
+    /// <summary>Flags completed repeating tasks stored before migration 4 (only those can be flagged).</summary>
+    private static void BackfillCompletedEarly(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        var flagged = new List<long>();
+        using (var select = connection.CreateCommand())
+        {
+            select.Transaction = transaction;
+            select.CommandText = """
+                SELECT i.id, i.raw_ics FROM items i JOIN tasks t ON t.item_id = i.id
+                WHERE t.status = 'COMPLETED' AND t.rrule IS NOT NULL
+                """;
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+            {
+                try
+                {
+                    if (IcsItemParser.Parse(reader.GetString(1)).Task?.SeriesCompletedEarly == true) flagged.Add(reader.GetInt64(0));
+                }
+                catch (FormatException)
+                {
+                    // Unparseable now (it parsed when stored): leave it unflagged.
+                }
+            }
+        }
+
+        using var update = connection.CreateCommand();
+        update.Transaction = transaction;
+        update.CommandText = "UPDATE tasks SET completed_early = 1 WHERE item_id = $id";
+        var id = update.Parameters.Add("$id", SqliteType.Integer);
+        foreach (var itemId in flagged)
+        {
+            id.Value = itemId;
+            update.ExecuteNonQuery();
         }
     }
 

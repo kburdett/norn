@@ -129,7 +129,7 @@ public sealed partial class MainViewModel : ObservableObject
         HasAccounts = _store.GetAccounts().Count > 0;
 
         var now = _clock.GetLocalNow();
-        var open = _store.GetTasks().Where(IsOpen).ToList();
+        var open = _store.GetTasks().Where(NeedsDoing).ToList();
         SmartListCounts = Enum.GetValues<SmartList>()
             .Select(kind => (kind, open.Count(t => SmartLists.Includes(kind, true, Due(t, now), Start(t, now), now))))
             .ToList();
@@ -180,7 +180,7 @@ public sealed partial class MainViewModel : ObservableObject
             case TaskView.Smart(var kind):
             {
                 var tasks = SmartLists.Order(
-                    _store.GetTasks().Where(t => SmartLists.Includes(kind, IsOpen(t), Due(t, now), Start(t, now), now)),
+                    _store.GetTasks().Where(t => SmartLists.Includes(kind, NeedsDoing(t), Due(t, now), Start(t, now), now)),
                     t => Due(t, now), t => t.Summary);
                 ShowMixed(tasks, now, culture);
                 Heading = kind.ToString();
@@ -206,7 +206,7 @@ public sealed partial class MainViewModel : ObservableObject
             case TaskView.Category(var name):
             {
                 var tasks = SmartLists.Order(
-                    _store.GetTasks().Where(t => IsOpen(t) && t.Categories.Split('\n').Contains(name, StringComparer.CurrentCultureIgnoreCase)),
+                    _store.GetTasks().Where(t => NeedsDoing(t) && t.Categories.Split('\n').Contains(name, StringComparer.CurrentCultureIgnoreCase)),
                     t => Due(t, now), t => t.Summary);
                 ShowMixed(tasks, now, culture);
                 Heading = $"#{name}";
@@ -241,7 +241,41 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var task in tasks) Tasks.Add(new TaskRowViewModel(task, 0, now, culture, showList: true));
     }
 
+    /// <summary>"Repair": a series another app completed early reopens at its next date.</summary>
+    public Task RepairEarlyCompletionAsync(TaskRowViewModel row) =>
+        EditAsync(row, "Couldn't repair the task", id => Accounts.RepairEarlyCompletionAsync(id));
+
+    /// <summary>"Ended on purpose": the series stays completed and stops being flagged.</summary>
+    public Task ConfirmSeriesEndedAsync(TaskRowViewModel row) =>
+        EditAsync(row, "Couldn't update the task", id => Accounts.ConfirmSeriesEndedAsync(id));
+
+    /// <summary>Saves a local edit, shows it, and asks for a sync soon (debounced) to send it.</summary>
+    private async Task EditAsync(TaskRowViewModel row, string failureTitle, Func<long, Task> edit)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        try
+        {
+            await edit(row.ItemId);
+        }
+        catch (InvalidOperationException ex)
+        {
+            ShowStatus(InfoBarSeverity.Error, failureTitle, ex.Message, fromBackground: false);
+            return;
+        }
+        if (_detached) return;
+        var view = CurrentView;
+        Load();
+        if (view is not null) Show(view);
+        _scheduler.Request(SyncTrigger.LocalChange);
+    }
+
     private static bool IsOpen(StoredTask task) => task.Status is not ("COMPLETED" or "CANCELLED");
+
+    /// <summary>
+    /// Open, or completed early by another app: smart lists, categories and counts show both, so
+    /// a series ended by mistake doesn't silently disappear from Today.
+    /// </summary>
+    private static bool NeedsDoing(StoredTask task) => IsOpen(task) || task.SeriesCompletedEarly;
 
     private static TaskMoment? Due(StoredTask task, DateTimeOffset now) => TaskMoment.Parse(task.Due, task.DueUtc, now.Offset);
 

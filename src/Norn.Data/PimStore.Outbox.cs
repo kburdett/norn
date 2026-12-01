@@ -156,14 +156,34 @@ public sealed partial class PimStore
     {
         var item = GetItem(itemId);
         var completion = TaskEdits.Complete(item.RawIcs, now);
-        var edits = new List<(long, string)> { (itemId, completion.Ics) };
-        if (completion.Outcome == CompletionOutcome.Advanced && item.Uid is not null)
+        RecordAdvance(item, completion.Ics, reopenSubtasks: completion.Outcome == CompletionOutcome.Advanced, now);
+        return completion.Outcome;
+    }
+
+    /// <summary>
+    /// Repairs a series another app completed early (<see cref="TaskEdits.RepairEarlyCompletion"/>):
+    /// it reopens at its next occurrence, and its completed subtasks reopen with it, as for any
+    /// completion that advances.
+    /// </summary>
+    public void RepairEarlyCompletion(long itemId, DateTimeOffset now)
+    {
+        var item = GetItem(itemId);
+        RecordAdvance(item, TaskEdits.RepairEarlyCompletion(item.RawIcs, now), reopenSubtasks: true, now);
+    }
+
+    /// <summary>Keeps a series completed early as ended, on purpose (<see cref="TaskEdits.ConfirmSeriesEnded"/>).</summary>
+    public void ConfirmSeriesEnded(long itemId, DateTimeOffset now) =>
+        RecordLocalEdit(itemId, TaskEdits.ConfirmSeriesEnded(GetItem(itemId).RawIcs, now));
+
+    private void RecordAdvance(StoredItem item, string newRawIcs, bool reopenSubtasks, DateTimeOffset now)
+    {
+        var edits = new List<(long, string)> { (item.Id, newRawIcs) };
+        if (reopenSubtasks && item.Uid is not null)
         {
             foreach (var sub in CompletedDescendants(item.CalendarId, item.Uid))
                 edits.Add((sub.Id, TaskEdits.Reopen(sub.RawIcs, now)));
         }
         RecordLocalEdits(edits);
-        return completion.Outcome;
     }
 
     private List<StoredItem> CompletedDescendants(long calendarId, string uid)

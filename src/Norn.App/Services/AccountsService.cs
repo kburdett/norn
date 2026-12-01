@@ -56,6 +56,20 @@ public sealed partial class AccountsService : IDisposable
         return RunAsync(() => SyncCoreAsync(_writer.GetAccounts(), options, cancellationToken));
     }
 
+    /// <summary>Reopens a series another app completed early at its next date (saved locally; the next sync sends it).</summary>
+    public Task RepairEarlyCompletionAsync(long itemId) =>
+        RunAsync(() => Edit(() => _writer.RepairEarlyCompletion(itemId, DateTimeOffset.Now)));
+
+    /// <summary>Keeps a series completed early as ended on purpose (saved locally; the next sync sends it).</summary>
+    public Task ConfirmSeriesEndedAsync(long itemId) =>
+        RunAsync(() => Edit(() => _writer.ConfirmSeriesEnded(itemId, DateTimeOffset.Now)));
+
+    private static Task<bool> Edit(Action edit)
+    {
+        edit();
+        return Task.FromResult(true);
+    }
+
     public void Dispose()
     {
         _writer.Dispose();

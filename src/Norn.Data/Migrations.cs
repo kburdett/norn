@@ -140,5 +140,15 @@ internal static class Migrations
 
         INSERT INTO tasks_fts (tasks_fts) VALUES ('rebuild');
         """,
+
+        // 4: repeating tasks another app completed while dates were left (design: "Detecting and
+        // repairing a series completed early"). Existing rows are filled in by PimStore, which
+        // re-parses them: the check needs the recurrence rule expanded, which SQL can't do.
+        """
+        ALTER TABLE tasks ADD COLUMN completed_early INTEGER NOT NULL DEFAULT 0;
+        """,
     ];
+
+    /// <summary>The migration that added <c>tasks.completed_early</c>, which needs existing rows re-parsed.</summary>
+    public const int CompletedEarly = 4;
 }

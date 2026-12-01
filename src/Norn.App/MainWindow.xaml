@@ -129,6 +129,19 @@
                     <TextBlock Text="{x:Bind SyncNote}" Visibility="{x:Bind HasSyncNote}"
                                Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
                   </StackPanel>
+
+                  <!-- Series completed early (design: "Detecting and repairing a series completed early"). -->
+                  <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0" Visibility="{x:Bind IsCompletedEarly}">
+                    <FontIcon Glyph="&#xE7BA;" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                    <TextBlock VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}"
+                               Text="Ended early by another app; dates are still to come." />
+                    <Button Content="Repair" Click="OnRepairClick" Padding="8,2"
+                            ToolTipService.ToolTip="Count it as one completion and move on to the next date"
+                            AutomationProperties.Name="{x:Bind RepairName}" />
+                    <Button Content="Ended on purpose" Click="OnEndedOnPurposeClick" Padding="8,2"
+                            ToolTipService.ToolTip="Keep the series completed, and stop flagging it"
+                            AutomationProperties.Name="{x:Bind EndedOnPurposeName}" />
+                  </StackPanel>
                 </StackPanel>
               </Grid>
             </DataTemplate>

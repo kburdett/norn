@@ -170,6 +170,11 @@ Observed in capture rounds 1 and 2 (Nov 27, 2026), using Tasks.org with Nextclou
   - **Flag it when** a recurring task is COMPLETED but its rule still has occurrences left. `X-MOZ-GENERATION` is a strong hint that Thunderbird did it.
   - **Repair** counts it as one completion: reopen the task, clear COMPLETED and PERCENT-COMPLETE, and advance one occurrence. It's offered with one click, with an optional auto-repair setting.
   - **When the user deliberately ends a series in Norn** ("complete forever"), Norn also sets UNTIL to the current occurrence, so the rule has nothing left. That keeps deliberate ends from ever being mistaken for damage.
+  - **Ended on purpose.** A flagged task also offers "Ended on purpose", which writes the same UNTIL and leaves the completion as it was. A series ended deliberately in another app clears with one click, for good, on every device.
+  - **When the flag clears.** Nothing about the flag is stored except as derived from the task's text. It clears when the task stops matching: repaired, reopened, ended on purpose, its rule changed so nothing is left, or deleted. It never clears with time, because occurrences are counted from the task's own date, not from today.
+  - **Where it shows.** Flagged tasks are not dimmed, and they stay in the smart lists and counts as if open, so a series ended by mistake doesn't silently drop out of Today.
+  - **Auto-repair** stays off by default, since a deliberate end in another app looks the same as a mistake.
+  - *Capture round 5 (pending)* checks the assumptions: tasks P–T in `tests/corpus/round-5/`. They cover how Tasks.org ends a series on purpose, completing one occurrence early, setting an end date, unticking a series Thunderbird completed, and whether Tasks.org keeps Norn's UNTIL.
 - RRULE coverage must still include `BYDAY=2TU`, COUNT, UNTIL and EXDATE.
 
 *Implemented in M3* (`TaskEdits.Complete`, `TaskRecurrence`, `PimStore.CompleteTask`): all of the above.
@@ -180,7 +185,8 @@ Observed in capture rounds 1 and 2 (Nov 27, 2026), using Tasks.org with Nextclou
 - **Complete forever** replaces COUNT with UNTIL. UNTIL is a date, a floating time, or UTC, matching DTSTART's type.
 - **Store.** Completing a recurring task and reopening its subtasks is one transaction.
 - **Tests.** The golden tests rebuild corpus tasks A–K from round 1 and check that Norn ends where Tasks.org did, including the series ends from round 2. A live run against Nextcloud matched too.
-- **Not yet implemented.** For hourly and minutely rules, repeat after completion doesn't count from the completion time. The flag and one-click repair for a series completed early haven't reached the UI yet (`TaskEdits.IsSeriesCompletedEarly`, `RepairEarlyCompletion`).
+- **Not yet implemented.** For hourly and minutely rules, repeat after completion doesn't count from the completion time. Auto-repair waits for a settings page.
+- **Series completed early.** Flagged when a task is parsed, and stored in `tasks.completed_early` (migration 4, which re-parses existing rows). A flagged row in the app offers Repair and Ended on purpose; both go through the outbox and request a sync.
 
 ### When it runs
 
