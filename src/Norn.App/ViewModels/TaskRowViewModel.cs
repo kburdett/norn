@@ -37,14 +37,14 @@ public sealed partial class TaskRowViewModel
         HasCategories = Categories.Length > 0;
         HasDetails = HasDue || IsRecurring || HasCategories || HasListName || IsNotStarted;
 
-        // RFC 5545 PRIORITY: 1-4 high, 5 medium, 6-9 low, 0 or absent none.
-        PriorityBrush = task.Priority switch
+        // The checkbox's color: the priority level (none gray, low blue, medium yellow, high red).
+        PriorityBrush = Resource(Priority.Level(task.Priority) switch
         {
-            >= 1 and <= 4 => Resource("SystemFillColorCriticalBrush"),
-            5 => Resource("SystemFillColorCautionBrush"),
-            >= 6 and <= 9 => Resource("AccentFillColorDefaultBrush"),
-            _ => new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-        };
+            Priority.High => "PriorityHighBrush",
+            Priority.Medium => "PriorityMediumBrush",
+            Priority.Low => "PriorityLowBrush",
+            _ => "PriorityNoneBrush",
+        });
         // Another app ended this repeating series with dates still left: not dimmed like other
         // completed tasks, since it needs a decision (Repair, or Ended on purpose).
         ItemId = task.ItemId;

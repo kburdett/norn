@@ -16,15 +16,14 @@ public delegate Task SaveField(long itemId, Func<string, DateTimeOffset, string>
 /// </summary>
 public sealed partial class TaskDetailViewModel : ObservableObject
 {
-    // RFC 5545 PRIORITY by the bands Tasks.org uses: none, high (1), medium (5), low (9).
-    private static readonly int[] PriorityByIndex = [0, 1, 5, 9];
 
     private readonly SaveField _save;
     private readonly string _timeZone;
+    private readonly CultureInfo _culture;
     private string _title;
     private string _description;
     private string _categories;
-    private int _priorityIndex;
+    private int _priorityLevel;
     private TaskDate? _due;
     private TaskDate? _start;
 
@@ -33,6 +32,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(detail);
         _save = save;
         _timeZone = localTimeZone;
+        _culture = culture;
         ItemId = detail.ItemId;
         IsEditable = detail.IsEditable;
         ListName = detail.ListName;
@@ -45,14 +45,14 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         _title = task?.Summary ?? "";
         _description = task?.Description ?? "";
         _categories = task is null ? "" : string.Join(", ", task.Categories);
-        _priorityIndex = task?.Priority switch { >= 1 and <= 4 => 1, 5 => 2, >= 6 and <= 9 => 3, _ => 0 };
+        _priorityLevel = Priority.Level(task?.Priority);
         _due = ToTaskDate(task?.Due);
         _start = ToTaskDate(task?.Start);
 
         Title = _title;
         Description = _description;
         Categories = _categories;
-        PriorityIndex = _priorityIndex;
+        PriorityLevel = _priorityLevel;
         (DueDate, DueTime) = ToPickers(_due);
         (StartDate, StartTime) = ToPickers(_start);
         RepeatText = RecurrenceText.Describe(task?.RecurrenceRule, culture);
@@ -84,25 +84,37 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     [ObservableProperty]
     public partial string Categories { get; set; }
 
-    /// <summary>0 none, 1 high, 2 medium, 3 low.</summary>
+    /// <summary>1 none, 2 low, 3 medium, 4 high (see <see cref="Priority"/>).</summary>
     [ObservableProperty]
-    public partial int PriorityIndex { get; set; }
+    public partial int PriorityLevel { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasDueDate))]
+    [NotifyPropertyChangedFor(nameof(HasDueDate), nameof(DueText))]
     public partial DateTimeOffset? DueDate { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasDueTime))]
+    [NotifyPropertyChangedFor(nameof(HasDueTime), nameof(DueText))]
     public partial TimeSpan? DueTime { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasStartDate))]
+    [NotifyPropertyChangedFor(nameof(HasStartDate), nameof(StartText))]
     public partial DateTimeOffset? StartDate { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasStartTime))]
+    [NotifyPropertyChangedFor(nameof(HasStartTime), nameof(StartText))]
     public partial TimeSpan? StartTime { get; set; }
+
+    /// <summary>"Fri, Dec 4, 5:00 PM", or "None": the compact date button's label.</summary>
+    public string DueText => DateLabel(DueDate, DueTime);
+
+    public string StartText => DateLabel(StartDate, StartTime);
+
+    private string DateLabel(DateTimeOffset? date, TimeSpan? time)
+    {
+        if (date is not { } d) return "None";
+        var day = d.Date.Year == DateTime.Today.Year ? d.ToString("ddd, MMM d", _culture) : d.ToString("ddd, MMM d, yyyy", _culture);
+        return time is { } t ? $"{day}, {DateTime.Today.Add(t).ToString("t", _culture)}" : day;
+    }
 
     public bool HasDueDate => DueDate is not null;
 
@@ -150,13 +162,14 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         await _save(ItemId, (raw, now) => TaskEdits.SetCategories(raw, list, now));
     }
 
-    public async Task CommitPriorityAsync(int index)
+    public async Task CommitPriorityAsync(int level)
     {
         if (_applying) return;
-        // Only a change of band is saved, so a PRIORITY:2 from another app isn't rewritten as 1.
-        if (index is < 0 or > 3 || index == _priorityIndex) return;
-        _priorityIndex = index;
-        var priority = PriorityByIndex[index];
+        // Only a change of level is saved, so a PRIORITY:2 from another app isn't rewritten as 1.
+        if (level is < Priority.None or > Priority.High || level == _priorityLevel) return;
+        _priorityLevel = level;
+        PriorityLevel = level;
+        var priority = Priority.ToRfc(level);
         await _save(ItemId, (raw, now) => TaskEdits.SetPriority(raw, priority, now));
     }
 

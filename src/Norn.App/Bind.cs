@@ -17,6 +17,9 @@ internal static class Bind
 
     public static bool Both(bool a, bool b) => a && b;
 
+    /// <summary>For a radio button bound to a number: is it this one?</summary>
+    public static bool Is(int value, int expected) => value == expected;
+
     /// <summary><paramref name="value"/>, or <paramref name="fallback"/> when it's empty.</summary>
     public static string Or(string? value, string fallback) => string.IsNullOrEmpty(value) ? fallback : value;
 

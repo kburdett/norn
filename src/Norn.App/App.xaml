@@ -7,6 +7,134 @@
       <ResourceDictionary.MergedDictionaries>
         <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
       </ResourceDictionary.MergedDictionaries>
+
+      <!-- Priority colors (levels 1–4: none, low, medium, high), as in Tasks.org. Mid tones that
+           read on both light and dark backgrounds; text on a filled circle is dark. -->
+      <SolidColorBrush x:Key="PriorityNoneBrush" Color="#A3A3A3" />
+      <SolidColorBrush x:Key="PriorityLowBrush" Color="#60A5FA" />
+      <SolidColorBrush x:Key="PriorityMediumBrush" Color="#FACC15" />
+      <SolidColorBrush x:Key="PriorityHighBrush" Color="#F87171" />
+      <SolidColorBrush x:Key="PriorityOnFillBrush" Color="#1A1A1A" />
+
+      <!-- The task list's checkbox: a round ring in the task's priority color (BorderBrush),
+           filled with a check when completed. -->
+      <Style x:Key="PriorityCheckBoxStyle" TargetType="CheckBox">
+        <Setter Property="UseSystemFocusVisuals" Value="True" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="CheckBox">
+              <Grid x:Name="Root" Width="32" Height="32" Background="Transparent">
+                <VisualStateManager.VisualStateGroups>
+                  <VisualStateGroup x:Name="CombinedStates">
+                    <VisualState x:Name="UncheckedNormal" />
+                    <VisualState x:Name="UncheckedPointerOver">
+                      <VisualState.Setters>
+                        <Setter Target="Fill.Opacity" Value="0.2" />
+                      </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="UncheckedPressed">
+                      <VisualState.Setters>
+                        <Setter Target="Fill.Opacity" Value="0.4" />
+                      </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="UncheckedDisabled">
+                      <VisualState.Setters>
+                        <Setter Target="Root.Opacity" Value="0.4" />
+                      </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="CheckedNormal">
+                      <VisualState.Setters>
+                        <Setter Target="Fill.Opacity" Value="1" />
+                        <Setter Target="Check.Opacity" Value="1" />
+                      </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="CheckedPointerOver">
+                      <VisualState.Setters>
+                        <Setter Target="Fill.Opacity" Value="0.8" />
+                        <Setter Target="Check.Opacity" Value="1" />
+                      </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="CheckedPressed">
+                      <VisualState.Setters>
+                        <Setter Target="Fill.Opacity" Value="0.6" />
+                        <Setter Target="Check.Opacity" Value="1" />
+                      </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="CheckedDisabled">
+                      <VisualState.Setters>
+                        <Setter Target="Fill.Opacity" Value="1" />
+                        <Setter Target="Check.Opacity" Value="1" />
+                        <Setter Target="Root.Opacity" Value="0.4" />
+                      </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="IndeterminateNormal" />
+                    <VisualState x:Name="IndeterminatePointerOver" />
+                    <VisualState x:Name="IndeterminatePressed" />
+                    <VisualState x:Name="IndeterminateDisabled" />
+                  </VisualStateGroup>
+                </VisualStateManager.VisualStateGroups>
+                <Ellipse x:Name="Fill" Width="20" Height="20" Fill="{TemplateBinding BorderBrush}" Opacity="0" />
+                <Ellipse Width="20" Height="20" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="2" />
+                <FontIcon x:Name="Check" Glyph="&#xE73E;" FontSize="11" Opacity="0"
+                          Foreground="{StaticResource PriorityOnFillBrush}" />
+              </Grid>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+
+      <!-- The detail pane's priority picker: numbered circles in their level's color
+           (BorderBrush), filled when selected. -->
+      <Style x:Key="PriorityRadioStyle" TargetType="RadioButton">
+        <Setter Property="UseSystemFocusVisuals" Value="True" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="RadioButton">
+              <Grid x:Name="Root" Width="32" Height="32" Background="Transparent">
+                <VisualStateManager.VisualStateGroups>
+                  <VisualStateGroup x:Name="CommonStates">
+                    <VisualState x:Name="Normal" />
+                    <VisualState x:Name="PointerOver">
+                      <VisualState.Setters>
+                        <Setter Target="Hover.Opacity" Value="0.25" />
+                      </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="Pressed">
+                      <VisualState.Setters>
+                        <Setter Target="Hover.Opacity" Value="0.45" />
+                      </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="Disabled">
+                      <VisualState.Setters>
+                        <Setter Target="Root.Opacity" Value="0.4" />
+                      </VisualState.Setters>
+                    </VisualState>
+                  </VisualStateGroup>
+                  <VisualStateGroup x:Name="CheckStates">
+                    <VisualState x:Name="Checked">
+                      <VisualState.Setters>
+                        <Setter Target="Fill.Opacity" Value="1" />
+                        <Setter Target="Number.Foreground" Value="{StaticResource PriorityOnFillBrush}" />
+                      </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="Unchecked" />
+                    <VisualState x:Name="Indeterminate" />
+                  </VisualStateGroup>
+                </VisualStateManager.VisualStateGroups>
+                <Ellipse x:Name="Hover" Width="28" Height="28" Fill="{TemplateBinding BorderBrush}" Opacity="0" />
+                <Ellipse x:Name="Fill" Width="28" Height="28" Fill="{TemplateBinding BorderBrush}" Opacity="0" />
+                <Ellipse Width="28" Height="28" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="2" />
+                <ContentPresenter x:Name="Number" Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                  Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontWeight="SemiBold" />
+              </Grid>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
     </ResourceDictionary>
   </Application.Resources>
 </Application>

@@ -291,14 +291,46 @@ public sealed partial class MainWindow : Window
         if (ViewModel.Detail is { } detail && sender is TextBox box) await detail.CommitDescriptionAsync(box.Text);
     }
 
-    private async void OnPriorityChanged(object sender, SelectionChangedEventArgs e)
+    private async void OnPriorityChecked(object sender, RoutedEventArgs e)
     {
-        if (ViewModel.Detail is { } detail && sender is ComboBox box) await detail.CommitPriorityAsync(box.SelectedIndex);
+        if (ViewModel.Detail is { } detail && sender is RadioButton { Tag: string tag } && int.TryParse(tag, CultureInfo.InvariantCulture, out var level))
+            await detail.CommitPriorityAsync(level);
     }
 
-    private async void OnDueDateChanged(CalendarDatePicker sender, CalendarDatePickerDateChangedEventArgs args)
+    /// <summary>Set while a calendar's selection is set from the task (not the user picking a day).</summary>
+    private bool _syncingCalendar;
+
+    /// <summary>Before a date flyout opens, its calendar shows the task's date (and its month).</summary>
+    private void OnDateFlyoutOpening(object sender, object e)
     {
-        if (ViewModel.Detail is { } detail) await detail.PickDueDateAsync(args.NewDate);
+        if (ViewModel.Detail is not { } detail) return;
+        var (calendar, date) = ReferenceEquals(sender, StartFlyout) ? (StartCalendar, detail.StartDate) : (DueCalendar, detail.DueDate);
+        _syncingCalendar = true;
+        try
+        {
+            calendar.FirstDayOfWeek = Windows.System.UserProfile.GlobalizationPreferences.WeekStartsOn;
+            calendar.SelectedDates.Clear();
+            if (date is { } d) calendar.SelectedDates.Add(d);
+            calendar.SetDisplayDate(date ?? DateTimeOffset.Now);
+        }
+        finally
+        {
+            _syncingCalendar = false;
+        }
+    }
+
+    // Only an added date counts: picking a day also reports the old one as removed, which isn't
+    // a request to clear it ("No … date" does that).
+    private async void OnDueCalendarChanged(CalendarView sender, CalendarViewSelectedDatesChangedEventArgs args)
+    {
+        if (!_syncingCalendar && args.AddedDates.Count > 0 && ViewModel.Detail is { } detail)
+            await detail.PickDueDateAsync(args.AddedDates[0]);
+    }
+
+    private async void OnStartCalendarChanged(CalendarView sender, CalendarViewSelectedDatesChangedEventArgs args)
+    {
+        if (!_syncingCalendar && args.AddedDates.Count > 0 && ViewModel.Detail is { } detail)
+            await detail.PickStartDateAsync(args.AddedDates[0]);
     }
 
     private async void OnDueTimeChanged(TimePicker sender, TimePickerSelectedValueChangedEventArgs args)
@@ -306,10 +338,6 @@ public sealed partial class MainWindow : Window
         if (ViewModel.Detail is { } detail) await detail.PickDueTimeAsync(args.NewTime);
     }
 
-    private async void OnStartDateChanged(CalendarDatePicker sender, CalendarDatePickerDateChangedEventArgs args)
-    {
-        if (ViewModel.Detail is { } detail) await detail.PickStartDateAsync(args.NewDate);
-    }
 
     private async void OnStartTimeChanged(TimePicker sender, TimePickerSelectedValueChangedEventArgs args)
     {

@@ -149,19 +149,18 @@
               <Grid Padding="{x:Bind Indent}" MinHeight="48" ColumnSpacing="8" Opacity="{x:Bind Opacity}">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="Auto" />
-                  <ColumnDefinition Width="Auto" />
                   <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <Rectangle Width="3" Height="24" RadiusX="1.5" RadiusY="1.5" VerticalAlignment="Center" Fill="{x:Bind PriorityBrush}" />
-
-                <!-- Completes (a repeating task moves on to its next date) or unchecks. Space toggles it. -->
-                <CheckBox Grid.Column="1" MinWidth="0" Padding="0" IsChecked="{x:Bind IsCompleted}"
+                <!-- Completes (a repeating task moves on to its next date) or unchecks. Space toggles it.
+                     Its ring is the priority's color. -->
+                <CheckBox Style="{StaticResource PriorityCheckBoxStyle}" BorderBrush="{x:Bind PriorityBrush}"
+                          IsChecked="{x:Bind IsCompleted}"
                           IsEnabled="{x:Bind CanToggle}" Click="OnCheckBoxClick" VerticalAlignment="Center"
                           ToolTipService.ToolTip="{x:Bind CheckBoxTip}"
                           AutomationProperties.Name="{x:Bind CheckBoxName}" />
 
-                <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2" Padding="0,6">
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2" Padding="0,6">
                   <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" />
                   <StackPanel Orientation="Horizontal" Spacing="12" Visibility="{x:Bind HasDetails}">
                     <TextBlock Text="{x:Bind ListName}" Visibility="{x:Bind HasListName}"
@@ -227,45 +226,83 @@
                      IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}" TextWrapping="Wrap"
                      LostFocus="OnDetailTitleLostFocus" KeyDown="OnDetailTitleKeyDown" />
 
-            <!-- Start and due, each a day and an optional time (stacked: the time picker needs the width). -->
-            <StackPanel Spacing="4">
-              <CalendarDatePicker Header="Start" PlaceholderText="No start date" HorizontalAlignment="Stretch"
-                                  Date="{x:Bind ViewModel.Detail.StartDate, Mode=OneWay}" DateChanged="OnStartDateChanged"
-                                  IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}" />
-              <Grid ColumnSpacing="8">
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*" />
-                  <ColumnDefinition Width="Auto" />
-                  <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TimePicker MinWidth="0" HorizontalAlignment="Stretch" SelectedTime="{x:Bind ViewModel.Detail.StartTime, Mode=OneWay}"
-                            SelectedTimeChanged="OnStartTimeChanged" AutomationProperties.Name="Start time"
-                            IsEnabled="{x:Bind local:Bind.Both(ViewModel.Detail.IsEditable, ViewModel.Detail.HasStartDate), Mode=OneWay, FallbackValue=False}" />
-                <HyperlinkButton Grid.Column="1" Content="No time" Click="OnClearStartTimeClick" AutomationProperties.Name="No start time"
-                                 Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasStartTime), Mode=OneWay, FallbackValue=Collapsed}" />
-                <HyperlinkButton Grid.Column="2" Content="No date" Click="OnClearStartClick" AutomationProperties.Name="No start date"
-                                 Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasStartDate), Mode=OneWay, FallbackValue=Collapsed}" />
-              </Grid>
-            </StackPanel>
-            <StackPanel Spacing="4">
-              <CalendarDatePicker Header="Due" PlaceholderText="No due date" HorizontalAlignment="Stretch"
-                                  Date="{x:Bind ViewModel.Detail.DueDate, Mode=OneWay}" DateChanged="OnDueDateChanged"
-                                  IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}" />
-              <Grid ColumnSpacing="8">
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*" />
-                  <ColumnDefinition Width="Auto" />
-                  <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TimePicker MinWidth="0" HorizontalAlignment="Stretch" SelectedTime="{x:Bind ViewModel.Detail.DueTime, Mode=OneWay}"
-                            SelectedTimeChanged="OnDueTimeChanged" AutomationProperties.Name="Due time"
-                            IsEnabled="{x:Bind local:Bind.Both(ViewModel.Detail.IsEditable, ViewModel.Detail.HasDueDate), Mode=OneWay, FallbackValue=False}" />
-                <HyperlinkButton Grid.Column="1" Content="No time" Click="OnClearDueTimeClick" AutomationProperties.Name="No due time"
-                                 Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasDueTime), Mode=OneWay, FallbackValue=Collapsed}" />
-                <HyperlinkButton Grid.Column="2" Content="No date" Click="OnClearDueClick" AutomationProperties.Name="No due date"
-                                 Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasDueDate), Mode=OneWay, FallbackValue=Collapsed}" />
-              </Grid>
-            </StackPanel>
+            <!-- Start, due and priority, one compact row each. A date is a button showing its value;
+                 it opens a calendar (weeks start as Windows is set) with a time and "clear" options. -->
+            <Grid ColumnSpacing="12" RowSpacing="8">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+              </Grid.RowDefinitions>
+
+              <TextBlock Text="Start" VerticalAlignment="Center" />
+              <DropDownButton x:Name="StartButton" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                              Content="{x:Bind ViewModel.Detail.StartText, Mode=OneWay}"
+                              AutomationProperties.Name="{x:Bind local:Bind.Prefix('Start date: ', ViewModel.Detail.StartText), Mode=OneWay}"
+                              IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
+                <DropDownButton.Flyout>
+                  <Flyout x:Name="StartFlyout" Placement="BottomEdgeAlignedLeft" Opening="OnDateFlyoutOpening">
+                    <StackPanel Spacing="8">
+                      <CalendarView x:Name="StartCalendar" SelectionMode="Single" SelectedDatesChanged="OnStartCalendarChanged" />
+                      <TimePicker MinWidth="0" HorizontalAlignment="Stretch" SelectedTime="{x:Bind ViewModel.Detail.StartTime, Mode=OneWay}"
+                                  SelectedTimeChanged="OnStartTimeChanged" AutomationProperties.Name="Start time"
+                                  IsEnabled="{x:Bind ViewModel.Detail.HasStartDate, Mode=OneWay, FallbackValue=False}" />
+                      <StackPanel Orientation="Horizontal" Spacing="16">
+                        <HyperlinkButton Content="No time" Click="OnClearStartTimeClick" AutomationProperties.Name="No start time"
+                                         IsEnabled="{x:Bind ViewModel.Detail.HasStartTime, Mode=OneWay, FallbackValue=False}" />
+                        <HyperlinkButton Content="No start date" Click="OnClearStartClick"
+                                         IsEnabled="{x:Bind ViewModel.Detail.HasStartDate, Mode=OneWay, FallbackValue=False}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Flyout>
+                </DropDownButton.Flyout>
+              </DropDownButton>
+
+              <TextBlock Grid.Row="1" Text="Due" VerticalAlignment="Center" />
+              <DropDownButton x:Name="DueButton" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                              Content="{x:Bind ViewModel.Detail.DueText, Mode=OneWay}"
+                              AutomationProperties.Name="{x:Bind local:Bind.Prefix('Due date: ', ViewModel.Detail.DueText), Mode=OneWay}"
+                              IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
+                <DropDownButton.Flyout>
+                  <Flyout x:Name="DueFlyout" Placement="BottomEdgeAlignedLeft" Opening="OnDateFlyoutOpening">
+                    <StackPanel Spacing="8">
+                      <CalendarView x:Name="DueCalendar" SelectionMode="Single" SelectedDatesChanged="OnDueCalendarChanged" />
+                      <TimePicker MinWidth="0" HorizontalAlignment="Stretch" SelectedTime="{x:Bind ViewModel.Detail.DueTime, Mode=OneWay}"
+                                  SelectedTimeChanged="OnDueTimeChanged" AutomationProperties.Name="Due time"
+                                  IsEnabled="{x:Bind ViewModel.Detail.HasDueDate, Mode=OneWay, FallbackValue=False}" />
+                      <StackPanel Orientation="Horizontal" Spacing="16">
+                        <HyperlinkButton Content="No time" Click="OnClearDueTimeClick" AutomationProperties.Name="No due time"
+                                         IsEnabled="{x:Bind ViewModel.Detail.HasDueTime, Mode=OneWay, FallbackValue=False}" />
+                        <HyperlinkButton Content="No due date" Click="OnClearDueClick"
+                                         IsEnabled="{x:Bind ViewModel.Detail.HasDueDate, Mode=OneWay, FallbackValue=False}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Flyout>
+                </DropDownButton.Flyout>
+              </DropDownButton>
+
+              <!-- Priority: (1) none (2) low (3) medium (4) high, in their colors. -->
+              <TextBlock Grid.Row="2" Text="Priority" VerticalAlignment="Center" />
+              <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="4"
+                          IsHitTestVisible="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
+                <RadioButton GroupName="Priority" Content="1" Tag="1" Style="{StaticResource PriorityRadioStyle}" BorderBrush="{StaticResource PriorityNoneBrush}"
+                             IsChecked="{x:Bind local:Bind.Is(ViewModel.Detail.PriorityLevel, 1), Mode=OneWay}" Checked="OnPriorityChecked"
+                             ToolTipService.ToolTip="No priority" AutomationProperties.Name="Priority 1, none" />
+                <RadioButton GroupName="Priority" Content="2" Tag="2" Style="{StaticResource PriorityRadioStyle}" BorderBrush="{StaticResource PriorityLowBrush}"
+                             IsChecked="{x:Bind local:Bind.Is(ViewModel.Detail.PriorityLevel, 2), Mode=OneWay}" Checked="OnPriorityChecked"
+                             ToolTipService.ToolTip="Low priority" AutomationProperties.Name="Priority 2, low" />
+                <RadioButton GroupName="Priority" Content="3" Tag="3" Style="{StaticResource PriorityRadioStyle}" BorderBrush="{StaticResource PriorityMediumBrush}"
+                             IsChecked="{x:Bind local:Bind.Is(ViewModel.Detail.PriorityLevel, 3), Mode=OneWay}" Checked="OnPriorityChecked"
+                             ToolTipService.ToolTip="Medium priority" AutomationProperties.Name="Priority 3, medium" />
+                <RadioButton GroupName="Priority" Content="4" Tag="4" Style="{StaticResource PriorityRadioStyle}" BorderBrush="{StaticResource PriorityHighBrush}"
+                             IsChecked="{x:Bind local:Bind.Is(ViewModel.Detail.PriorityLevel, 4), Mode=OneWay}" Checked="OnPriorityChecked"
+                             ToolTipService.ToolTip="High priority" AutomationProperties.Name="Priority 4, high" />
+              </StackPanel>
+            </Grid>
 
             <StackPanel Orientation="Horizontal" Spacing="8"
                         Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasRepeat), Mode=OneWay, FallbackValue=Collapsed}">
@@ -273,15 +310,6 @@
               <TextBlock Text="{x:Bind ViewModel.Detail.RepeatText, Mode=OneWay}" TextWrapping="Wrap"
                          AutomationProperties.Name="{x:Bind local:Bind.Prefix('Repeats: ', ViewModel.Detail.RepeatText), Mode=OneWay}" />
             </StackPanel>
-
-            <ComboBox Header="Priority" HorizontalAlignment="Stretch" SelectedIndex="{x:Bind ViewModel.Detail.PriorityIndex, Mode=OneWay}"
-                      SelectionChanged="OnPriorityChanged"
-                      IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
-              <ComboBoxItem Content="None" />
-              <ComboBoxItem Content="High" />
-              <ComboBoxItem Content="Medium" />
-              <ComboBoxItem Content="Low" />
-            </ComboBox>
 
             <TextBox Header="Categories" PlaceholderText="Separate with commas" Text="{x:Bind ViewModel.Detail.Categories, Mode=OneWay}"
                      IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}"

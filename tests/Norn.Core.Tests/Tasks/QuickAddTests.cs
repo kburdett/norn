@@ -31,7 +31,7 @@ public class QuickAddTests
     [Fact]
     public void TheDesignExample()
     {
-        var result = Parse("Pay water bill fri #Inbox %Errands p2");
+        var result = Parse("Pay water bill fri #Inbox %Errands p3");
 
         Assert.Equal("Pay water bill", result.Title);
         Assert.Equal(Day(12, 4), result.Due);
@@ -180,16 +180,22 @@ public class QuickAddTests
     [Fact]
     public void CategoriesWithPercentOrAtAndPriorities()
     {
-        var result = Parse("Groceries %Errands @Household %errands p1");
+        var result = Parse("Groceries %Errands @Household %errands p4");
         Assert.Equal(["Errands", "Household"], result.Categories);
-        Assert.Equal(1, result.Priority);
-        Assert.Equal(9, Parse("Someday p3").Priority);
+        Assert.Equal(1, result.Priority); // p4: high, RFC 5545 PRIORITY 1
+
+        // The picker's numbers: p3 medium, p2 low, p1 none (and it's still a token, not title text).
+        Assert.Equal(5, Parse("Soon p3").Priority);
+        Assert.Equal(9, Parse("Someday p2").Priority);
+        var none = Parse("Whenever p1");
+        Assert.Null(none.Priority);
+        Assert.Equal("Whenever", none.Title);
     }
 
     [Fact]
     public void ThePreviewSaysWhatWasUnderstood()
     {
-        var result = Parse("Pay water bill fri 5pm every! month #Inbox %Errands p1");
+        var result = Parse("Pay water bill fri 5pm every! month #Inbox %Errands p4");
         Assert.Equal("Due Fri, Dec 4, 5:00 PM · Every month after completion · #Inbox · %Errands · High priority",
             QuickAdd.Describe(result, Today, CultureInfo.GetCultureInfo("en-US")).Replace(' ', ' '));
     }
@@ -197,7 +203,7 @@ public class QuickAddTests
     [Fact]
     public void ANewTaskFromQuickAddHasTheFields()
     {
-        var result = Parse("Standup every weekday 9:30am %Work p1");
+        var result = Parse("Standup every weekday 9:30am %Work p4");
         var ics = TaskEdits.NewTask("new@norn.invalid", result, "America/New_York", new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.FromHours(-5)));
         var fields = IcsItemParser.Parse(ics).Task!;
 

@@ -9,7 +9,7 @@ namespace Norn.Core.Tasks;
 /// <param name="List">The list named with <c>#List</c> (its name as Norn knows it), or null.</param>
 /// <param name="RecurrenceRule">An RRULE value such as <c>FREQ=WEEKLY;BYDAY=MO</c>, or null.</param>
 /// <param name="RepeatFromCompletion"><c>every!</c>: the next date counts from when it's completed.</param>
-/// <param name="Priority">RFC 5545 PRIORITY (1, 5 or 9), or null for none.</param>
+/// <param name="Priority">RFC 5545 PRIORITY (1 high, 5 medium, 9 low), or null for none (also <c>p1</c>).</param>
 public sealed record QuickAddResult(
     string Title,
     TaskDate? Due,
@@ -42,6 +42,7 @@ public static class QuickAdd
         string? rule = null, list = null;
         var fromCompletion = false;
         int? priority = null;
+        var priorityGiven = false;
         DayOfWeek[]? ruleDays = null;
 
         for (var i = 0; i < tokens.Count;)
@@ -87,9 +88,11 @@ public static class QuickAdd
                 continue;
             }
 
-            if (priority is null && lower is "p1" or "p2" or "p3")
+            // p1–p4 are the levels as the priority picker numbers them: p1 none … p4 high.
+            if (!priorityGiven && lower is "p1" or "p2" or "p3" or "p4")
             {
-                priority = lower switch { "p1" => 1, "p2" => 5, _ => 9 };
+                priority = Tasks.Priority.ToRfc(lower[1] - '0');
+                priorityGiven = true;
                 i++;
                 continue;
             }
@@ -130,7 +133,7 @@ public static class QuickAdd
             parts.Add(RecurrenceText.Describe(rule, culture) + (result.RepeatFromCompletion ? " after completion" : ""));
         if (result.List is { } list) parts.Add("#" + list);
         parts.AddRange(result.Categories.Select(c => "%" + c));
-        if (result.Priority is { } p) parts.Add(p switch { 1 => "High priority", 5 => "Medium priority", _ => "Low priority" });
+        if (result.Priority is { } p) parts.Add(Tasks.Priority.Describe(Tasks.Priority.Level(p)));
         return string.Join(" · ", parts);
     }
 
