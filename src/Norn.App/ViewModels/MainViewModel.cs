@@ -366,10 +366,40 @@ public sealed partial class MainViewModel : ObservableObject
         var pane = new TaskDetailViewModel(detail, SaveFieldAsync, LocalTimeZone, CultureInfo.CurrentCulture);
         pane.SetConflicts(_store.GetConflictCopy(itemId), _store.GetConflict(itemId), detail.RawIcs, CultureInfo.CurrentCulture);
         pane.SourceIcs = detail.RawIcs;
+        pane.SetMoveTargets(Lists.Where(l => l.AccountId == detail.AccountId && (!l.IsReadOnly || l.Id == detail.CalendarId)).ToList(), detail.CalendarId);
         Detail = pane;
     }
 
     public void CloseDetail() => Detail = null;
+
+    // ---- Delete and move ----
+
+    /// <summary>How many subtasks go along with a delete or move (for the confirmation).</summary>
+    public int CountSubtasks(long itemId) => _store.CountSubtasks(itemId);
+
+    /// <summary>Deletes a task and its subtasks; the pane closes if it was showing one of them.</summary>
+    public async Task DeleteTaskAsync(long itemId, string title)
+    {
+        if (await EditAsync(itemId, "Couldn't delete the task", id => Accounts.DeleteTaskAsync(id), fromList: true))
+        {
+            if (Detail is { } pane && _store.GetTaskDetail(pane.ItemId) is null) Detail = null;
+            ShowStatus(InfoBarSeverity.Success, "Deleted", $"“{title}” was deleted.");
+        }
+    }
+
+    /// <summary>Moves the pane's task (and its subtasks) to another list of the same account.</summary>
+    public async Task MoveDetailTaskAsync(long targetListId)
+    {
+        if (Detail is not { } pane) return;
+        var itemId = pane.ItemId;
+        var target = Lists.FirstOrDefault(l => l.Id == targetListId);
+        if (await EditAsync(itemId, "Couldn't move the task", id => Accounts.MoveTaskAsync(id, targetListId), fromList: false))
+        {
+            Detail = null;
+            OpenDetail(itemId);
+            if (target is not null) ShowStatus(InfoBarSeverity.Success, "Moved", $"“{pane.Title}” is now in {target.Name}.");
+        }
+    }
 
     // ---- Resolving conflicts (from the detail pane) ----
 

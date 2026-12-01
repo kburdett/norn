@@ -259,6 +259,17 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 - **Detail pane:** opens on the right, with description, dates, recurrence editor, reminders, subtasks and category.
 - **Keyboard:** Ctrl+N new task, Space to complete, Ctrl+F search, Ctrl+1–9 to switch lists, Ctrl+K command palette (optional).
 
+*Delete, move and keyboard, implemented in M3:*
+
+- **Delete** from the detail pane ("Delete task") or with the Delete key on a selected task. A dialog asks first (Cancel is the default), since the delete reaches the server. Subtasks at any depth are deleted too, as Tasks.org does; the dialog says how many. Focus moves to the task now in its place.
+- **Move** with the pane's List picker, to another list of the same account (CalDAV moves between accounts aren't supported). Subtasks move along, because RELATED-TO only links tasks within one list.
+- **Keys:**
+  - Ctrl+N opens quick add; Ctrl+F searches.
+  - Ctrl+1–9 go to the sidebar's first nine entries: smart lists, then lists, then categories.
+  - In the list, Space completes or unchecks the selected task, Delete deletes it, and Enter jumps to its title in the pane. Esc closes the pane.
+  - When the window is activated with nothing focused, the task list takes focus, so the shortcuts work at once.
+- **Not built:** the Ctrl+K command palette (optional in the design).
+
 *Implemented in M3* (`MainViewModel.ToggleCompletedAsync`, `PimStore.CompleteTask` and `ReopenTask`):
 
 - **Ticking a task** saves the change locally, shows it, and asks for a sync a few seconds later (debounced) to send it.

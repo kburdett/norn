@@ -80,6 +80,14 @@ public sealed partial class AccountsService : IDisposable
             _writer.EditTask(itemId, raw => edit(raw, now));
         }));
 
+    /// <summary>Deletes a task and its subtasks (saved locally; the next sync deletes them on the server).</summary>
+    public Task DeleteTaskAsync(long itemId) =>
+        RunAsync(() => Edit(() => _writer.DeleteTask(itemId)));
+
+    /// <summary>Moves a task and its subtasks to another list of the same account.</summary>
+    public Task MoveTaskAsync(long itemId, long targetListId) =>
+        RunAsync(() => Edit(() => _writer.MoveTask(itemId, targetListId)));
+
     /// <summary>"Use mine" for a conflict copy: the kept local values go back on (and sync).</summary>
     public Task ApplyConflictCopyAsync(long itemId) =>
         RunAsync(() => Edit(() => _writer.ApplyConflictCopy(itemId, DateTimeOffset.Now)));

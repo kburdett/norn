@@ -63,6 +63,24 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     /// <summary>The task's text the pane shows (kept current by the pane's own saves), so a sync that changed it can be noticed.</summary>
     public string SourceIcs { get; set; } = "";
 
+    // ---- List (move) ----
+
+    /// <summary>The lists this task can move to: its account's writable lists (and its own).</summary>
+    public IReadOnlyList<TaskListViewModel> MoveTargets { get; private set; } = [];
+
+    /// <summary>The task's list, as an index into <see cref="MoveTargets"/>.</summary>
+    public int ListIndex { get; private set; } = -1;
+
+    /// <summary>More than one list to choose from.</summary>
+    public bool CanMove => IsEditable && MoveTargets.Count > 1;
+
+    public void SetMoveTargets(IReadOnlyList<TaskListViewModel> lists, long currentListId)
+    {
+        ArgumentNullException.ThrowIfNull(lists);
+        MoveTargets = lists;
+        ListIndex = lists.ToList().FindIndex(l => l.Id == currentListId);
+    }
+
     // ---- Conflicts (design: "Conflicts") ----
 
     /// <summary>A merge used the server's values for fields changed here too; the local ones are kept.</summary>

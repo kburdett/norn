@@ -12,6 +12,8 @@ public sealed partial class TaskListViewModel(TaskListSummary list)
 
     public string Name { get; } = list.Name;
 
+    public long AccountId { get; } = list.AccountId;
+
     public string AccountName { get; } = list.AccountName;
 
     public int OpenTasks { get; } = list.OpenTasks;
@@ -22,4 +24,7 @@ public sealed partial class TaskListViewModel(TaskListSummary list)
     public Brush ColorBrush { get; } = ListColor.Parse(list.Color) is { } c
         ? new SolidColorBrush(ColorHelper.FromArgb(c.A, c.R, c.G, c.B))
         : (Brush)Microsoft.UI.Xaml.Application.Current.Resources["AccentFillColorDefaultBrush"];
+
+    /// <summary>The list's name: what screen readers announce for it in a picker.</summary>
+    public override string ToString() => Name;
 }

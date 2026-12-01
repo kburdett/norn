@@ -35,6 +35,15 @@ public sealed partial class MainWindow : Window
         ViewModel.RowsReplaced += (_, _) => ReselectDetailRow();
         SearchBox.Loaded += (_, _) => AlignSearchBox();
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+        if (Content is UIElement root) AddNumberShortcuts(root);
+
+        // Shortcuts (Ctrl+N, Ctrl+F, Ctrl+1–9) only reach the window when something in it has
+        // focus. Coming back to Norn with nothing focused, focus the task list.
+        Activated += (_, e) =>
+        {
+            if (e.WindowActivationState == WindowActivationState.Deactivated || Content?.XamlRoot is not { } xamlRoot) return;
+            if (Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(xamlRoot) is null) TaskList.Focus(FocusState.Programmatic);
+        };
         ViewModel.Load();
     }
 
@@ -185,6 +194,85 @@ public sealed partial class MainWindow : Window
     {
         if (ViewModel.HasSyncError) Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase.ShowAttachedFlyout(SyncStatusButton);
         else ViewModel.SyncCommand.Execute(null);
+    }
+
+    // ---- Delete, move and keyboard ----
+
+    /// <summary>
+    /// Choosing another list moves the task. Changes that just reflect the pane's task (the picker
+    /// being filled or reselected) select its current list, and are ignored.
+    /// </summary>
+    private async void OnListPickerChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ViewModel.Detail is not { } pane || ListPicker.SelectedItem is not TaskListViewModel target) return;
+        if (pane.ListIndex >= 0 && pane.ListIndex < pane.MoveTargets.Count && pane.MoveTargets[pane.ListIndex].Id == target.Id) return;
+        await ViewModel.MoveDetailTaskAsync(target.Id);
+    }
+
+    private async void OnDeleteTaskClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.Detail is { IsEditable: true } pane) await ConfirmAndDeleteAsync(pane.ItemId, pane.Title);
+    }
+
+    /// <summary>Asks first: a delete reaches the server, and takes subtasks along.</summary>
+    private async Task ConfirmAndDeleteAsync(long itemId, string title)
+    {
+        var subtasks = ViewModel.CountSubtasks(itemId);
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot,
+            Title = "Delete this task?",
+            Content = $"“{title}” will be deleted here and on the server"
+                + (subtasks == 0 ? "." : subtasks == 1 ? ", with its subtask." : $", with its {subtasks} subtasks."),
+            PrimaryButtonText = "Delete",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary) await ViewModel.DeleteTaskAsync(itemId, title);
+    }
+
+    /// <summary>
+    /// The list's keys (design: "Keyboard"): Space completes or unchecks the selected task, Delete
+    /// deletes it (after asking), and Enter goes to its title in the detail pane.
+    /// </summary>
+    private async void OnTaskListKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (TaskList.SelectedItem is not TaskRowViewModel row) return;
+        switch (e.Key)
+        {
+            case Windows.System.VirtualKey.Space when row.CanToggle:
+                e.Handled = true;
+                _editedIndex = Math.Max(0, ViewModel.Tasks.IndexOf(row));
+                await ViewModel.ToggleCompletedAsync(row);
+                break;
+            case Windows.System.VirtualKey.Delete when row.CanToggle:
+                e.Handled = true;
+                await ConfirmAndDeleteAsync(row.ItemId, row.Title);
+                break;
+            case Windows.System.VirtualKey.Enter when ViewModel.Detail is not null:
+                e.Handled = true;
+                DetailTitle.Focus(FocusState.Keyboard);
+                break;
+        }
+    }
+
+    /// <summary>Ctrl+1 … Ctrl+9: the sidebar's first nine entries (smart lists, then lists, then categories).</summary>
+    private void AddNumberShortcuts(UIElement root)
+    {
+        for (var n = 1; n <= 9; n++)
+        {
+            var index = n - 1;
+            var accelerator = new KeyboardAccelerator { Modifiers = Windows.System.VirtualKeyModifiers.Control, Key = Windows.System.VirtualKey.Number0 + n };
+            accelerator.Invoked += (_, args) =>
+            {
+                var items = Navigation.MenuItems.OfType<NavigationViewItem>().Where(i => i.Tag is TaskView).ToList();
+                if (index >= items.Count) return;
+                args.Handled = true;
+                SearchBox.Text = "";
+                Display((TaskView)items[index].Tag);
+            };
+            root.KeyboardAccelerators.Add(accelerator);
+        }
     }
 
     private async void OnUseMineClick(object sender, RoutedEventArgs e) => await ViewModel.ApplyConflictCopyAsync();

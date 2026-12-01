@@ -138,6 +138,7 @@
         </StackPanel>
 
         <ListView x:Name="TaskList" Grid.Row="3" Grid.ColumnSpan="2" Margin="-12,12,-12,0" SelectionMode="Single"
+                  PreviewKeyDown="OnTaskListKeyDown"
                   SelectionChanged="OnTaskSelectionChanged" ItemsSource="{x:Bind ViewModel.Tasks}" AutomationProperties.Name="Tasks">
           <ListView.ItemTemplate>
             <DataTemplate x:DataType="vm:TaskRowViewModel">
@@ -363,8 +364,29 @@
                        AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120" LostFocus="OnDetailDescriptionLostFocus" />
             </StackPanel>
 
-            <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Text="{x:Bind local:Bind.Prefix('List: ', ViewModel.Detail.ListName), Mode=OneWay}" />
+            <!-- The list: choosing another moves the task (and its subtasks) within the account. -->
+            <ComboBox x:Name="ListPicker" Header="List" HorizontalAlignment="Stretch"
+                      ItemsSource="{x:Bind ViewModel.Detail.MoveTargets, Mode=OneWay}"
+                      SelectedIndex="{x:Bind ViewModel.Detail.ListIndex, Mode=OneWay}"
+                      IsEnabled="{x:Bind ViewModel.Detail.CanMove, Mode=OneWay, FallbackValue=False}"
+                      SelectionChanged="OnListPickerChanged" AutomationProperties.Name="List (choose another to move the task)">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:TaskListViewModel">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE91F;" FontSize="10" Foreground="{x:Bind ColorBrush}" />
+                    <TextBlock Text="{x:Bind Name}" />
+                  </StackPanel>
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+
+            <Button Click="OnDeleteTaskClick" Margin="0,8,0,0" ToolTipService.ToolTip="Delete this task (Delete)"
+                    IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <SymbolIcon Symbol="Delete" />
+                <TextBlock Text="Delete task" />
+              </StackPanel>
+            </Button>
           </StackPanel>
         </ScrollViewer>
       </Border>

@@ -66,6 +66,11 @@ public sealed record TaskDetail(long ItemId, TaskFields? Task, string ListName, 
     /// <summary>The task's current text (for showing a conflict's values beside the kept ones).</summary>
     public string RawIcs { get; init; } = "";
 
+    /// <summary>The task's list, and its account (a task can move between that account's lists).</summary>
+    public long CalendarId { get; init; }
+
+    public long AccountId { get; init; }
+
     /// <summary>The pane can change it: a writable list, readable text, and no conflict waiting.</summary>
     public bool IsEditable => !IsReadOnly && Task is not null && LocalState is not ("conflict" or "deleted");
 }
@@ -197,7 +202,7 @@ public sealed partial class PimStore
     public TaskDetail? GetTaskDetail(long itemId)
     {
         using var command = Command("""
-            SELECT i.raw_ics, i.local_state, i.parse_error, c.read_only, COALESCE(c.display_name, c.href)
+            SELECT i.raw_ics, i.local_state, i.parse_error, c.read_only, COALESCE(c.display_name, c.href), c.id, c.account_id
             FROM items i JOIN collections c ON c.id = i.collection_id
             WHERE i.id = $id AND i.local_state <> 'deleted'
             """, ("$id", itemId));
@@ -216,7 +221,7 @@ public sealed partial class PimStore
                 parseError = ex.Message;
             }
         }
-        return new TaskDetail(itemId, fields, reader.GetString(4), reader.GetInt64(3) != 0, reader.GetString(1), parseError) { RawIcs = reader.GetString(0) };
+        return new TaskDetail(itemId, fields, reader.GetString(4), reader.GetInt64(3) != 0, reader.GetString(1), parseError) { RawIcs = reader.GetString(0), CalendarId = reader.GetInt64(5), AccountId = reader.GetInt64(6) };
     }
 
     /// <summary>
@@ -253,23 +258,62 @@ public sealed partial class PimStore
         RecordLocalEdits(edits);
     }
 
-    private List<StoredItem> CompletedDescendants(long calendarId, string uid)
+    private List<StoredItem> CompletedDescendants(long calendarId, string uid) => Descendants(calendarId, uid, completedOnly: true);
+
+    /// <summary>
+    /// The task's subtasks at any depth, in its list (RELATED-TO links by UID within a list), deepest
+    /// last. Those with a conflict, or already deleted, are left out.
+    /// </summary>
+    private List<StoredItem> Descendants(long calendarId, string uid, bool completedOnly)
     {
-        using var command = Command("""
-            WITH RECURSIVE sub(item_id, uid) AS (
-                SELECT i.id, i.uid FROM items i JOIN tasks t ON t.item_id = i.id
+        using var command = Command($"""
+            WITH RECURSIVE sub(item_id, uid, depth) AS (
+                SELECT i.id, i.uid, 1 FROM items i JOIN tasks t ON t.item_id = i.id
                 WHERE i.collection_id = $collection AND t.parent_uid = $uid
                 UNION
-                SELECT i.id, i.uid FROM items i JOIN tasks t ON t.item_id = i.id JOIN sub ON t.parent_uid = sub.uid
-                WHERE i.collection_id = $collection)
+                SELECT i.id, i.uid, sub.depth + 1 FROM items i JOIN tasks t ON t.item_id = i.id JOIN sub ON t.parent_uid = sub.uid
+                WHERE i.collection_id = $collection AND sub.depth < 50)
             SELECT sub.item_id FROM sub JOIN tasks t ON t.item_id = sub.item_id JOIN items i ON i.id = sub.item_id
-            WHERE t.status IN ('COMPLETED', 'CANCELLED') AND i.local_state NOT IN ('conflict', 'deleted')
+            WHERE i.local_state NOT IN ('conflict', 'deleted')
+              {(completedOnly ? "AND t.status IN ('COMPLETED', 'CANCELLED')" : "")}
+            ORDER BY sub.depth
             """, ("$collection", calendarId), ("$uid", uid));
         using var reader = command.ExecuteReader();
         var ids = new List<long>();
         while (reader.Read()) ids.Add(reader.GetInt64(0));
         reader.Close();
-        return ids.Select(GetItem).ToList();
+        return ids.Distinct().Select(GetItem).ToList();
+    }
+
+    /// <summary>How many subtasks (any depth) a delete or move would take along.</summary>
+    public int CountSubtasks(long itemId)
+    {
+        var item = GetItem(itemId);
+        return item.Uid is null ? 0 : Descendants(item.CalendarId, item.Uid, completedOnly: false).Count;
+    }
+
+    /// <summary>
+    /// Deletes a task and its subtasks (as Tasks.org does), locally; the push deletes them on the
+    /// server. Subtasks go first, so a failure part-way never leaves orphans.
+    /// </summary>
+    public void DeleteTask(long itemId)
+    {
+        var item = GetItem(itemId);
+        var subtasks = item.Uid is null ? [] : Descendants(item.CalendarId, item.Uid, completedOnly: false);
+        foreach (var sub in Enumerable.Reverse(subtasks)) RecordLocalDelete(sub.Id);
+        RecordLocalDelete(itemId);
+    }
+
+    /// <summary>
+    /// Moves a task and its subtasks to another list of the same account. They move together
+    /// because a subtask's link to its parent (RELATED-TO) only works within one list.
+    /// </summary>
+    public void MoveTask(long itemId, long targetCalendarId)
+    {
+        var item = GetItem(itemId);
+        var subtasks = item.Uid is null ? [] : Descendants(item.CalendarId, item.Uid, completedOnly: false);
+        RecordLocalMove(itemId, targetCalendarId);
+        foreach (var sub in subtasks) RecordLocalMove(sub.Id, targetCalendarId);
     }
 
     /// <summary>
