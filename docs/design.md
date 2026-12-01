@@ -172,6 +172,16 @@ Observed in capture rounds 1 and 2 (Nov 27, 2026), using Tasks.org with Nextclou
   - **When the user deliberately ends a series in Norn** ("complete forever"), Norn also sets UNTIL to the current occurrence, so the rule has nothing left. That keeps deliberate ends from ever being mistaken for damage.
 - RRULE coverage must still include `BYDAY=2TU`, COUNT, UNTIL and EXDATE.
 
+*Implemented in M3* (`TaskEdits.Complete`, `TaskRecurrence`, `PimStore.CompleteTask`): all of the above.
+
+- **Anchor and rule.** The due date is the anchor (the start date when there's no due date). Each completion re-anchors the rule at the current occurrence, so COUNT counts what's left. Ical.Net expands the rule (ADR 0003).
+- **Dates.** EXDATEs are matched by start date, shifted when start and due differ. Timed dates keep their wall-clock time and seconds across daylight-saving changes.
+- **Repeat after completion.** It counts from the local day the task was completed, keeping the due time.
+- **Complete forever** replaces COUNT with UNTIL. UNTIL is a date, a floating time, or UTC, matching DTSTART's type.
+- **Store.** Completing a recurring task and reopening its subtasks is one transaction.
+- **Tests.** The golden tests rebuild corpus tasks A–K from round 1 and check that Norn ends where Tasks.org did, including the series ends from round 2. A live run against Nextcloud matched too.
+- **Not yet implemented.** For hourly and minutely rules, repeat after completion doesn't count from the completion time. The flag and one-click repair for a series completed early haven't reached the UI yet (`TaskEdits.IsSeriesCompletedEarly`, `RepairEarlyCompletion`).
+
 ### When it runs
 
 - At startup, a few seconds after any local edit (debounced), on a configurable interval (default 15 minutes), when the network comes back, and on manual refresh.

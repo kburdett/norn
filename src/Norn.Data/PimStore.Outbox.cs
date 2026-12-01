@@ -117,28 +117,72 @@ public sealed partial class PimStore
     /// Replaces an item's text with a local edit. The first edit since the last push records the
     /// server version it's based on; later edits fold into the same pending change.
     /// </summary>
-    public void RecordLocalEdit(long itemId, string newRawIcs)
+    public void RecordLocalEdit(long itemId, string newRawIcs) => RecordLocalEdits([(itemId, newRawIcs)]);
+
+    /// <summary>Several local edits (see <see cref="RecordLocalEdit"/>), all or none.</summary>
+    public void RecordLocalEdits(IReadOnlyList<(long ItemId, string NewRawIcs)> edits)
+    {
+        ArgumentNullException.ThrowIfNull(edits);
+        var prepared = new List<(StoredItem Item, string Raw, ParsedItem Parsed, string? Pending)>();
+        foreach (var (itemId, newRawIcs) in edits)
+        {
+            var item = GetItem(itemId);
+            EnsureWritable(GetCalendarById(item.CalendarId));
+            EnsureEditable(item);
+            prepared.Add((item, newRawIcs, IcsItemParser.Parse(newRawIcs), PendingOperation(itemId)));
+        }
+
+        using var transaction = _connection.BeginTransaction();
+        foreach (var (item, raw, parsed, pending) in prepared)
+        {
+            if (pending is null)
+                InsertOutbox(transaction, item.Id, "update", item.ETag, item.RawIcs);
+            Execute(transaction, """
+                UPDATE items SET raw_ics = $raw, uid = $uid, component = $component, parse_error = NULL,
+                    local_state = CASE local_state WHEN 'new' THEN 'new' ELSE 'dirty' END
+                WHERE id = $id
+                """, ("$raw", raw), ("$uid", parsed.Uid), ("$component", parsed.Component), ("$id", item.Id));
+            WriteTask(transaction, item.Id, parsed.Task);
+        }
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// Completes a task (<see cref="TaskEdits.Complete"/>). When a recurring task advances to its
+    /// next occurrence, its completed subtasks (at any depth, same list) reopen with it, as in
+    /// Tasks.org; subtasks with a conflict are left alone.
+    /// </summary>
+    public CompletionOutcome CompleteTask(long itemId, DateTimeOffset now)
     {
         var item = GetItem(itemId);
-        EnsureWritable(GetCalendarById(item.CalendarId));
-        EnsureEditable(item);
-        var parsed = IcsItemParser.Parse(newRawIcs);
-
-        var pending = PendingOperation(itemId);
-        using var transaction = _connection.BeginTransaction();
-        if (pending is null)
-            InsertOutbox(transaction, itemId, "update", item.ETag, item.RawIcs);
-        using (var update = Command("""
-            UPDATE items SET raw_ics = $raw, uid = $uid, component = $component, parse_error = NULL,
-                local_state = CASE local_state WHEN 'new' THEN 'new' ELSE 'dirty' END
-            WHERE id = $id
-            """, ("$raw", newRawIcs), ("$uid", parsed.Uid), ("$component", parsed.Component), ("$id", itemId)))
+        var completion = TaskEdits.Complete(item.RawIcs, now);
+        var edits = new List<(long, string)> { (itemId, completion.Ics) };
+        if (completion.Outcome == CompletionOutcome.Advanced && item.Uid is not null)
         {
-            update.Transaction = transaction;
-            update.ExecuteNonQuery();
+            foreach (var sub in CompletedDescendants(item.CalendarId, item.Uid))
+                edits.Add((sub.Id, TaskEdits.Reopen(sub.RawIcs, now)));
         }
-        WriteTask(transaction, itemId, parsed.Task);
-        transaction.Commit();
+        RecordLocalEdits(edits);
+        return completion.Outcome;
+    }
+
+    private List<StoredItem> CompletedDescendants(long calendarId, string uid)
+    {
+        using var command = Command("""
+            WITH RECURSIVE sub(item_id, uid) AS (
+                SELECT i.id, i.uid FROM items i JOIN tasks t ON t.item_id = i.id
+                WHERE i.collection_id = $collection AND t.parent_uid = $uid
+                UNION
+                SELECT i.id, i.uid FROM items i JOIN tasks t ON t.item_id = i.id JOIN sub ON t.parent_uid = sub.uid
+                WHERE i.collection_id = $collection)
+            SELECT sub.item_id FROM sub JOIN tasks t ON t.item_id = sub.item_id JOIN items i ON i.id = sub.item_id
+            WHERE t.status IN ('COMPLETED', 'CANCELLED') AND i.local_state NOT IN ('conflict', 'deleted')
+            """, ("$collection", calendarId), ("$uid", uid));
+        using var reader = command.ExecuteReader();
+        var ids = new List<long>();
+        while (reader.Read()) ids.Add(reader.GetInt64(0));
+        reader.Close();
+        return ids.Select(GetItem).ToList();
     }
 
     /// <summary>

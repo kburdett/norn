@@ -50,17 +50,10 @@ public class TaskEditsTests
     [Fact]
     public void CompleteSetsStatusCompletedTimeAndPercent()
     {
-        var task = Task(TaskEdits.Complete(Existing(), Now));
+        var task = Task(TaskEdits.Complete(Existing(), Now).Ics);
 
         Assert.Equal("COMPLETED", task.Status);
         Assert.Equal("2026-11-28T12:30:45Z", task.CompletedUtc);
         Assert.Equal(100, task.PercentComplete);
-    }
-
-    [Fact]
-    public void CompletingARecurringTaskIsNotSupportedYet()
-    {
-        var recurring = Existing("DTSTART;VALUE=DATE:20261207", "DUE;VALUE=DATE:20261207", "RRULE:FREQ=WEEKLY");
-        Assert.Throws<NotSupportedException>(() => TaskEdits.Complete(recurring, Now));
     }
 }

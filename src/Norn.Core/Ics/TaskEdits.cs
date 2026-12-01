@@ -39,25 +39,98 @@ public static class TaskEdits
         Edit(rawIcs, now, todo => todo.Summary = summary);
 
     /// <summary>
-    /// Marks a one-off task completed. Completing a recurring task advances it to the next
-    /// occurrence instead (design: "Recurrence (must match Tasks.org)"), which comes in M3.
+    /// Completes the task. A one-off task is marked completed; a recurring one advances to its
+    /// next occurrence, or, on its last, completes the series (<see cref="TaskRecurrence"/>).
+    /// <paramref name="now"/>'s offset decides the completion day for repeat-after-completion.
     /// </summary>
-    /// <exception cref="NotSupportedException">The task recurs.</exception>
-    public static string Complete(string rawIcs, DateTimeOffset now) =>
+    /// <remarks>
+    /// When the outcome is <see cref="CompletionOutcome.Advanced"/>, the task's subtasks reopen
+    /// too (Tasks.org does this); the caller applies <see cref="Reopen"/> to each of them.
+    /// </remarks>
+    public static TaskCompletion Complete(string rawIcs, DateTimeOffset now)
+    {
+        var outcome = CompletionOutcome.Completed;
+        var ics = Edit(rawIcs, now, todo =>
+        {
+            if (todo.RecurrenceRule is not null
+                && TaskRecurrence.NextOccurrence(todo, DateOnly.FromDateTime(now.DateTime)) is { } next)
+            {
+                TaskRecurrence.AdvanceTo(todo, next);
+                outcome = CompletionOutcome.Advanced;
+                return;
+            }
+
+            if (todo.RecurrenceRule is not null) outcome = CompletionOutcome.SeriesCompleted;
+            MarkCompleted(todo, now);
+        });
+        return new TaskCompletion(ics, outcome);
+    }
+
+    /// <summary>
+    /// Completes a recurring task for good: the rule ends at the current occurrence (UNTIL) and
+    /// the series is completed. For a one-off task this is the same as <see cref="Complete"/>.
+    /// </summary>
+    public static string CompleteForever(string rawIcs, DateTimeOffset now) =>
         Edit(rawIcs, now, todo =>
         {
-            if (todo.RecurrenceRule is not null)
-                throw new NotSupportedException("Completing a recurring task advances it to the next occurrence, which isn't implemented yet (M3).");
-            todo.Status = "COMPLETED";
-            todo.Completed = Utc(now);
-            todo.PercentComplete = 100;
+            TaskRecurrence.EndAtCurrent(todo);
+            MarkCompleted(todo, now);
         });
+
+    /// <summary>Marks a completed (or cancelled) task as needing action again.</summary>
+    public static string Reopen(string rawIcs, DateTimeOffset now) =>
+        Edit(rawIcs, now, MarkOpen);
+
+    /// <summary>
+    /// A recurring task that's marked completed while its rule still has occurrences left: what
+    /// Thunderbird and some other clients do when you tick off a repeating task (corpus round 1,
+    /// task K). Tasks.org would have advanced it instead. Thunderbird's <c>X-MOZ-GENERATION</c>
+    /// often comes with it, but isn't required.
+    /// </summary>
+    public static bool IsSeriesCompletedEarly(string rawIcs)
+    {
+        var todo = MainTodo(IcsCodec.Parse(rawIcs));
+        return todo.RecurrenceRule is not null
+            && todo.Status == "COMPLETED"
+            && TaskRecurrence.HasOccurrencesLeft(todo);
+    }
+
+    /// <summary>
+    /// Repairs a series completed early (<see cref="IsSeriesCompletedEarly"/>): the completion
+    /// counts as one, so the task reopens at its next occurrence, as if completed in Tasks.org.
+    /// The completion day is the day it was marked completed, when the task says.
+    /// </summary>
+    public static string RepairEarlyCompletion(string rawIcs, DateTimeOffset now) =>
+        Edit(rawIcs, now, todo =>
+        {
+            var completedOn = todo.Completed is { } done ? DateOnly.FromDateTime(done.AsUtc.Add(now.Offset)) : DateOnly.FromDateTime(now.DateTime);
+            if (TaskRecurrence.NextOccurrence(todo, completedOn) is { } next)
+                TaskRecurrence.AdvanceTo(todo, next);
+            MarkOpen(todo);
+        });
+
+    private static void MarkCompleted(Todo todo, DateTimeOffset now)
+    {
+        todo.Status = "COMPLETED";
+        todo.Completed = Utc(now);
+        todo.PercentComplete = 100;
+    }
+
+    private static void MarkOpen(Todo todo)
+    {
+        todo.Status = "NEEDS-ACTION";
+        todo.Properties.Remove("COMPLETED");
+        todo.Properties.Remove("PERCENT-COMPLETE");
+    }
+
+    private static Todo MainTodo(Calendar calendar) =>
+        calendar.Todos.FirstOrDefault(t => t.RecurrenceIdentifier is null)
+            ?? throw new FormatException("The item has no task (VTODO) to edit.");
 
     private static string Edit(string rawIcs, DateTimeOffset now, Action<Todo> change)
     {
         var calendar = IcsCodec.Parse(rawIcs);
-        var todo = calendar.Todos.FirstOrDefault(t => t.RecurrenceIdentifier is null)
-            ?? throw new FormatException("The item has no task (VTODO) to edit.");
+        var todo = MainTodo(calendar);
         change(todo);
         todo.Sequence++;
         todo.DtStamp = Utc(now);

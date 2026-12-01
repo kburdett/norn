@@ -221,14 +221,14 @@ static int LocalChange(string command, string dbPath, string? uid, string? listN
             store.RecordLocalEdit(item.Id, TaskEdits.Rename(item.RawIcs, summary, now));
             break;
         case "complete":
-            try
+            // Local time decides the completion day (repeat after completion).
+            var outcome = store.CompleteTask(item.Id, now.ToLocalTime());
+            Console.WriteLine(outcome switch
             {
-                store.RecordLocalEdit(item.Id, TaskEdits.Complete(item.RawIcs, now));
-            }
-            catch (NotSupportedException ex)
-            {
-                return Fail(ex.Message);
-            }
+                CompletionOutcome.Advanced => "Moved on to the next occurrence.",
+                CompletionOutcome.SeriesCompleted => "That was the last occurrence: the series is completed.",
+                _ => "Completed.",
+            });
             break;
         case "delete":
             store.RecordLocalDelete(item.Id);
