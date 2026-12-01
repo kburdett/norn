@@ -181,7 +181,7 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
             var wait = due - _clock.GetUtcNow();
             if (wait > TimeSpan.Zero)
             {
-                await Task.WhenAny(Task.Delay(wait, _clock, stopping), wake).ConfigureAwait(false);
+                await WaitUntilAsync(due, wake, stopping).ConfigureAwait(false);
                 lock (_lock)
                 {
                     if (_wake.Task.IsCompleted) _wake = NewSignal();
@@ -225,6 +225,33 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
             foreach (var waiter in waiters) waiter.TrySetResult(run);
             Completed?.Invoke(this, run);
         }
+    }
+
+    /// <summary>
+    /// Waits until <paramref name="due"/> on the clock, until <paramref name="wake"/> completes, or
+    /// until stopping. A timer counts from when it's set, so if the clock moves between reading it
+    /// and setting the timer, the timer would run late: with the real clock that's microseconds,
+    /// but a test's fake clock can jump minutes in that gap and hang the loop. So the clock is
+    /// read again after setting the timer, and the timer reset until the two readings agree.
+    /// </summary>
+    private async Task WaitUntilAsync(DateTimeOffset due, Task wake, CancellationToken stopping)
+    {
+        var elapsed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var timer = _clock.CreateTimer(_ => elapsed.TrySetResult(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        using var stop = stopping.Register(() => elapsed.TrySetResult());
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var before = _clock.GetUtcNow();
+            var wait = due - before;
+            if (wait <= TimeSpan.Zero)
+            {
+                elapsed.TrySetResult();
+                break;
+            }
+            timer.Change(wait, Timeout.InfiniteTimeSpan);
+            if (_clock.GetUtcNow() - before < TimeSpan.FromMilliseconds(1)) break;
+        }
+        await Task.WhenAny(elapsed.Task, wake).ConfigureAwait(false);
     }
 
     /// <summary>Runs one sync; null if it was cancelled because the scheduler is stopping.</summary>
