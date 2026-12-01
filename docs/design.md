@@ -248,7 +248,7 @@ Modeled on [Todoist Quick Add](https://www.todoist.com/help/todoist/features/use
 | Reminder | `!30 min before`, `!14:00` | VALARM |
 | `{date}` | `{mon}` | DTSTART (start date) |
 
-When a due date is set and no start date is given, the start date defaults to the due date, with the same value type (date-only or date and time). This also satisfies RFC 5545, which requires DTSTART on any recurring component.
+A start date is set only when one is given (`{date}`), with one exception: a **recurring** task with a due date but no start date gets its start date set to the due date, with the same value type (date-only or date and time), because RFC 5545 requires DTSTART on any recurring component. One-off tasks get no start date by default. Start dates are strict: a task whose start is in the future counts as not started (dimmed, and left out of Current), even when the start equals the due date.
 
 Todoist's sections (`/`) and assignees (`+`) have no CalDAV equivalent and aren't supported.
 
@@ -309,7 +309,8 @@ M4 is the target: once it's met, Norn replaces Thunderbird for tasks on Windows.
 - **Multi-account from day one.** Every list belongs to an account, the sidebar groups lists by account, and each account has its own credentials and sync schedule.
 - **Quick add uses Todoist-style syntax.** See Quick add syntax under UI and UX.
 - **MIT license, public repo on GitHub.** The test corpus comes from a dedicated test list with made-up tasks, so no personal data lands in the repo.
-- **Quick add `{date}` sets the start date.** It defaults to the due date when only a due date is given.
+- **Quick add `{date}` sets the start date.** Without one, only a recurring task gets a start date (equal to its due date, as RFC 5545 requires a start date on recurring tasks); one-off tasks get none. *(Revised Nov 30, 2026: the start date used to default to the due date for every task, which would have made every dated task created in Norn "not started" until its due day.)*
+- **Start dates are strict (Nov 30, 2026).** A task whose start date is in the future hasn't started: it's dimmed with "Starts …" in every view and left out of the Current smart list, even when its start date equals its due date.
 - **Ical.Net reads and writes iCalendar.** It's excluded from trimming, and a fidelity test over the corpus guards against it changing what Norn didn't mean to change. This replaces the earlier read-only decision. See [ADR 0003](adr/0003-ical-net-reads-and-writes.md).
 - **Target the latest .NET release**, now .NET 11. Since STS releases get 24 months of support, .NET 10 LTS gave no longer support window. WinUI 3 with Native AOT is verified on .NET 11. See [ADR 0004](adr/0004-target-latest-dotnet.md).
 
