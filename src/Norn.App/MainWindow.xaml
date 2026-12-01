@@ -13,6 +13,7 @@
   <Grid>
     <Grid.KeyboardAccelerators>
       <KeyboardAccelerator Modifiers="Control" Key="F" Invoked="OnFindInvoked" />
+      <KeyboardAccelerator Modifiers="Control" Key="N" Invoked="OnNewTaskInvoked" />
     </Grid.KeyboardAccelerators>
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
@@ -84,11 +85,25 @@
           </Button>
         </StackPanel>
 
-        <InfoBar Grid.Row="2" Grid.ColumnSpan="2" Margin="0,8,0,0"
-                 IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=TwoWay}"
-                 Severity="{x:Bind ViewModel.StatusSeverity, Mode=OneWay}"
-                 Title="{x:Bind ViewModel.StatusTitle, Mode=OneWay}"
-                 Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}" />
+        <StackPanel Grid.Row="2" Grid.ColumnSpan="2">
+          <InfoBar Margin="0,8,0,0"
+                   IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=TwoWay}"
+                   Severity="{x:Bind ViewModel.StatusSeverity, Mode=OneWay}"
+                   Title="{x:Bind ViewModel.StatusTitle, Mode=OneWay}"
+                   Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}" />
+
+          <!-- Quick add (design: "Quick add syntax"). Enter adds; the line below says what was understood. -->
+          <StackPanel Margin="0,12,0,0" Spacing="4" Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.CanQuickAdd), Mode=OneWay}">
+            <TextBox x:Name="QuickAddBox" PlaceholderText="Add a task: Pay water bill fri 5pm %Errands p2 (Ctrl+N)"
+                     Text="{x:Bind ViewModel.QuickAddText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                     KeyDown="OnQuickAddKeyDown" AutomationProperties.Name="Add a task"
+                     AutomationProperties.HelpText="{x:Bind ViewModel.QuickAddPreview, Mode=OneWay}" />
+            <TextBlock Text="{x:Bind ViewModel.QuickAddPreview, Mode=OneWay}" TextTrimming="CharacterEllipsis"
+                       Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Visibility="{x:Bind local:Bind.VisibleIfText(ViewModel.QuickAddPreview), Mode=OneWay}"
+                       AutomationProperties.LiveSetting="Polite" />
+          </StackPanel>
+        </StackPanel>
 
         <StackPanel Grid.Row="3" Grid.ColumnSpan="2" Margin="0,24,0,0" Spacing="16"
                     Visibility="{x:Bind local:Bind.VisibleIfText(ViewModel.EmptyMessage), Mode=OneWay}">

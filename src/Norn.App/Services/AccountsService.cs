@@ -57,6 +57,14 @@ public sealed partial class AccountsService : IDisposable
         return RunAsync(() => SyncCoreAsync(_writer.GetAccounts(), options, cancellationToken));
     }
 
+    /// <summary>Adds a task from quick add to a list (saved locally; the next sync uploads it).</summary>
+    public Task AddTaskAsync(long listId, Norn.Core.Tasks.QuickAddResult fields, string localTimeZone) =>
+        RunAsync(() => Edit(() =>
+        {
+            var uid = Guid.NewGuid().ToString("D");
+            _writer.RecordLocalCreate(listId, uid, TaskEdits.NewTask(uid, fields, localTimeZone, DateTimeOffset.Now));
+        }));
+
     /// <summary>Completes a task: a repeating one moves on to its next date (saved locally; the next sync sends it).</summary>
     public Task<CompletionOutcome> CompleteTaskAsync(long itemId) =>
         RunAsync(() => Task.FromResult(_writer.CompleteTask(itemId, DateTimeOffset.Now)));

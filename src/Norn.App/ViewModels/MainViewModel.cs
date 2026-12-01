@@ -153,6 +153,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         // The pane's task may have been deleted on the server by the sync that caused this reload.
         if (Detail is { } shown && _store.GetTaskDetail(shown.ItemId) is null) Detail = null;
+        OnPropertyChanged(nameof(CanQuickAdd));
         ListsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -228,6 +229,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
         }
         ReplaceRows(rows);
+        QuickAddPreview = PreviewFor(QuickAddText); // the view decides the default list
     }
 
     /// <summary>
@@ -287,6 +289,69 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The repeating task just completed, to say where it went once the list has reloaded.</summary>
     private string? _advancedTitle;
 
+    // ---- Quick add (design: "Quick add syntax") ----
+
+    /// <summary>What's typed in the quick add box.</summary>
+    [ObservableProperty]
+    public partial string QuickAddText { get; set; } = "";
+
+    /// <summary>What Norn understood, and where the task will go: "Due Fri, Dec 4 · %Errands → Inbox".</summary>
+    [ObservableProperty]
+    public partial string QuickAddPreview { get; set; } = "";
+
+    /// <summary>There's a list to add to (some account has a writable list).</summary>
+    public bool CanQuickAdd => Lists.Any(l => !l.IsReadOnly);
+
+    partial void OnQuickAddTextChanged(string value) => QuickAddPreview = PreviewFor(value);
+
+    private string PreviewFor(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "";
+        var (fields, list) = ResolveQuickAdd(text);
+        var understood = QuickAdd.Describe(fields, Today, CultureInfo.CurrentCulture);
+        var target = list is null ? "No list to add to" : $"→ {list.Name}";
+        return understood.Length == 0 ? target : $"{understood}  {target}";
+    }
+
+    private DateOnly Today => DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
+
+    /// <summary>
+    /// Parses quick add text and picks its list: the one named with #List, else the list being
+    /// viewed, else the first writable one. In Today, a task with no date is due today; in a
+    /// category's view, it gets that category.
+    /// </summary>
+    private (QuickAddResult Fields, TaskListViewModel? List) ResolveQuickAdd(string text)
+    {
+        var writable = Lists.Where(l => !l.IsReadOnly).ToList();
+        var fields = QuickAdd.Parse(text, Today, writable.Select(l => l.Name).Distinct().ToList());
+
+        if (fields.Due is null && CurrentView is TaskView.Smart(SmartList.Today))
+            fields = fields with { Due = new TaskDate(Today) }; // a repeating task always has a date already
+        if (CurrentView is TaskView.Category(var category) && !fields.Categories.Contains(category, StringComparer.CurrentCultureIgnoreCase))
+            fields = fields with { Categories = (string[])[.. fields.Categories, category] };
+
+        var list = fields.List is { } named ? writable.FirstOrDefault(l => l.Name.Equals(named, StringComparison.OrdinalIgnoreCase))
+            : CurrentView is TaskView.List(var id) ? writable.FirstOrDefault(l => l.Id == id)
+            : null;
+        return (fields, list ?? writable.FirstOrDefault());
+    }
+
+    /// <summary>Enter in the quick add box: adds the task, clears the box, and asks for a sync soon.</summary>
+    public async Task QuickAddAsync()
+    {
+        var text = QuickAddText;
+        if (string.IsNullOrWhiteSpace(text)) return;
+        var (fields, list) = ResolveQuickAdd(text);
+        if (list is null || fields.Title.Length == 0)
+        {
+            QuickAddPreview = list is null ? "No list to add to" : "Add a title as well";
+            return;
+        }
+
+        if (await EditAsync(0, "Couldn't add the task", _ => Accounts.AddTaskAsync(list.Id, fields, LocalTimeZone), fromList: false))
+            QuickAddText = ""; // only once it's saved, so a failure doesn't lose what was typed
+    }
+
     /// <summary>The detail pane's task, or null when the pane is closed.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasDetail))]
@@ -311,7 +376,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void CloseDetail() => Detail = null;
 
-    private Task SaveFieldAsync(long itemId, Func<string, DateTimeOffset, string> edit) =>
+    private Task<bool> SaveFieldAsync(long itemId, Func<string, DateTimeOffset, string> edit) =>
         EditAsync(itemId, "Couldn't save the change", id => Accounts.EditTaskAsync(id, edit), fromList: false);
 
     /// <summary>"Repair": a series another app completed early reopens at its next date.</summary>
@@ -323,7 +388,7 @@ public sealed partial class MainViewModel : ObservableObject
         EditAsync(row.ItemId, "Couldn't update the task", id => Accounts.ConfirmSeriesEndedAsync(id));
 
     /// <summary>Saves a local edit, shows it, and asks for a sync soon (debounced) to send it.</summary>
-    private async Task EditAsync(long itemId, string failureTitle, Func<long, Task> edit, bool fromList = true)
+    private async Task<bool> EditAsync(long itemId, string failureTitle, Func<long, Task> edit, bool fromList = true)
     {
         try
         {
@@ -333,12 +398,12 @@ public sealed partial class MainViewModel : ObservableObject
         {
             // Read-only list, a conflict, or text that can't be edited. Refresh anyway, so a
             // checkbox the click toggled shows the real state again.
-            if (_detached) return;
+            if (_detached) return false;
             ShowStatus(InfoBarSeverity.Error, failureTitle, ex.Message, fromBackground: false);
             if (CurrentView is { } current) Show(current);
-            return;
+            return false;
         }
-        if (_detached) return;
+        if (_detached) return true;
         Load(); // rebuilds the sidebar counts, which re-shows the current view
 
         // An earlier "Next occurrence" note is about another task by now.
@@ -356,6 +421,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         if (fromList) Edited?.Invoke(this, itemId); // from the pane, focus stays where the user moved it
         _scheduler.Request(SyncTrigger.LocalChange);
+        return true;
     }
 
     private static bool IsOpen(StoredTask task) => task.Status is not ("COMPLETED" or "CANCELLED");

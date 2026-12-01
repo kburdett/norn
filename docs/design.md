@@ -279,17 +279,22 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 
 ### Quick add syntax
 
-Modeled on [Todoist Quick Add](https://www.todoist.com/help/todoist/features/use-task-quick-add-in-todoist-va4Lhpzz). Recognized tokens are highlighted as you type, and clicking a highlighted token turns it back into plain text.
+Modeled on [Todoist Quick Add](https://www.todoist.com/help/todoist/features/use-task-quick-add-in-todoist-va4Lhpzz), but deliberately small: a predictable grammar that works offline, with no model. Anything richer is Huginn's job (see below). A preview line under the box says what was understood and which list the task goes to, before Enter adds it.
 
 | Token | Example | Maps to |
 | --- | --- | --- |
-| Date / time | `fri 5pm`, `tomorrow` | DUE |
-| Recurrence | `every 2nd tue`, `every! 3 days` | RRULE; `every!` repeats from the completion date |
-| List | `#Homelab` | Task list; `#Account/List` when names clash across accounts |
+| Date / time | `today`, `tmr`, `fri`, `next week`, `in 3 days`, `dec 5`, `5 dec`, `2026-12-05`, each optionally with `5pm`, `5:30pm` or `at 17:00`; a time alone means today | DUE |
+| Recurrence | `daily`, `every 3 days`, `every other week`, `every mon, wed`, `every weekday`; `every!` repeats from the completion date | RRULE (and `X-NORN-REPEAT-FROM:COMPLETION`) |
+| List | `#Homelab`, `#Home Projects` | Task list (longest matching name) |
 | Category | `%Errands` (`@Errands` also accepted) | CATEGORIES |
 | Priority | `p1`, `p2`, `p3` | PRIORITY 1 / 5 / 9; no token = none |
-| Reminder | `!30 min before`, `!14:00` | VALARM |
-| `{date}` | `{mon}` | DTSTART (start date) |
+| `{date}` | `{mon}`, `{dec 10}` | DTSTART (start date) |
+
+- **Rules.** Tokens are whole words, and only the first date counts. A weekday means the next one after today ("fri" on a Friday is next week). A month name only counts next to a day number, so "May the fourth" stays text. `"Quoted text"` is never a token ("Call \"Sun Life\"").
+- **Defaults.** Without `#List`, the task goes in the list being viewed, else the first writable list. Added in Today, a task with no date is due today. Added in a category's view, it gets that category.
+- **Repeats.** A repeating task with no date starts at its first occurrence: today, or the next of its weekdays.
+- **Left to Huginn.** Ordinal repeats (`every 2nd tue`), reminders (`!30 min before`, M4) and `#Account/List`. When chat is configured, text quick add can't fully read could be handed to Huginn ("Ask Huginn"). Several tasks at once, fuzzy phrasing and bulk changes are the agent's strengths, not quick add's.
+- **Not built.** Highlighting tokens and clicking one to turn it back into text, replaced by the preview line.
 
 A start date is set only when one is given (`{date}`), with one exception: a **recurring** task with a due date but no start date gets its start date set to the due date, with the same value type (date-only or date and time), because RFC 5545 requires DTSTART on any recurring component. One-off tasks get no start date by default. Start dates are strict: a task whose start is in the future counts as not started (dimmed, and left out of Current), even when the start equals the due date.
 

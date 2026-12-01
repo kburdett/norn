@@ -1,0 +1,220 @@
+using System.Globalization;
+using Norn.Core.Ics;
+using Norn.Core.Tasks;
+
+namespace Norn.Core.Tests.Tasks;
+
+public class QuickAddTests
+{
+    /// <summary>Tuesday, Dec 1, 2026.</summary>
+    private static readonly DateOnly Today = new(2026, 12, 1);
+
+    private static readonly string[] Lists = ["Inbox", "Home Projects", "Homelab"];
+
+    private static QuickAddResult Parse(string text) => QuickAdd.Parse(text, Today, Lists);
+
+    private static TaskDate Day(int month, int day, int year = 2026) => new(new DateOnly(year, month, day));
+
+    [Fact]
+    public void PlainTextIsJustATitle()
+    {
+        var result = Parse("Pay water bill");
+        Assert.Equal("Pay water bill", result.Title);
+        Assert.Null(result.Due);
+        Assert.Null(result.Start);
+        Assert.Null(result.RecurrenceRule);
+        Assert.Null(result.List);
+        Assert.Empty(result.Categories);
+        Assert.Null(result.Priority);
+    }
+
+    [Fact]
+    public void TheDesignExample()
+    {
+        var result = Parse("Pay water bill fri #Inbox %Errands p2");
+
+        Assert.Equal("Pay water bill", result.Title);
+        Assert.Equal(Day(12, 4), result.Due);
+        Assert.Null(result.Start); // one-off tasks get no start date
+        Assert.Equal("Inbox", result.List);
+        Assert.Equal(["Errands"], result.Categories);
+        Assert.Equal(5, result.Priority);
+    }
+
+    [Theory]
+    [InlineData("today", 12, 1)]
+    [InlineData("tod", 12, 1)]
+    [InlineData("tomorrow", 12, 2)]
+    [InlineData("tmr", 12, 2)]
+    [InlineData("fri", 12, 4)]
+    [InlineData("friday", 12, 4)]
+    [InlineData("tue", 12, 8)] // today's weekday means next week, as in Todoist
+    [InlineData("next week", 12, 7)]
+    [InlineData("in 3 days", 12, 4)]
+    [InlineData("in 2 weeks", 12, 15)]
+    [InlineData("dec 5", 12, 5)]
+    [InlineData("5 dec", 12, 5)]
+    [InlineData("december 25th", 12, 25)]
+    [InlineData("2026-12-05", 12, 5)]
+    public void Days(string phrase, int month, int day)
+    {
+        var result = Parse($"Task {phrase}");
+        Assert.Equal("Task", result.Title);
+        Assert.Equal(Day(month, day), result.Due);
+    }
+
+    [Fact]
+    public void AMonthAndDayAlreadyPastIsNextYear() => Assert.Equal(Day(11, 3, 2027), Parse("Renew nov 3").Due);
+
+    [Theory]
+    [InlineData("fri 5pm", 17, 0)]
+    [InlineData("fri 5:30pm", 17, 30)]
+    [InlineData("fri 5 pm", 17, 0)]
+    [InlineData("fri at 17:00", 17, 0)]
+    [InlineData("fri 12am", 0, 0)]
+    [InlineData("fri 12pm", 12, 0)]
+    public void DaysWithTimes(string phrase, int hour, int minute)
+    {
+        var result = Parse($"Call {phrase}");
+        Assert.Equal("Call", result.Title);
+        Assert.Equal(new TaskDate(new DateOnly(2026, 12, 4), new TimeOnly(hour, minute)), result.Due);
+    }
+
+    [Fact]
+    public void ATimeAloneIsToday() => Assert.Equal(new TaskDate(Today, new TimeOnly(15, 0)), Parse("Standup 3pm").Due);
+
+    [Theory]
+    [InlineData("Buy 5 apples")]
+    [InlineData("May the fourth")]
+    [InlineData("Meet at noon")]
+    [InlineData("Read chapter 2026")]
+    public void WordsThatOnlyLookLikeDatesStayInTheTitle(string text)
+    {
+        var result = Parse(text);
+        Assert.Equal(text, result.Title);
+        Assert.Null(result.Due);
+    }
+
+    [Fact]
+    public void QuotedTextIsNeverATokenAndOnlyTheFirstDateCounts()
+    {
+        var result = Parse("Call \"Sun Life\" about the claim mon");
+        Assert.Equal("Call Sun Life about the claim", result.Title);
+        Assert.Equal(Day(12, 7), result.Due);
+
+        var twoDates = Parse("Move meeting mon to fri");
+        Assert.Equal("Move meeting to fri", twoDates.Title);
+        Assert.Equal(Day(12, 7), twoDates.Due);
+    }
+
+    [Theory]
+    [InlineData("daily", "FREQ=DAILY")]
+    [InlineData("weekly", "FREQ=WEEKLY")]
+    [InlineData("every day", "FREQ=DAILY")]
+    [InlineData("every 3 days", "FREQ=DAILY;INTERVAL=3")]
+    [InlineData("every other week", "FREQ=WEEKLY;INTERVAL=2")]
+    [InlineData("every month", "FREQ=MONTHLY")]
+    [InlineData("every year", "FREQ=YEARLY")]
+    [InlineData("every mon", "FREQ=WEEKLY;BYDAY=MO")]
+    [InlineData("every mon, wed and fri", "FREQ=WEEKLY;BYDAY=MO,WE,FR")]
+    [InlineData("every fri,mon", "FREQ=WEEKLY;BYDAY=MO,FR")]
+    [InlineData("every weekday", "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR")]
+    [InlineData("every weekend", "FREQ=WEEKLY;BYDAY=SA,SU")]
+    public void Repeats(string phrase, string rule)
+    {
+        var result = Parse($"Water plants {phrase}");
+        Assert.Equal("Water plants", result.Title);
+        Assert.Equal(rule, result.RecurrenceRule);
+        Assert.False(result.RepeatFromCompletion);
+    }
+
+    [Fact]
+    public void ARepeatWithoutADateStartsAtItsFirstOccurrenceWithStartEqualToDue()
+    {
+        var daily = Parse("Stretch every day");
+        Assert.Equal(new TaskDate(Today), daily.Due);
+        Assert.Equal(daily.Due, daily.Start);
+
+        // Today is Tuesday: "every tue" starts today, "every fri" this Friday.
+        Assert.Equal(new TaskDate(Today), Parse("Trash every tue").Due);
+        Assert.Equal(Day(12, 4), Parse("Report every fri").Due);
+    }
+
+    [Fact]
+    public void ARepeatWithATimeKeepsTheTimeOnStartAndDue()
+    {
+        var result = Parse("Standup every weekday 9:30am");
+        Assert.Equal(new TaskDate(Today, new TimeOnly(9, 30)), result.Due);
+        Assert.Equal(result.Due, result.Start);
+    }
+
+    [Fact]
+    public void RepeatAfterCompletion()
+    {
+        var result = Parse("Haircut every! 4 weeks");
+        Assert.Equal("FREQ=WEEKLY;INTERVAL=4", result.RecurrenceRule);
+        Assert.True(result.RepeatFromCompletion);
+    }
+
+    [Fact]
+    public void AnExplicitStartDate()
+    {
+        var result = Parse("Taxes {dec 10} dec 31");
+        Assert.Equal("Taxes", result.Title);
+        Assert.Equal(Day(12, 10), result.Start);
+        Assert.Equal(Day(12, 31), result.Due);
+    }
+
+    [Fact]
+    public void ListNamesCanSpanWordsAndTheLongestWins()
+    {
+        Assert.Equal("Home Projects", Parse("Fix shelf #home projects").List);
+        Assert.Equal("Fix shelf", Parse("Fix shelf #home projects").Title);
+        Assert.Equal("Homelab", Parse("Patch router #homelab").List);
+
+        var unknown = Parse("Fix #nothing");
+        Assert.Null(unknown.List);
+        Assert.Equal("Fix #nothing", unknown.Title);
+    }
+
+    [Fact]
+    public void CategoriesWithPercentOrAtAndPriorities()
+    {
+        var result = Parse("Groceries %Errands @Household %errands p1");
+        Assert.Equal(["Errands", "Household"], result.Categories);
+        Assert.Equal(1, result.Priority);
+        Assert.Equal(9, Parse("Someday p3").Priority);
+    }
+
+    [Fact]
+    public void ThePreviewSaysWhatWasUnderstood()
+    {
+        var result = Parse("Pay water bill fri 5pm every! month #Inbox %Errands p1");
+        Assert.Equal("Due Fri, Dec 4, 5:00 PM · Every month after completion · #Inbox · %Errands · High priority",
+            QuickAdd.Describe(result, Today, CultureInfo.GetCultureInfo("en-US")).Replace(' ', ' '));
+    }
+
+    [Fact]
+    public void ANewTaskFromQuickAddHasTheFields()
+    {
+        var result = Parse("Standup every weekday 9:30am %Work p1");
+        var ics = TaskEdits.NewTask("new@norn.invalid", result, "America/New_York", new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.FromHours(-5)));
+        var fields = IcsItemParser.Parse(ics).Task!;
+
+        Assert.Equal("Standup", fields.Summary);
+        Assert.Equal("2026-12-01T09:30:00", fields.Due!.Value);
+        Assert.Equal("America/New_York", fields.Due.TzId);
+        Assert.Equal(fields.Due, fields.Start);
+        Assert.Equal("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", fields.RecurrenceRule);
+        Assert.Equal(["Work"], fields.Categories);
+        Assert.Equal(1, fields.Priority);
+        Assert.Contains("BEGIN:VTIMEZONE", ics, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RepeatAfterCompletionIsWrittenAsNornsMarker()
+    {
+        var ics = TaskEdits.NewTask("new@norn.invalid", Parse("Haircut every! 4 weeks"), "America/New_York", DateTimeOffset.UtcNow);
+        Assert.Contains($"{TaskRecurrence.RepeatFromProperty}:COMPLETION", ics, StringComparison.Ordinal);
+    }
+}

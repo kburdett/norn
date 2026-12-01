@@ -34,6 +34,55 @@ public static class TaskEdits
         return IcsCodec.Serialize(calendar);
     }
 
+    /// <summary>
+    /// A new task with the fields quick add understood. Times are written in
+    /// <paramref name="localTimeZone"/> (an IANA ID) with its VTIMEZONE; a repeat rule needs a
+    /// start date (RFC 5545), which <see cref="Tasks.QuickAdd"/> supplies.
+    /// </summary>
+    public static string NewTask(string uid, Tasks.QuickAddResult fields, string localTimeZone, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(uid);
+        ArgumentNullException.ThrowIfNull(fields);
+        ArgumentException.ThrowIfNullOrEmpty(localTimeZone);
+        var stamp = Utc(now);
+        var calendar = new Calendar { ProductId = ProductId };
+        var todo = new Todo
+        {
+            Uid = uid,
+            Summary = fields.Title,
+            Status = "NEEDS-ACTION",
+            DtStamp = stamp,
+            Created = stamp,
+            LastModified = stamp,
+            Sequence = 0,
+        };
+        if (fields.Start is { } start) todo.DtStart = Written(calendar, start, localTimeZone, seconds: 0);
+        if (fields.Due is { } due) todo.Due = Written(calendar, due, localTimeZone, seconds: 0);
+        if (fields.RecurrenceRule is { } rule) todo.RecurrenceRule = new RecurrenceRule(rule);
+        if (fields.RepeatFromCompletion) todo.Properties.Add(new CalendarProperty(TaskRecurrence.RepeatFromProperty, "COMPLETION"));
+        if (fields.Priority is { } priority) todo.Priority = priority;
+        if (fields.Categories.Count > 0)
+        {
+            var property = new CalendarProperty("CATEGORIES");
+            foreach (var category in fields.Categories) property.AddValue(category);
+            todo.Properties.Add(property);
+        }
+        calendar.Todos.Add(todo);
+        return IcsCodec.Serialize(calendar);
+    }
+
+    /// <summary>
+    /// <paramref name="value"/> as a DATE, or as a time in <paramref name="zone"/>, adding that
+    /// zone's VTIMEZONE to the calendar if it isn't there yet (RFC 5545 requires one per TZID).
+    /// </summary>
+    private static CalDateTime Written(Calendar calendar, TaskDate value, string zone, int seconds)
+    {
+        if (value.Time is not { } time) return new CalDateTime(value.Day);
+        if (!calendar.TimeZones.Any(z => z.TzId == zone))
+            calendar.AddTimeZone(zone, value.Day.AddYears(-1).ToDateTime(TimeOnly.MinValue), includeHistoricalData: false);
+        return new CalDateTime(value.Day.ToDateTime(new TimeOnly(time.Hour, time.Minute, seconds)), zone);
+    }
+
     /// <summary>Sets the task's title.</summary>
     public static string Rename(string rawIcs, string summary, DateTimeOffset now) =>
         Edit(rawIcs, now, todo => todo.Summary = summary);
@@ -100,19 +149,13 @@ public static class TaskEdits
         var existing = name == "DUE" ? todo.Due : todo.DtStart;
 
         CalDateTime? written = null;
-        if (value is { Time: null } dateOnly)
+        if (value is not null)
         {
-            written = new CalDateTime(dateOnly.Day);
-        }
-        else if (value is { Time: { } time } timed)
-        {
-            // Same time of day as before: keep the original seconds.
-            var seconds = existing is { HasTime: true } old && TimeOnly.FromTimeSpan(old.Value.TimeOfDay) is var t
+            // Same time of day as before: keep the original seconds. A zoned time keeps its zone.
+            var seconds = value.Time is { } time && existing is { HasTime: true } old && TimeOnly.FromTimeSpan(old.Value.TimeOfDay) is var t
                 && t.Hour == time.Hour && t.Minute == time.Minute ? t.Second : 0;
             var zone = existing is { HasTime: true, IsUtc: false, TzId: { } keep } ? keep : localTimeZone;
-            written = new CalDateTime(timed.Day.ToDateTime(new TimeOnly(time.Hour, time.Minute, seconds)), zone);
-            if (!calendar.TimeZones.Any(z => z.TzId == zone))
-                calendar.AddTimeZone(zone, timed.Day.AddYears(-1).ToDateTime(TimeOnly.MinValue), includeHistoricalData: false);
+            written = Written(calendar, value, zone, seconds);
         }
 
         if (name == "DUE")

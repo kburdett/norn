@@ -159,6 +159,29 @@ public sealed partial class MainWindow : Window
 
     private async void OnAddAccountClick(object sender, RoutedEventArgs e) => await AddAccountAsync();
 
+    // ---- Quick add ----
+
+    private void OnNewTaskInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (!ViewModel.CanQuickAdd) return;
+        args.Handled = true;
+        QuickAddBox.Focus(FocusState.Keyboard);
+    }
+
+    private async void OnQuickAddKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Enter)
+        {
+            e.Handled = true;
+            await ViewModel.QuickAddAsync(); // focus stays in the box, ready for the next task
+        }
+        else if (e.Key == Windows.System.VirtualKey.Escape && ViewModel.QuickAddText.Length > 0)
+        {
+            e.Handled = true;
+            ViewModel.QuickAddText = "";
+        }
+    }
+
     // ---- Detail pane ----
 
     /// <summary>Set while the window changes the list's selection itself (not the user picking a task).</summary>
