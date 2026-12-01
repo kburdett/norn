@@ -14,4 +14,9 @@ internal static class Bind
     public static Visibility CollapsedIf(bool value) => value ? Visibility.Collapsed : Visibility.Visible;
 
     public static bool Not(bool value) => !value;
+
+    public static bool Both(bool a, bool b) => a && b;
+
+    /// <summary>"List: Inbox"; empty when there's no value.</summary>
+    public static string Prefix(string prefix, string? value) => string.IsNullOrEmpty(value) ? "" : prefix + value;
 }

@@ -38,6 +38,98 @@ public static class TaskEdits
     public static string Rename(string rawIcs, string summary, DateTimeOffset now) =>
         Edit(rawIcs, now, todo => todo.Summary = summary);
 
+    /// <summary>Sets the task's description (notes); empty removes it.</summary>
+    public static string SetDescription(string rawIcs, string? description, DateTimeOffset now) =>
+        Edit(rawIcs, now, todo =>
+        {
+            if (string.IsNullOrEmpty(description)) RemoveAll(todo, "DESCRIPTION");
+            else todo.Description = description;
+        });
+
+    /// <summary>
+    /// Sets PRIORITY (RFC 5545: 1 highest … 9 lowest, 0 none). Null or 0 removes it, as Tasks.org
+    /// leaves "no priority".
+    /// </summary>
+    public static string SetPriority(string rawIcs, int? priority, DateTimeOffset now)
+    {
+        if (priority is < 0 or > 9) throw new ArgumentOutOfRangeException(nameof(priority), priority, "PRIORITY is 0 to 9.");
+        return Edit(rawIcs, now, todo =>
+        {
+            if (priority is null or 0) RemoveAll(todo, "PRIORITY");
+            else todo.Priority = priority.Value;
+        });
+    }
+
+    /// <summary>Replaces the task's categories (one CATEGORIES property; empty removes them).</summary>
+    public static string SetCategories(string rawIcs, IReadOnlyList<string> categories, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(categories);
+        var cleaned = categories.Select(c => c.Trim()).Where(c => c.Length > 0).Distinct(StringComparer.CurrentCultureIgnoreCase).ToList();
+        return Edit(rawIcs, now, todo =>
+        {
+            // Other clients may have split them over several CATEGORIES lines; replace them all.
+            RemoveAll(todo, "CATEGORIES");
+            if (cleaned.Count > 0)
+            {
+                var property = new Ical.Net.CalendarProperty("CATEGORIES");
+                foreach (var category in cleaned) property.AddValue(category);
+                todo.Properties.Add(property);
+            }
+        });
+    }
+
+    /// <summary>Sets or clears DUE. See <see cref="SetDate"/>.</summary>
+    public static string SetDue(string rawIcs, TaskDate? due, string localTimeZone, DateTimeOffset now) =>
+        SetDate(rawIcs, "DUE", due, localTimeZone, now);
+
+    /// <summary>Sets or clears DTSTART. See <see cref="SetDate"/>.</summary>
+    public static string SetStart(string rawIcs, TaskDate? start, string localTimeZone, DateTimeOffset now) =>
+        SetDate(rawIcs, "DTSTART", start, localTimeZone, now);
+
+    /// <summary>
+    /// A date with no time is written as a DATE. A time is written in the zone the property
+    /// already had, or else in <paramref name="localTimeZone"/> (an IANA ID such as
+    /// <c>America/New_York</c>), with its VTIMEZONE added as RFC 5545 requires. Keeping the
+    /// time of day unchanged keeps its seconds too (Tasks.org writes due times with :01).
+    /// </summary>
+    private static string SetDate(string rawIcs, string name, TaskDate? value, string localTimeZone, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(localTimeZone);
+        var calendar = IcsCodec.Parse(rawIcs);
+        var todo = MainTodo(calendar);
+        var existing = name == "DUE" ? todo.Due : todo.DtStart;
+
+        CalDateTime? written = null;
+        if (value is { Time: null } dateOnly)
+        {
+            written = new CalDateTime(dateOnly.Day);
+        }
+        else if (value is { Time: { } time } timed)
+        {
+            // Same time of day as before: keep the original seconds.
+            var seconds = existing is { HasTime: true } old && TimeOnly.FromTimeSpan(old.Value.TimeOfDay) is var t
+                && t.Hour == time.Hour && t.Minute == time.Minute ? t.Second : 0;
+            var zone = existing is { HasTime: true, IsUtc: false, TzId: { } keep } ? keep : localTimeZone;
+            written = new CalDateTime(timed.Day.ToDateTime(new TimeOnly(time.Hour, time.Minute, seconds)), zone);
+            if (!calendar.TimeZones.Any(z => z.TzId == zone))
+                calendar.AddTimeZone(zone, timed.Day.AddYears(-1).ToDateTime(TimeOnly.MinValue), includeHistoricalData: false);
+        }
+
+        if (name == "DUE")
+        {
+            if (written is null) RemoveAll(todo, "DUE");
+            else todo.Due = written;
+        }
+        else
+        {
+            if (written is null) RemoveAll(todo, "DTSTART");
+            else todo.DtStart = written;
+        }
+
+        Stamp(todo, now);
+        return IcsCodec.Serialize(calendar);
+    }
+
     /// <summary>
     /// Completes the task. A one-off task is marked completed; a recurring one advances to its
     /// next occurrence, or, on its last, completes the series (<see cref="TaskRecurrence"/>).
@@ -122,8 +214,14 @@ public static class TaskEdits
     private static void MarkOpen(Todo todo)
     {
         todo.Status = "NEEDS-ACTION";
-        todo.Properties.Remove("COMPLETED");
-        todo.Properties.Remove("PERCENT-COMPLETE");
+        RemoveAll(todo, "COMPLETED");
+        RemoveAll(todo, "PERCENT-COMPLETE");
+    }
+
+    /// <summary>Removes every property with this name (Ical.Net's Remove(name) takes only one).</summary>
+    private static void RemoveAll(Todo todo, string name)
+    {
+        foreach (var property in todo.Properties.Where(p => p.Name == name).ToList()) todo.Properties.Remove(property);
     }
 
     private static Todo MainTodo(Calendar calendar) =>
@@ -135,10 +233,15 @@ public static class TaskEdits
         var calendar = IcsCodec.Parse(rawIcs);
         var todo = MainTodo(calendar);
         change(todo);
+        Stamp(todo, now);
+        return IcsCodec.Serialize(calendar);
+    }
+
+    private static void Stamp(Todo todo, DateTimeOffset now)
+    {
         todo.Sequence++;
         todo.DtStamp = Utc(now);
         todo.LastModified = Utc(now);
-        return IcsCodec.Serialize(calendar);
     }
 
     private static CalDateTime Utc(DateTimeOffset value)

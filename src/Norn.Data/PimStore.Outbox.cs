@@ -48,6 +48,14 @@ public sealed record OutboxSummary(
 /// </summary>
 public sealed record ConflictVersions(string? BaseIcs, string LocalIcs, string? ServerETag, string? ServerIcs, string Reason);
 
+/// <summary>One task as the detail pane shows it.</summary>
+/// <param name="Task">The parsed fields; null if the text couldn't be read (see <paramref name="ParseError"/>).</param>
+public sealed record TaskDetail(long ItemId, TaskFields? Task, string ListName, bool IsReadOnly, string LocalState, string? ParseError)
+{
+    /// <summary>The pane can change it: a writable list, readable text, and no conflict waiting.</summary>
+    public bool IsEditable => !IsReadOnly && Task is not null && LocalState is not ("conflict" or "deleted");
+}
+
 /// <summary>An item Norn holds, located by UID.</summary>
 public sealed record StoredItem(long Id, long CalendarId, string ListName, string Href, string? ETag, string? Uid, string RawIcs, string LocalState);
 
@@ -158,6 +166,43 @@ public sealed partial class PimStore
         var completion = TaskEdits.Complete(item.RawIcs, now);
         RecordAdvance(item, completion.Ics, reopenSubtasks: completion.Outcome == CompletionOutcome.Advanced, now);
         return completion.Outcome;
+    }
+
+    /// <summary>
+    /// Applies an edit to the task's current text (a <see cref="TaskEdits"/> method) and records
+    /// it. Edits are made to whatever text is stored now, so a field changed in the detail pane
+    /// never overwrites other fields a sync brought in since the pane opened.
+    /// </summary>
+    public void EditTask(long itemId, Func<string, string> edit)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        RecordLocalEdit(itemId, edit(GetItem(itemId).RawIcs));
+    }
+
+    /// <summary>Everything the detail pane shows about one task, or null if it's gone.</summary>
+    public TaskDetail? GetTaskDetail(long itemId)
+    {
+        using var command = Command("""
+            SELECT i.raw_ics, i.local_state, i.parse_error, c.read_only, COALESCE(c.display_name, c.href)
+            FROM items i JOIN collections c ON c.id = i.collection_id
+            WHERE i.id = $id AND i.local_state <> 'deleted'
+            """, ("$id", itemId));
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+        var parseError = NullableString(reader, 2);
+        TaskFields? fields = null;
+        if (parseError is null)
+        {
+            try
+            {
+                fields = IcsItemParser.Parse(reader.GetString(0)).Task;
+            }
+            catch (FormatException ex)
+            {
+                parseError = ex.Message;
+            }
+        }
+        return new TaskDetail(itemId, fields, reader.GetString(4), reader.GetInt64(3) != 0, reader.GetString(1), parseError);
     }
 
     /// <summary>

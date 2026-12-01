@@ -45,6 +45,12 @@
         </NavigationViewItem>
       </NavigationView.FooterMenuItems>
 
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+
       <Grid Padding="32,16,32,0" RowSpacing="4">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
@@ -92,8 +98,8 @@
                   Visibility="{x:Bind local:Bind.CollapsedIf(ViewModel.HasAccounts), Mode=OneWay}" />
         </StackPanel>
 
-        <ListView x:Name="TaskList" Grid.Row="3" Grid.ColumnSpan="2" Margin="-12,12,-12,0" SelectionMode="None"
-                  ItemsSource="{x:Bind ViewModel.Tasks}" AutomationProperties.Name="Tasks">
+        <ListView x:Name="TaskList" Grid.Row="3" Grid.ColumnSpan="2" Margin="-12,12,-12,0" SelectionMode="Single"
+                  SelectionChanged="OnTaskSelectionChanged" ItemsSource="{x:Bind ViewModel.Tasks}" AutomationProperties.Name="Tasks">
           <ListView.ItemTemplate>
             <DataTemplate x:DataType="vm:TaskRowViewModel">
               <Grid Padding="{x:Bind Indent}" MinHeight="48" ColumnSpacing="8" Opacity="{x:Bind Opacity}">
@@ -148,6 +154,104 @@
             </DataTemplate>
           </ListView.ItemTemplate>
         </ListView>
+      </Grid>
+
+      <!-- Detail pane (design: "Detail pane"): opens on the right for the selected task. Each
+           field saves when focus leaves it (or on Enter); Esc or the close button hides it. -->
+      <Border Grid.Column="1" Width="380" BorderThickness="1,0,0,0"
+              Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+              Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasDetail), Mode=OneWay}">
+        <Border.KeyboardAccelerators>
+          <KeyboardAccelerator Key="Escape" Invoked="OnDetailEscape" />
+        </Border.KeyboardAccelerators>
+        <ScrollViewer>
+          <StackPanel x:Name="DetailPanel" Padding="20,16,20,24" Spacing="14" AutomationProperties.Name="Task details">
+            <Grid>
+              <TextBlock Text="Details" Style="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center" />
+              <Button HorizontalAlignment="Right" Click="OnDetailCloseClick" Padding="6" Background="Transparent" BorderThickness="0"
+                      ToolTipService.ToolTip="Close (Esc)" AutomationProperties.Name="Close details">
+                <SymbolIcon Symbol="Cancel" />
+              </Button>
+            </Grid>
+
+            <InfoBar IsOpen="{x:Bind ViewModel.Detail.HasReadOnlyReason, Mode=OneWay, FallbackValue=False}" IsClosable="False"
+                     Severity="Warning" Message="{x:Bind ViewModel.Detail.ReadOnlyReason, Mode=OneWay}" />
+            <InfoBar IsOpen="{x:Bind ViewModel.Detail.HasProblem, Mode=OneWay, FallbackValue=False}" IsClosable="False"
+                     Severity="Error" Message="{x:Bind ViewModel.Detail.Problem, Mode=OneWay}" />
+
+            <TextBox x:Name="DetailTitle" Header="Title" Text="{x:Bind ViewModel.Detail.Title, Mode=OneWay}"
+                     IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}" TextWrapping="Wrap"
+                     LostFocus="OnDetailTitleLostFocus" KeyDown="OnDetailTitleKeyDown" />
+
+            <!-- Start and due, each a day and an optional time (stacked: the time picker needs the width). -->
+            <StackPanel Spacing="4">
+              <CalendarDatePicker Header="Start" PlaceholderText="No start date" HorizontalAlignment="Stretch"
+                                  Date="{x:Bind ViewModel.Detail.StartDate, Mode=OneWay}" DateChanged="OnStartDateChanged"
+                                  IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}" />
+              <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TimePicker MinWidth="0" HorizontalAlignment="Stretch" SelectedTime="{x:Bind ViewModel.Detail.StartTime, Mode=OneWay}"
+                            SelectedTimeChanged="OnStartTimeChanged" AutomationProperties.Name="Start time"
+                            IsEnabled="{x:Bind local:Bind.Both(ViewModel.Detail.IsEditable, ViewModel.Detail.HasStartDate), Mode=OneWay, FallbackValue=False}" />
+                <HyperlinkButton Grid.Column="1" Content="No time" Click="OnClearStartTimeClick" AutomationProperties.Name="No start time"
+                                 Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasStartTime), Mode=OneWay, FallbackValue=Collapsed}" />
+                <HyperlinkButton Grid.Column="2" Content="No date" Click="OnClearStartClick" AutomationProperties.Name="No start date"
+                                 Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasStartDate), Mode=OneWay, FallbackValue=Collapsed}" />
+              </Grid>
+            </StackPanel>
+            <StackPanel Spacing="4">
+              <CalendarDatePicker Header="Due" PlaceholderText="No due date" HorizontalAlignment="Stretch"
+                                  Date="{x:Bind ViewModel.Detail.DueDate, Mode=OneWay}" DateChanged="OnDueDateChanged"
+                                  IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}" />
+              <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TimePicker MinWidth="0" HorizontalAlignment="Stretch" SelectedTime="{x:Bind ViewModel.Detail.DueTime, Mode=OneWay}"
+                            SelectedTimeChanged="OnDueTimeChanged" AutomationProperties.Name="Due time"
+                            IsEnabled="{x:Bind local:Bind.Both(ViewModel.Detail.IsEditable, ViewModel.Detail.HasDueDate), Mode=OneWay, FallbackValue=False}" />
+                <HyperlinkButton Grid.Column="1" Content="No time" Click="OnClearDueTimeClick" AutomationProperties.Name="No due time"
+                                 Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasDueTime), Mode=OneWay, FallbackValue=Collapsed}" />
+                <HyperlinkButton Grid.Column="2" Content="No date" Click="OnClearDueClick" AutomationProperties.Name="No due date"
+                                 Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasDueDate), Mode=OneWay, FallbackValue=Collapsed}" />
+              </Grid>
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Spacing="8"
+                        Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasRepeat), Mode=OneWay, FallbackValue=Collapsed}">
+              <FontIcon Glyph="&#xE8EE;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+              <TextBlock Text="{x:Bind ViewModel.Detail.RepeatText, Mode=OneWay}" TextWrapping="Wrap"
+                         AutomationProperties.Name="{x:Bind local:Bind.Prefix('Repeats: ', ViewModel.Detail.RepeatText), Mode=OneWay}" />
+            </StackPanel>
+
+            <ComboBox Header="Priority" HorizontalAlignment="Stretch" SelectedIndex="{x:Bind ViewModel.Detail.PriorityIndex, Mode=OneWay}"
+                      SelectionChanged="OnPriorityChanged"
+                      IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
+              <ComboBoxItem Content="None" />
+              <ComboBoxItem Content="High" />
+              <ComboBoxItem Content="Medium" />
+              <ComboBoxItem Content="Low" />
+            </ComboBox>
+
+            <TextBox Header="Categories" PlaceholderText="Separate with commas" Text="{x:Bind ViewModel.Detail.Categories, Mode=OneWay}"
+                     IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}"
+                     LostFocus="OnDetailCategoriesLostFocus" KeyDown="OnDetailCategoriesKeyDown" />
+
+            <TextBox Header="Notes" PlaceholderText="Add notes" Text="{x:Bind ViewModel.Detail.Description, Mode=OneWay}"
+                     IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}"
+                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120" LostFocus="OnDetailDescriptionLostFocus" />
+
+            <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Text="{x:Bind local:Bind.Prefix('List: ', ViewModel.Detail.ListName), Mode=OneWay}" />
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
       </Grid>
     </NavigationView>
   </Grid>

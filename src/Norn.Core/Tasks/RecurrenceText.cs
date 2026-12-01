@@ -1,0 +1,96 @@
+using System.Globalization;
+
+namespace Norn.Core.Tasks;
+
+/// <summary>
+/// Describes an RRULE in words for the detail pane: "Every 2 weeks on Mon, Thu", "Every month on
+/// the 2nd Tue · until Dec 31, 2026". English sentences, with day and month names from the culture.
+/// </summary>
+public static class RecurrenceText
+{
+    /// <summary>The rule in words, or the rule itself if it uses parts this doesn't describe.</summary>
+    public static string Describe(string? rrule, CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(culture);
+        if (string.IsNullOrWhiteSpace(rrule)) return "";
+        var parts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in rrule.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = pair.IndexOf('=', StringComparison.Ordinal);
+            if (eq <= 0) return rrule;
+            parts[pair[..eq]] = pair[(eq + 1)..];
+        }
+
+        var known = new HashSet<string>(["FREQ", "INTERVAL", "BYDAY", "BYMONTHDAY", "BYMONTH", "COUNT", "UNTIL", "WKST"], StringComparer.OrdinalIgnoreCase);
+        if (!parts.TryGetValue("FREQ", out var freq) || parts.Keys.Any(k => !known.Contains(k))) return rrule;
+
+        var interval = parts.TryGetValue("INTERVAL", out var i) && int.TryParse(i, CultureInfo.InvariantCulture, out var n) && n > 1 ? n : 1;
+        var unit = freq.ToUpperInvariant() switch
+        {
+            "MINUTELY" => "minute",
+            "HOURLY" => "hour",
+            "DAILY" => "day",
+            "WEEKLY" => "week",
+            "MONTHLY" => "month",
+            "YEARLY" => "year",
+            _ => null,
+        };
+        if (unit is null) return rrule;
+
+        var text = interval == 1 ? $"Every {unit}" : $"Every {interval} {unit}s";
+
+        if (parts.TryGetValue("BYMONTH", out var months))
+        {
+            var names = months.Split(',').Select(m => int.TryParse(m, CultureInfo.InvariantCulture, out var mm) && mm is >= 1 and <= 12
+                ? culture.DateTimeFormat.GetAbbreviatedMonthName(mm) : null).ToList();
+            if (names.Contains(null)) return rrule;
+            text += " in " + string.Join(", ", names);
+        }
+
+        if (parts.TryGetValue("BYDAY", out var days))
+        {
+            var described = days.Split(',').Select(d => Day(d, culture)).ToList();
+            if (described.Contains(null)) return rrule;
+            var ordinal = described.Count == 1 && (char.IsDigit(described[0]![0]) || described[0]!.StartsWith("last", StringComparison.Ordinal));
+            text += " on " + (ordinal ? "the " : "") + string.Join(", ", described);
+        }
+
+        if (parts.TryGetValue("BYMONTHDAY", out var monthDays))
+        {
+            var described = monthDays.Split(',').Select(d => int.TryParse(d, CultureInfo.InvariantCulture, out var md) && md != 0 && Math.Abs(md) <= 31
+                ? (md == -1 ? "last day" : md < 0 ? $"{Ordinal(-md)} to last day" : Ordinal(md)) : null).ToList();
+            if (described.Contains(null)) return rrule;
+            text += " on the " + string.Join(", ", described);
+        }
+
+        // Tasks.org counts COUNT from the current occurrence (it's decremented on each completion).
+        if (parts.TryGetValue("COUNT", out var c) && int.TryParse(c, CultureInfo.InvariantCulture, out var count))
+            text += count == 1 ? " · last time" : $" · {count} times left";
+
+        if (parts.TryGetValue("UNTIL", out var until) && until.Length >= 8
+            && DateOnly.TryParseExact(until[..8], "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var end))
+            text += " · until " + end.ToString(culture.DateTimeFormat.ShortDatePattern, culture);
+
+        return text;
+    }
+
+    /// <summary>"Mon", or "2nd Tue" / "last Fri" for an ordinal BYDAY.</summary>
+    private static string? Day(string value, CultureInfo culture)
+    {
+        if (value.Length < 2) return null;
+        var code = value[^2..].ToUpperInvariant();
+        var index = Array.IndexOf(["SU", "MO", "TU", "WE", "TH", "FR", "SA"], code);
+        if (index < 0) return null;
+        var name = culture.DateTimeFormat.AbbreviatedDayNames[index];
+        var prefix = value[..^2];
+        if (prefix.Length == 0) return name;
+        if (!int.TryParse(prefix, CultureInfo.InvariantCulture, out var ordinal) || ordinal == 0) return null;
+        return ordinal == -1 ? $"last {name}" : ordinal < 0 ? $"{Ordinal(-ordinal)} to last {name}" : $"{Ordinal(ordinal)} {name}";
+    }
+
+    private static string Ordinal(int n) => (n % 100) switch
+    {
+        11 or 12 or 13 => $"{n}th",
+        _ => (n % 10) switch { 1 => $"{n}st", 2 => $"{n}nd", 3 => $"{n}rd", _ => $"{n}th" },
+    };
+}

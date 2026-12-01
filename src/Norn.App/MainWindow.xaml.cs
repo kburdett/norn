@@ -32,6 +32,7 @@ public sealed partial class MainWindow : Window
 
         ViewModel.ListsChanged += (_, _) => BuildSidebar();
         ViewModel.Edited += OnEdited;
+        ViewModel.RowsReplaced += (_, _) => ReselectDetailRow();
         ViewModel.Load();
     }
 
@@ -157,6 +158,125 @@ public sealed partial class MainWindow : Window
     }
 
     private async void OnAddAccountClick(object sender, RoutedEventArgs e) => await AddAccountAsync();
+
+    // ---- Detail pane ----
+
+    /// <summary>Set while the window changes the list's selection itself (not the user picking a task).</summary>
+    private bool _reselecting;
+
+    private void OnTaskSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        // A refresh replaces the rows, which clears the selection; that doesn't close the pane.
+        if (_reselecting || TaskList.SelectedItem is not TaskRowViewModel row) return;
+        ViewModel.OpenDetail(row.ItemId);
+    }
+
+    /// <summary>Highlights the detail pane's task again after the rows were rebuilt.</summary>
+    private void ReselectDetailRow()
+    {
+        _reselecting = true;
+        try
+        {
+            TaskList.SelectedItem = ViewModel.Detail is { } detail
+                ? ViewModel.Tasks.FirstOrDefault(t => t.ItemId == detail.ItemId)
+                : null;
+        }
+        finally
+        {
+            _reselecting = false;
+        }
+    }
+
+    private void CloseDetail()
+    {
+        ViewModel.CloseDetail();
+        ReselectDetailRow();
+        TaskList.Focus(FocusState.Keyboard);
+    }
+
+    private void OnDetailCloseClick(object sender, RoutedEventArgs e) => CloseDetail();
+
+    private void OnDetailEscape(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        CloseDetail();
+    }
+
+    private async void OnDetailTitleLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.Detail is { } detail && sender is TextBox box) await detail.CommitTitleAsync(box.Text);
+    }
+
+    private async void OnDetailTitleKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key != Windows.System.VirtualKey.Enter || ViewModel.Detail is not { } detail || sender is not TextBox box) return;
+        e.Handled = true;
+        await detail.CommitTitleAsync(box.Text);
+    }
+
+    private async void OnDetailCategoriesLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.Detail is { } detail && sender is TextBox box) await detail.CommitCategoriesAsync(box.Text);
+    }
+
+    private async void OnDetailCategoriesKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key != Windows.System.VirtualKey.Enter || ViewModel.Detail is not { } detail || sender is not TextBox box) return;
+        e.Handled = true;
+        await detail.CommitCategoriesAsync(box.Text);
+    }
+
+    private async void OnDetailDescriptionLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.Detail is { } detail && sender is TextBox box) await detail.CommitDescriptionAsync(box.Text);
+    }
+
+    private async void OnPriorityChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ViewModel.Detail is { } detail && sender is ComboBox box) await detail.CommitPriorityAsync(box.SelectedIndex);
+    }
+
+    private async void OnDueDateChanged(CalendarDatePicker sender, CalendarDatePickerDateChangedEventArgs args)
+    {
+        if (ViewModel.Detail is { } detail) await detail.PickDueDateAsync(args.NewDate);
+    }
+
+    private async void OnDueTimeChanged(TimePicker sender, TimePickerSelectedValueChangedEventArgs args)
+    {
+        if (ViewModel.Detail is { } detail) await detail.PickDueTimeAsync(args.NewTime);
+    }
+
+    private async void OnStartDateChanged(CalendarDatePicker sender, CalendarDatePickerDateChangedEventArgs args)
+    {
+        if (ViewModel.Detail is { } detail) await detail.PickStartDateAsync(args.NewDate);
+    }
+
+    private async void OnStartTimeChanged(TimePicker sender, TimePickerSelectedValueChangedEventArgs args)
+    {
+        if (ViewModel.Detail is { } detail) await detail.PickStartTimeAsync(args.NewTime);
+    }
+
+    private async void OnClearDueClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.Detail is { } detail) await detail.ClearDueAsync();
+    }
+
+    private async void OnClearStartClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.Detail is { } detail) await detail.ClearStartAsync();
+    }
+
+    private async void OnClearDueTimeClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.Detail is { } detail) await detail.PickDueTimeAsync(null);
+    }
+
+    private async void OnClearStartTimeClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.Detail is { } detail) await detail.PickStartTimeAsync(null);
+    }
+
+    // ---- Task rows ----
 
     private async void OnCheckBoxClick(object sender, RoutedEventArgs e)
     {

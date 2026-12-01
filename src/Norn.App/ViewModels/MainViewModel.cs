@@ -151,6 +151,8 @@ public sealed partial class MainViewModel : ObservableObject
                 ? "This account has no task lists yet."
                 : "No accounts yet. Add a CalDAV account, such as Nextcloud, to see your tasks.";
         }
+        // The pane's task may have been deleted on the server by the sync that caused this reload.
+        if (Detail is { } shown && _store.GetTaskDetail(shown.ItemId) is null) Detail = null;
         ListsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -255,7 +257,11 @@ public sealed partial class MainViewModel : ObservableObject
             else Tasks.Add(rows[i]);
         }
         while (Tasks.Count > rows.Count) Tasks.RemoveAt(Tasks.Count - 1);
+        RowsReplaced?.Invoke(this, EventArgs.Empty);
     }
+
+    /// <summary>Raised after the rows are rebuilt (the window reselects the detail pane's task).</summary>
+    public event EventHandler? RowsReplaced;
 
     /// <summary>Raised after an edit has been saved and shown, with the task it was made to (for keyboard focus).</summary>
     public event EventHandler<long>? Edited;
@@ -269,9 +275,9 @@ public sealed partial class MainViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(row);
         if (row.IsCompleted)
-            return EditAsync(row, "Couldn't uncheck the task", id => Accounts.ReopenTaskAsync(id));
+            return EditAsync(row.ItemId, "Couldn't uncheck the task", id => Accounts.ReopenTaskAsync(id));
 
-        return EditAsync(row, "Couldn't complete the task", async id =>
+        return EditAsync(row.ItemId, "Couldn't complete the task", async id =>
         {
             if (await Accounts.CompleteTaskAsync(id) == CompletionOutcome.Advanced)
                 _advancedTitle = row.Title;
@@ -281,21 +287,47 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The repeating task just completed, to say where it went once the list has reloaded.</summary>
     private string? _advancedTitle;
 
+    /// <summary>The detail pane's task, or null when the pane is closed.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDetail))]
+    public partial TaskDetailViewModel? Detail { get; set; }
+
+    public bool HasDetail => Detail is not null;
+
+    /// <summary>The zone new times are written in: the computer's, as an IANA ID (what CalDAV clients expect).</summary>
+    private static readonly string LocalTimeZone =
+        TimeZoneInfo.Local.HasIanaId ? TimeZoneInfo.Local.Id
+        : TimeZoneInfo.TryConvertWindowsIdToIanaId(TimeZoneInfo.Local.Id, out var iana) ? iana
+        : "UTC";
+
+    /// <summary>Opens the detail pane on a task (reading it fresh from the store).</summary>
+    public void OpenDetail(long itemId)
+    {
+        if (Detail?.ItemId == itemId) return;
+        Detail = _store.GetTaskDetail(itemId) is { } detail
+            ? new TaskDetailViewModel(detail, SaveFieldAsync, LocalTimeZone, CultureInfo.CurrentCulture)
+            : null;
+    }
+
+    public void CloseDetail() => Detail = null;
+
+    private Task SaveFieldAsync(long itemId, Func<string, DateTimeOffset, string> edit) =>
+        EditAsync(itemId, "Couldn't save the change", id => Accounts.EditTaskAsync(id, edit), fromList: false);
+
     /// <summary>"Repair": a series another app completed early reopens at its next date.</summary>
     public Task RepairEarlyCompletionAsync(TaskRowViewModel row) =>
-        EditAsync(row, "Couldn't repair the task", id => Accounts.RepairEarlyCompletionAsync(id));
+        EditAsync(row.ItemId, "Couldn't repair the task", id => Accounts.RepairEarlyCompletionAsync(id));
 
     /// <summary>"Ended on purpose": the series stays completed and stops being flagged.</summary>
     public Task ConfirmSeriesEndedAsync(TaskRowViewModel row) =>
-        EditAsync(row, "Couldn't update the task", id => Accounts.ConfirmSeriesEndedAsync(id));
+        EditAsync(row.ItemId, "Couldn't update the task", id => Accounts.ConfirmSeriesEndedAsync(id));
 
     /// <summary>Saves a local edit, shows it, and asks for a sync soon (debounced) to send it.</summary>
-    private async Task EditAsync(TaskRowViewModel row, string failureTitle, Func<long, Task> edit)
+    private async Task EditAsync(long itemId, string failureTitle, Func<long, Task> edit, bool fromList = true)
     {
-        ArgumentNullException.ThrowIfNull(row);
         try
         {
-            await edit(row.ItemId);
+            await edit(itemId);
         }
         catch (Exception ex) when (ex is InvalidOperationException or FormatException)
         {
@@ -316,13 +348,13 @@ public sealed partial class MainViewModel : ObservableObject
             // Say where it went, even when that takes it out of this view (e.g. Today).
             _advancedTitle = null;
             var now = _clock.GetLocalNow();
-            var moved = _store.GetTasks().FirstOrDefault(t => t.ItemId == row.ItemId);
+            var moved = _store.GetTasks().FirstOrDefault(t => t.ItemId == itemId);
             var due = moved is null ? null : Norn.Core.Tasks.DueText.Describe(moved.Due, moved.DueUtc, now, CultureInfo.CurrentCulture);
             ShowStatus(InfoBarSeverity.Informational, "Next occurrence",
                 due is null ? $"“{title}” moved on to its next date." : $"“{title}” is next due {due.Text}.",
                 fromBackground: false);
         }
-        Edited?.Invoke(this, row.ItemId);
+        if (fromList) Edited?.Invoke(this, itemId); // from the pane, focus stays where the user moved it
         _scheduler.Request(SyncTrigger.LocalChange);
     }
 

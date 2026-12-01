@@ -1,0 +1,95 @@
+using Norn.Core.Ics;
+
+namespace Norn.Core.Tests.Ics;
+
+/// <summary>The field edits the detail pane makes.</summary>
+public class TaskFieldEditsTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours(-5));
+    private const string Zone = "America/New_York";
+
+    private static string Task(params string[] lines) => string.Join("\r\n", [
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Tasks.org//EN",
+        "BEGIN:VTODO", "UID:t@norn.invalid", "DTSTAMP:20261127T200000Z", "SEQUENCE:1", "SUMMARY:Test",
+        "STATUS:NEEDS-ACTION", "X-TASKS-ORG:keep", .. lines, "END:VTODO", "END:VCALENDAR", ""]);
+
+    private static string? Line(string ics, string name) =>
+        ics.Split("\r\n").FirstOrDefault(l => l.StartsWith(name + ":", StringComparison.Ordinal) || l.StartsWith(name + ";", StringComparison.Ordinal));
+
+    private static TaskFields Fields(string ics) => IcsItemParser.Parse(ics).Task!;
+
+    [Fact]
+    public void DescriptionIsSetAndRemoved()
+    {
+        var set = TaskEdits.SetDescription(Task(), "Bring the forms\nand a pen", Now);
+        Assert.Equal("Bring the forms\nand a pen", Fields(set).Description);
+        Assert.Equal("SEQUENCE:2", Line(set, "SEQUENCE"));
+
+        Assert.Null(Line(TaskEdits.SetDescription(set, "", Now), "DESCRIPTION"));
+    }
+
+    [Fact]
+    public void PriorityIsSetAndNoneRemovesIt()
+    {
+        var high = TaskEdits.SetPriority(Task(), 1, Now);
+        Assert.Equal("PRIORITY:1", Line(high, "PRIORITY"));
+        Assert.Null(Line(TaskEdits.SetPriority(high, 0, Now), "PRIORITY"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TaskEdits.SetPriority(Task(), 10, Now));
+    }
+
+    [Fact]
+    public void CategoriesAreReplacedTrimmedAndDeduplicated()
+    {
+        var ics = TaskEdits.SetCategories(Task("CATEGORIES:Old", "CATEGORIES:Older"), [" Errands", "Household", "errands", ""], Now);
+
+        Assert.Equal(["Errands", "Household"], Fields(ics).Categories);
+        Assert.Null(Line(TaskEdits.SetCategories(ics, [], Now), "CATEGORIES"));
+    }
+
+    [Fact]
+    public void ADateWithoutATimeIsWrittenAsADate()
+    {
+        var ics = TaskEdits.SetDue(Task(), new TaskDate(new DateOnly(2026, 12, 4)), Zone, Now);
+        Assert.Equal("DUE;VALUE=DATE:20261204", Line(ics, "DUE"));
+        Assert.Null(Line(ics, "BEGIN:VTIMEZONE"));
+    }
+
+    [Fact]
+    public void ANewTimeUsesTheLocalZoneAndAddsItsTimeZone()
+    {
+        var ics = TaskEdits.SetDue(Task(), new TaskDate(new DateOnly(2026, 12, 4), new TimeOnly(14, 30)), Zone, Now);
+
+        Assert.Equal("DUE;TZID=America/New_York:20261204T143000", Line(ics, "DUE"));
+        Assert.Contains("BEGIN:VTIMEZONE", ics, StringComparison.Ordinal);
+        Assert.Contains("TZID:America/New_York", ics, StringComparison.Ordinal);
+        Assert.Equal("2026-12-04T19:30:00Z", Fields(ics).Due!.Utc);
+    }
+
+    [Fact]
+    public void ATimeKeepsTheZoneTheTaskAlreadyHad()
+    {
+        var ics = TaskEdits.SetStart(Task("DTSTART;TZID=Europe/Berlin:20261204T090000"),
+            new TaskDate(new DateOnly(2026, 12, 5), new TimeOnly(10, 0)), Zone, Now);
+        Assert.Equal("DTSTART;TZID=Europe/Berlin:20261205T100000", Line(ics, "DTSTART"));
+    }
+
+    [Fact]
+    public void MovingTheDayKeepsTasksOrgSecondsWhenTheTimeIsUnchanged()
+    {
+        var task = Task("DUE;TZID=America/New_York:20270112T130001");
+        var moved = TaskEdits.SetDue(task, new TaskDate(new DateOnly(2027, 1, 19), new TimeOnly(13, 0)), Zone, Now);
+        Assert.Equal("DUE;TZID=America/New_York:20270119T130001", Line(moved, "DUE"));
+
+        var retimed = TaskEdits.SetDue(task, new TaskDate(new DateOnly(2027, 1, 12), new TimeOnly(15, 0)), Zone, Now);
+        Assert.Equal("DUE;TZID=America/New_York:20270112T150000", Line(retimed, "DUE"));
+    }
+
+    [Fact]
+    public void ClearingRemovesTheDateAndKeepsEverythingElse()
+    {
+        var ics = TaskEdits.SetDue(Task("DUE;VALUE=DATE:20261204"), null, Zone, Now);
+        Assert.Null(Line(ics, "DUE"));
+        Assert.Equal("X-TASKS-ORG:keep", Line(ics, "X-TASKS-ORG"));
+        Assert.Equal("SEQUENCE:2", Line(ics, "SEQUENCE"));
+    }
+}

@@ -254,6 +254,21 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 - **Disabled checkboxes.** The checkbox is disabled, with a tooltip saying why, for read-only lists, conflicts, and tasks Norn couldn't read.
 - **Scroll and focus.** The list refreshes in place, so it keeps its scroll position. Keyboard focus returns to the task's checkbox, or to the task now in its place, so Tab and Space carry on.
 
+*Detail pane, implemented in M3* (`TaskDetailViewModel`; `TaskEdits.SetDescription`, `SetPriority`, `SetCategories`, `SetDue`, `SetStart`):
+
+- **Opening.** Selecting a task opens the pane on the right; Esc or the close button hides it.
+- **Saving.** Each field saves when it's committed (focus leaves it, or Enter) and only if it changed. The edit is applied to the task's current text, so it never overwrites fields a sync changed meanwhile. Saves don't move keyboard focus.
+- **Dates.** Start and due each have a day and an optional time.
+  - A day alone is written as a DATE.
+  - A time keeps the zone the property already had, or else uses the computer's zone as an IANA ID, adding its VTIMEZONE.
+  - Moving the day keeps the time's seconds, including Tasks.org's `:01`.
+  - "No time" and "No date" clear them explicitly. The calendar control's own "deselected" events are ignored, since picking a new day first deselects the old one.
+  - A start after the due date is refused with a message.
+- **Priority** uses Tasks.org's bands: none, high (1), medium (5), low (9). Only a change of band is saved, so another app's PRIORITY:2 isn't rewritten.
+- **Categories** are comma-separated, trimmed and de-duplicated.
+- **Shown but not editable yet:** the list and the repeat rule, described in words ("Every month on the 2nd Tue · until 12/31/2026"). The recurrence editor and moving between lists are later slices. Reminders are M4.
+- **Not yet handled:** the pane doesn't refresh if a sync changes the open task. Reopening it shows the new values.
+
 ### Background, reminders and Windows integration
 
 - Closing the window keeps Norn in the system tray. An optional startup task launches it minimized.

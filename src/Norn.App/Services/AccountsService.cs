@@ -61,6 +61,14 @@ public sealed partial class AccountsService : IDisposable
     public Task<CompletionOutcome> CompleteTaskAsync(long itemId) =>
         RunAsync(() => Task.FromResult(_writer.CompleteTask(itemId, DateTimeOffset.Now)));
 
+    /// <summary>Changes one field of a task (a <c>TaskEdits</c> method; saved locally, the next sync sends it).</summary>
+    public Task EditTaskAsync(long itemId, Func<string, DateTimeOffset, string> edit) =>
+        RunAsync(() => Edit(() =>
+        {
+            var now = DateTimeOffset.Now;
+            _writer.EditTask(itemId, raw => edit(raw, now));
+        }));
+
     /// <summary>Unchecks a completed task, on the same date (saved locally; the next sync sends it).</summary>
     public Task ReopenTaskAsync(long itemId) =>
         RunAsync(() => Edit(() => _writer.ReopenTask(itemId, DateTimeOffset.Now)));

@@ -1,0 +1,273 @@
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Norn.Core.Ics;
+using Norn.Core.Tasks;
+using Norn.Data;
+
+namespace Norn.App.ViewModels;
+
+/// <summary>A change to one field: the edit to apply to the task's text.</summary>
+public delegate Task SaveField(long itemId, Func<string, DateTimeOffset, string> edit);
+
+/// <summary>
+/// The detail pane for one task (design: "Detail pane"). Each field saves when it's committed
+/// (focus leaves it, or Enter), and only if it changed: the edit is applied to the task's current
+/// text, so it never overwrites other fields.
+/// </summary>
+public sealed partial class TaskDetailViewModel : ObservableObject
+{
+    // RFC 5545 PRIORITY by the bands Tasks.org uses: none, high (1), medium (5), low (9).
+    private static readonly int[] PriorityByIndex = [0, 1, 5, 9];
+
+    private readonly SaveField _save;
+    private readonly string _timeZone;
+    private string _title;
+    private string _description;
+    private string _categories;
+    private int _priorityIndex;
+    private TaskDate? _due;
+    private TaskDate? _start;
+
+    public TaskDetailViewModel(TaskDetail detail, SaveField save, string localTimeZone, CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(detail);
+        _save = save;
+        _timeZone = localTimeZone;
+        ItemId = detail.ItemId;
+        IsEditable = detail.IsEditable;
+        ListName = detail.ListName;
+        ReadOnlyReason = detail.IsReadOnly ? $"“{detail.ListName}” is read-only, so this task can't be changed."
+            : detail.ParseError is not null ? $"Norn couldn't read this task: {detail.ParseError}"
+            : detail.LocalState == "conflict" ? "This task changed here and on the server. It can't be edited until the conflict is resolved."
+            : "";
+
+        var task = detail.Task;
+        _title = task?.Summary ?? "";
+        _description = task?.Description ?? "";
+        _categories = task is null ? "" : string.Join(", ", task.Categories);
+        _priorityIndex = task?.Priority switch { >= 1 and <= 4 => 1, 5 => 2, >= 6 and <= 9 => 3, _ => 0 };
+        _due = ToTaskDate(task?.Due);
+        _start = ToTaskDate(task?.Start);
+
+        Title = _title;
+        Description = _description;
+        Categories = _categories;
+        PriorityIndex = _priorityIndex;
+        (DueDate, DueTime) = ToPickers(_due);
+        (StartDate, StartTime) = ToPickers(_start);
+        RepeatText = RecurrenceText.Describe(task?.RecurrenceRule, culture);
+    }
+
+    public long ItemId { get; }
+
+    public bool IsEditable { get; }
+
+    /// <summary>Why the pane is read-only; empty when it isn't.</summary>
+    public string ReadOnlyReason { get; }
+
+    public bool HasReadOnlyReason => ReadOnlyReason.Length > 0;
+
+    public string ListName { get; }
+
+    /// <summary>"Every week on Mon"; empty for a one-off task.</summary>
+    public string RepeatText { get; }
+
+    public bool HasRepeat => RepeatText.Length > 0;
+
+    [ObservableProperty]
+    public partial string Title { get; set; }
+
+    [ObservableProperty]
+    public partial string Description { get; set; }
+
+    /// <summary>Comma-separated, as typed.</summary>
+    [ObservableProperty]
+    public partial string Categories { get; set; }
+
+    /// <summary>0 none, 1 high, 2 medium, 3 low.</summary>
+    [ObservableProperty]
+    public partial int PriorityIndex { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDueDate))]
+    public partial DateTimeOffset? DueDate { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDueTime))]
+    public partial TimeSpan? DueTime { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasStartDate))]
+    public partial DateTimeOffset? StartDate { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasStartTime))]
+    public partial TimeSpan? StartTime { get; set; }
+
+    public bool HasDueDate => DueDate is not null;
+
+    public bool HasStartDate => StartDate is not null;
+
+    public bool HasDueTime => DueTime is not null;
+
+    public bool HasStartTime => StartTime is not null;
+
+    /// <summary>Why the last change couldn't be saved (e.g. start after due); empty otherwise.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasProblem))]
+    public partial string Problem { get; set; } = "";
+
+    public bool HasProblem => Problem.Length > 0;
+
+    public async Task CommitTitleAsync(string text)
+    {
+        var title = text.Trim();
+        if (title.Length == 0)
+        {
+            Title = _title; // a task needs a title: put the old one back
+            return;
+        }
+        if (title == _title) return;
+        _title = title;
+        await _save(ItemId, (raw, now) => TaskEdits.Rename(raw, title, now));
+    }
+
+    public async Task CommitDescriptionAsync(string text)
+    {
+        if (text == _description) return;
+        _description = text;
+        await _save(ItemId, (raw, now) => TaskEdits.SetDescription(raw, text, now));
+    }
+
+    public async Task CommitCategoriesAsync(string text)
+    {
+        var list = text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.CurrentCultureIgnoreCase).ToList();
+        var normalized = string.Join(", ", list);
+        Categories = normalized;
+        if (normalized == _categories) return;
+        _categories = normalized;
+        await _save(ItemId, (raw, now) => TaskEdits.SetCategories(raw, list, now));
+    }
+
+    public async Task CommitPriorityAsync(int index)
+    {
+        if (_applying) return;
+        // Only a change of band is saved, so a PRIORITY:2 from another app isn't rewritten as 1.
+        if (index is < 0 or > 3 || index == _priorityIndex) return;
+        _priorityIndex = index;
+        var priority = PriorityByIndex[index];
+        await _save(ItemId, (raw, now) => TaskEdits.SetPriority(raw, priority, now));
+    }
+
+    /// <summary>
+    /// Set while this class updates the picker properties itself: the pickers raise change
+    /// events when their bound value changes, and those aren't the user picking anything.
+    /// </summary>
+    private bool _applying;
+
+    private void Apply(Action update)
+    {
+        _applying = true;
+        try
+        {
+            update();
+        }
+        finally
+        {
+            _applying = false;
+        }
+    }
+
+    /// <summary>
+    /// The user picked a due day. A null from the calendar is ignored: picking a new day first
+    /// deselects the old one, and that isn't a request to clear it (<see cref="ClearDueAsync"/> is).
+    /// </summary>
+    public Task PickDueDateAsync(DateTimeOffset? date) =>
+        _applying || date is null ? Task.CompletedTask : CommitDueAsync(date, DueTime);
+
+    /// <summary>"No date": removes the due date (and its time).</summary>
+    public Task ClearDueAsync() => CommitDueAsync(null, null);
+
+    /// <summary>"No date": removes the start date (and its time).</summary>
+    public Task ClearStartAsync() => CommitStartAsync(null, null);
+
+    /// <summary>The user picked a due time (null: no time, just the day).</summary>
+    public Task PickDueTimeAsync(TimeSpan? time) =>
+        _applying || DueDate is null ? Task.CompletedTask : CommitDueAsync(DueDate, time);
+
+    public Task PickStartDateAsync(DateTimeOffset? date) =>
+        _applying || date is null ? Task.CompletedTask : CommitStartAsync(date, StartTime);
+
+    public Task PickStartTimeAsync(TimeSpan? time) =>
+        _applying || StartDate is null ? Task.CompletedTask : CommitStartAsync(StartDate, time);
+
+    private async Task CommitDueAsync(DateTimeOffset? date, TimeSpan? time)
+    {
+        var due = FromPickers(date, time);
+        if (due != _due && StartsAfter(_start, due))
+        {
+            Problem = "The due date can't be before the start date.";
+            due = _due;
+        }
+        else if (due != _due)
+        {
+            Problem = "";
+        }
+        Apply(() => (DueDate, DueTime) = ToPickers(due));
+        if (due == _due) return;
+        _due = due;
+        await _save(ItemId, (raw, now) => TaskEdits.SetDue(raw, due, _timeZone, now));
+    }
+
+    private async Task CommitStartAsync(DateTimeOffset? date, TimeSpan? time)
+    {
+        var start = FromPickers(date, time);
+        if (start != _start && StartsAfter(start, _due))
+        {
+            Problem = "The start date can't be after the due date.";
+            start = _start;
+        }
+        else if (start != _start)
+        {
+            Problem = "";
+        }
+        Apply(() => (StartDate, StartTime) = ToPickers(start));
+        if (start == _start) return;
+        _start = start;
+        await _save(ItemId, (raw, now) => TaskEdits.SetStart(raw, start, _timeZone, now));
+    }
+
+    /// <summary>Start after due: compared by day, and by time too when both have one.</summary>
+    internal static bool StartsAfter(TaskDate? start, TaskDate? due)
+    {
+        if (start is null || due is null) return false;
+        if (start.Day != due.Day) return start.Day > due.Day;
+        return start.Time is { } s && due.Time is { } d && s > d;
+    }
+
+    private static TaskDate? FromPickers(DateTimeOffset? date, TimeSpan? time) =>
+        date is { } d ? new TaskDate(DateOnly.FromDateTime(d.Date), time is { } t ? TimeOnly.FromTimeSpan(t) : null) : null;
+
+    private static (DateTimeOffset?, TimeSpan?) ToPickers(TaskDate? value) =>
+        value is null ? (null, null)
+            : (new DateTimeOffset(value.Day.ToDateTime(TimeOnly.MinValue)), value.Time?.ToTimeSpan());
+
+    /// <summary>The date as written: its wall-clock day and time (in its own zone, or floating).</summary>
+    private static TaskDate? ToTaskDate(IcsDateValue? value)
+    {
+        if (value is null || value.Value.Length < 10) return null;
+        if (!DateOnly.TryParseExact(value.Value[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return null;
+        if (value.IsDateOnly) return new TaskDate(day);
+        if (value.Value.Length < 16 || !TimeOnly.TryParseExact(value.Value[11..16], "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
+            return new TaskDate(day);
+
+        // A UTC time ("...Z") is shown in local time.
+        if (value.Value.EndsWith('Z') && DateTimeOffset.TryParse(value.Value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var utc))
+        {
+            var local = utc.ToLocalTime();
+            return new TaskDate(DateOnly.FromDateTime(local.DateTime), new TimeOnly(local.Hour, local.Minute));
+        }
+        return new TaskDate(day, time);
+    }
+}
