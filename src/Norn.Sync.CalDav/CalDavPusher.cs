@@ -1,4 +1,5 @@
 using System.Net;
+using Norn.Core.Ics;
 using Norn.Data;
 
 namespace Norn.Sync.CalDav;
@@ -7,7 +8,14 @@ namespace Norn.Sync.CalDav;
 /// <param name="Pushed">Changes the server accepted.</param>
 /// <param name="Conflicts">Changes the server refused because its version had changed (or was gone).</param>
 /// <param name="Failed">Changes that failed for another reason; they retry later.</param>
-public sealed record PushReport(int Pushed, int Conflicts, int Failed);
+public sealed record PushReport(int Pushed, int Conflicts, int Failed)
+{
+    /// <summary>Of <see cref="Pushed"/>: edits the server had also changed, merged and then accepted.</summary>
+    public int Merged { get; init; }
+
+    /// <summary>Of <see cref="Merged"/>: merges where both sides changed a field, so a local version was kept aside.</summary>
+    public int KeptAside { get; init; }
+}
 
 /// <summary>
 /// Pushes a collection's outbox to the server (design: "Muninn: sync engine", Push). Every write
@@ -28,13 +36,13 @@ public static class CalDavPusher
         ArgumentNullException.ThrowIfNull(calendarUrl);
         clock ??= TimeProvider.System;
 
-        int pushed = 0, conflicts = 0, failed = 0;
+        int pushed = 0, conflicts = 0, failed = 0, merged = 0, keptAside = 0;
         foreach (var entry in store.GetPendingChanges(calendar.Id, clock.GetUtcNow()))
         {
             Outcome outcome;
             try
             {
-                outcome = await PushOneAsync(client, store, calendarUrl, entry, cancellationToken).ConfigureAwait(false);
+                outcome = await PushOneAsync(client, store, calendarUrl, entry, clock, cancellationToken).ConfigureAwait(false);
             }
             catch (CalDavException ex)
             {
@@ -46,6 +54,15 @@ public static class CalDavPusher
                 case OutcomeKind.Pushed:
                     pushed++;
                     break;
+                case OutcomeKind.Merged:
+                    pushed++;
+                    merged++;
+                    break;
+                case OutcomeKind.MergedKeptAside:
+                    pushed++;
+                    merged++;
+                    keptAside++;
+                    break;
                 case OutcomeKind.Conflict:
                     conflicts++;
                     break;
@@ -55,21 +72,22 @@ public static class CalDavPusher
                     break;
             }
         }
-        return new PushReport(pushed, conflicts, failed);
+        return new PushReport(pushed, conflicts, failed) { Merged = merged, KeptAside = keptAside };
     }
 
     private static Task<Outcome> PushOneAsync(
-        CalDavClient client, PimStore store, Uri calendarUrl, OutboxEntry entry, CancellationToken cancellationToken) =>
+        CalDavClient client, PimStore store, Uri calendarUrl, OutboxEntry entry, TimeProvider clock, CancellationToken cancellationToken) =>
         entry.Operation switch
         {
-            OutboxOperation.Create => UploadAsync(client, store, calendarUrl, entry, ifMatch: null, cancellationToken),
-            OutboxOperation.Update update => UploadAsync(client, store, calendarUrl, entry, update.BaseETag, cancellationToken),
+            OutboxOperation.Create => UploadAsync(client, store, calendarUrl, entry, ifMatch: null, clock, cancellationToken),
+            OutboxOperation.Update update => UploadAsync(client, store, calendarUrl, entry, update.BaseETag, clock, cancellationToken),
             OutboxOperation.Delete delete => DeleteAsync(client, store, calendarUrl, entry, delete, cancellationToken),
             OutboxOperation.Move move => MoveAsync(client, store, calendarUrl, entry, move, cancellationToken),
         };
 
     private static async Task<Outcome> UploadAsync(
-        CalDavClient client, PimStore store, Uri calendarUrl, OutboxEntry entry, string? ifMatch, CancellationToken cancellationToken)
+        CalDavClient client, PimStore store, Uri calendarUrl, OutboxEntry entry, string? ifMatch, TimeProvider clock,
+        CancellationToken cancellationToken, bool merged = false)
     {
         var url = new Uri(calendarUrl, entry.Href);
         var result = await client.PutAsync(url, entry.RawIcs, ifMatch, cancellationToken).ConfigureAwait(false);
@@ -83,6 +101,19 @@ public static class CalDavPusher
             // If-Match fails with 412 both when the task changed and when it's gone (RFC 7232
             // 3.1), so the server's current version decides what to report.
             var (etag, serverIcs) = await CurrentVersionAsync(client, calendarUrl, url, cancellationToken).ConfigureAwait(false);
+
+            // An edit the server also changed: merge the two (design: "Conflicts") and push the
+            // result, once. If the server changes it yet again in between, the next sync merges again.
+            if (ifMatch is not null && serverIcs is not null && etag is not null && !merged
+                && Merge(entry, serverIcs, clock) is { } merge)
+            {
+                var rebased = store.ApplyMerge(entry, etag, serverIcs, merge);
+                var retried = await UploadAsync(client, store, calendarUrl, rebased, etag, clock, cancellationToken, merged: true).ConfigureAwait(false);
+                return retried.Kind != OutcomeKind.Pushed ? retried
+                    : merge.Conflicts.Count > 0 ? Outcome.MergedKeptAside : Outcome.Merged;
+            }
+            if (merged) return Outcome.Failed("The task changed on the server again while its edit was being merged; it will be merged again on the next sync.");
+
             var why = ifMatch is null
                 ? "a task already exists at this address on the server"
                 : serverIcs is null ? "the task was deleted on the server" : "the task was changed on the server";
@@ -173,6 +204,19 @@ public static class CalDavPusher
         return Outcome.Conflict;
     }
 
+    /// <summary>The three-way merge of the entry with the server's version, or null if a version can't be read.</summary>
+    private static MergeResult? Merge(OutboxEntry entry, string serverIcs, TimeProvider clock)
+    {
+        try
+        {
+            return TaskMerge.Merge(entry.BaseIcs, entry.RawIcs, serverIcs, clock.GetUtcNow());
+        }
+        catch (FormatException)
+        {
+            return null; // kept as a conflict to resolve by hand
+        }
+    }
+
     private static async Task<(string? ETag, string? CalendarData)> CurrentVersionAsync(
         CalDavClient client, Uri calendarUrl, Uri url, CancellationToken cancellationToken)
     {
@@ -189,6 +233,8 @@ public static class CalDavPusher
     private enum OutcomeKind
     {
         Pushed,
+        Merged,
+        MergedKeptAside,
         Conflict,
         Failed,
     }
@@ -196,6 +242,10 @@ public static class CalDavPusher
     private readonly record struct Outcome(OutcomeKind Kind, string? Error)
     {
         public static Outcome Pushed => new(OutcomeKind.Pushed, null);
+
+        public static Outcome Merged => new(OutcomeKind.Merged, null);
+
+        public static Outcome MergedKeptAside => new(OutcomeKind.MergedKeptAside, null);
 
         public static Outcome Conflict => new(OutcomeKind.Conflict, null);
 

@@ -217,6 +217,35 @@
             <InfoBar IsOpen="{x:Bind ViewModel.Detail.HasProblem, Mode=OneWay, FallbackValue=False}" IsClosable="False"
                      Severity="Error" Message="{x:Bind ViewModel.Detail.Problem, Mode=OneWay}" />
 
+            <!-- Conflicts (design: "Conflicts"). A merge that used the server's value for a field
+                 changed here too keeps the local value: use it instead, or keep the server's. -->
+            <InfoBar IsOpen="{x:Bind ViewModel.Detail.HasConflictCopy, Mode=OneWay, FallbackValue=False}" IsClosable="False"
+                     Severity="Warning" Title="Changed here and on the server"
+                     Message="The server's values are shown. Yours were kept:">
+              <InfoBar.Content>
+                <StackPanel Spacing="8" Margin="0,0,0,12">
+                  <TextBlock Text="{x:Bind ViewModel.Detail.ConflictCopyText, Mode=OneWay}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="Use mine" Click="OnUseMineClick" Style="{StaticResource AccentButtonStyle}" />
+                    <Button Content="Keep the server's" Click="OnKeepServersClick" />
+                  </StackPanel>
+                </StackPanel>
+              </InfoBar.Content>
+            </InfoBar>
+
+            <!-- A conflict that couldn't be merged: the task waits for a choice. -->
+            <InfoBar IsOpen="{x:Bind ViewModel.Detail.HasBlockedConflict, Mode=OneWay, FallbackValue=False}" IsClosable="False"
+                     Severity="Error" Title="{x:Bind ViewModel.Detail.BlockedTitle, Mode=OneWay}"
+                     Message="{x:Bind ViewModel.Detail.BlockedMessage, Mode=OneWay}">
+              <InfoBar.Content>
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,12">
+                  <Button Content="{x:Bind ViewModel.Detail.KeepMineLabel, Mode=OneWay}" Click="OnResolveKeepMineClick" Style="{StaticResource AccentButtonStyle}" />
+                  <Button Content="{x:Bind ViewModel.Detail.UseServerLabel, Mode=OneWay}" Click="OnResolveUseServerClick"
+                          Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.CanUseServer), Mode=OneWay, FallbackValue=Collapsed}" />
+                </StackPanel>
+              </InfoBar.Content>
+            </InfoBar>
+
             <TextBox x:Name="DetailTitle" Header="Title" Text="{x:Bind ViewModel.Detail.Title, Mode=OneWay}"
                      IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}" TextWrapping="Wrap"
                      LostFocus="OnDetailTitleLostFocus" KeyDown="OnDetailTitleKeyDown" />

@@ -129,6 +129,7 @@ public sealed class PimStoreSearchTests : IDisposable
             command.CommandText = """
                 DROP TRIGGER tasks_fts_insert; DROP TRIGGER tasks_fts_delete; DROP TRIGGER tasks_fts_update;
                 DROP TABLE tasks_fts;
+                DROP TABLE conflict_copies;
                 ALTER TABLE tasks DROP COLUMN completed_early;
                 PRAGMA user_version = 2;
                 """;

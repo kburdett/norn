@@ -147,6 +147,18 @@ internal static class Migrations
         """
         ALTER TABLE tasks ADD COLUMN completed_early INTEGER NOT NULL DEFAULT 0;
         """,
+
+        // 5: conflict copies (design: "Conflicts"). When a merge finds both sides changed the same
+        // field, the server's value is used and the local version is kept here, with the fields it
+        // lost, until the user applies or discards it.
+        """
+        CREATE TABLE conflict_copies (
+            item_id    INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+            local_ics  TEXT NOT NULL,
+            fields     TEXT NOT NULL,  -- field names (TaskMerge.FieldName), one per line
+            created_at TEXT NOT NULL
+        );
+        """,
     ];
 
     /// <summary>The migration that added <c>tasks.completed_early</c>, which needs existing rows re-parsed.</summary>

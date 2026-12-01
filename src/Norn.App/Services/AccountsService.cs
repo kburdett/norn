@@ -10,6 +10,9 @@ public sealed record SyncSummary(IReadOnlyList<AccountSyncReport> Accounts, IRea
 {
     public int Conflicts => Accounts.Sum(a => a.Conflicts);
 
+    /// <summary>Edits merged with the server's changes where both changed a field: the local values were kept aside.</summary>
+    public int KeptAside => Accounts.SelectMany(a => a.Lists).Sum(l => l.Push?.KeptAside ?? 0);
+
     /// <summary>Tasks added, updated, deleted or pushed: zero means the UI has nothing new to show.</summary>
     public int Changes => Accounts.SelectMany(a => a.Lists).Sum(l =>
         (l.Pull is { Applied: var p } ? p.Added + p.Updated + p.Deleted : 0) + (l.Push?.Pushed ?? 0) + (l.Push?.Conflicts ?? 0));
@@ -76,6 +79,18 @@ public sealed partial class AccountsService : IDisposable
             var now = DateTimeOffset.Now;
             _writer.EditTask(itemId, raw => edit(raw, now));
         }));
+
+    /// <summary>"Use mine" for a conflict copy: the kept local values go back on (and sync).</summary>
+    public Task ApplyConflictCopyAsync(long itemId) =>
+        RunAsync(() => Edit(() => _writer.ApplyConflictCopy(itemId, DateTimeOffset.Now)));
+
+    /// <summary>"Keep the server's" for a conflict copy: forget the kept local values.</summary>
+    public Task DiscardConflictCopyAsync(long itemId) =>
+        RunAsync(() => Edit(() => _writer.DiscardConflictCopy(itemId)));
+
+    /// <summary>Resolves a conflict that couldn't be merged (see <c>PimStore.ResolveConflict</c>).</summary>
+    public Task ResolveConflictAsync(long itemId, bool keepMine) =>
+        RunAsync(() => Edit(() => _writer.ResolveConflict(itemId, keepMine)));
 
     /// <summary>Unchecks a completed task, on the same date (saved locally; the next sync sends it).</summary>
     public Task ReopenTaskAsync(long itemId) =>

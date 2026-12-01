@@ -358,15 +358,65 @@ public sealed partial class MainViewModel : ObservableObject
     public void OpenDetail(long itemId)
     {
         if (Detail?.ItemId == itemId) return;
-        Detail = _store.GetTaskDetail(itemId) is { } detail
-            ? new TaskDetailViewModel(detail, SaveFieldAsync, LocalTimeZone, CultureInfo.CurrentCulture)
-            : null;
+        if (_store.GetTaskDetail(itemId) is not { } detail)
+        {
+            Detail = null;
+            return;
+        }
+        var pane = new TaskDetailViewModel(detail, SaveFieldAsync, LocalTimeZone, CultureInfo.CurrentCulture);
+        pane.SetConflicts(_store.GetConflictCopy(itemId), _store.GetConflict(itemId), detail.RawIcs, CultureInfo.CurrentCulture);
+        pane.SourceIcs = detail.RawIcs;
+        Detail = pane;
     }
 
     public void CloseDetail() => Detail = null;
 
-    private Task<bool> SaveFieldAsync(long itemId, Func<string, DateTimeOffset, string> edit) =>
-        EditAsync(itemId, "Couldn't save the change", id => Accounts.EditTaskAsync(id, edit), fromList: false);
+    // ---- Resolving conflicts (from the detail pane) ----
+
+    /// <summary>"Use mine": the values a merge gave to the server go back to the local ones.</summary>
+    public Task ApplyConflictCopyAsync() => ResolveAsync(id => Accounts.ApplyConflictCopyAsync(id));
+
+    /// <summary>"Keep the server's": the merged version stands; the kept local values are dropped.</summary>
+    public Task DiscardConflictCopyAsync() => ResolveAsync(id => Accounts.DiscardConflictCopyAsync(id));
+
+    /// <summary>A conflict that couldn't be merged: push the local change anyway, or take the server's version.</summary>
+    public Task ResolveConflictAsync(bool keepMine) => ResolveAsync(id => Accounts.ResolveConflictAsync(id, keepMine));
+
+    private async Task ResolveAsync(Func<long, Task> resolve)
+    {
+        if (Detail is not { } pane) return;
+        var itemId = pane.ItemId;
+        if (await EditAsync(itemId, "Couldn't resolve the conflict", resolve, fromList: false))
+        {
+            // The task changed (or is gone): show it as it is now.
+            Detail = null;
+            OpenDetail(itemId);
+        }
+    }
+
+    private async Task<bool> SaveFieldAsync(long itemId, Func<string, DateTimeOffset, string> edit)
+    {
+        var saved = await EditAsync(itemId, "Couldn't save the change", id => Accounts.EditTaskAsync(id, edit), fromList: false);
+        // The pane's own change isn't news: remember the text it now shows.
+        if (saved && Detail is { } pane && pane.ItemId == itemId && _store.GetTaskDetail(itemId) is { } now) pane.SourceIcs = now.RawIcs;
+        return saved;
+    }
+
+    /// <summary>
+    /// After a sync, rebuilds the pane if the sync changed its task (a merge, a conflict, another
+    /// device's edit), so it never shows a stale version.
+    /// </summary>
+    private void RefreshDetailAfterSync()
+    {
+        if (Detail is not { } pane) return;
+        var current = _store.GetTaskDetail(pane.ItemId);
+        if (current is null || current.RawIcs != pane.SourceIcs || current.LocalState == "conflict" != pane.HasBlockedConflict
+            || (_store.GetConflictCopy(pane.ItemId) is not null) != pane.HasConflictCopy)
+        {
+            Detail = null;
+            if (current is not null) OpenDetail(pane.ItemId);
+        }
+    }
 
     /// <summary>"Repair": a series another app completed early reopens at its next date.</summary>
     public Task RepairEarlyCompletionAsync(TaskRowViewModel row) =>
@@ -445,7 +495,11 @@ public sealed partial class MainViewModel : ObservableObject
         // 15 minutes. Startup and manual syncs may also have found new or renamed lists.
         var manual = run.Trigger == SyncTrigger.Manual;
         var reload = manual || run.Trigger == SyncTrigger.Startup || run.Result is not { Changes: 0 };
-        if (reload) Load();
+        if (reload)
+        {
+            Load();
+            RefreshDetailAfterSync();
+        }
         ReportSync(run.Result, run.Error, run.Finished.ToLocalTime());
     }
 
@@ -505,11 +559,16 @@ public sealed partial class MainViewModel : ObservableObject
             SyncStatusBrush = Resource("TextFillColorSecondaryBrush");
         }
 
-        // Conflicts need a decision, so they get the banner, not just the status bar.
+        // Conflicts get a toast (warnings stay until closed), not just the status bar.
         if (summary is { Conflicts: > 0 })
         {
-            ShowStatus(InfoBarSeverity.Warning, "Synced, with conflicts",
-                $"{summary.Conflicts} task(s) changed both here and on the server. Both versions are kept; resolving them comes in milestone 3.");
+            ShowStatus(InfoBarSeverity.Warning, "Conflicts need a decision",
+                $"{Count(summary.Conflicts, "task")} couldn't be merged with the server's version (for example, deleted there). Open each one to choose.");
+        }
+        if (summary is { KeptAside: > 0 })
+        {
+            ShowStatus(InfoBarSeverity.Warning, "Changed here and on the server",
+                $"{Count(summary.KeptAside, "task")} had the same field changed on both sides. The server's values are used; yours are kept on the task, to use instead.");
         }
         UpdatePendingChanges();
     }

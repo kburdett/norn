@@ -158,7 +158,9 @@ static async Task<int> Sync(CalDavClient client, string dbPath, SyncOptions opti
         if (list.Push is { } push && push != new PushReport(0, 0, 0))
         {
             Console.WriteLine($"  {list.Name}: pushed {push.Pushed}"
-                + (push.Conflicts > 0 ? $", {push.Conflicts} conflict(s) kept for resolving" : "")
+                + (push.Merged > 0 ? $" ({push.Merged} merged with the server's changes"
+                    + (push.KeptAside > 0 ? $", {push.KeptAside} with local values kept aside" : "") + ")" : "")
+                + (push.Conflicts > 0 ? $", {push.Conflicts} conflict(s) waiting for a decision" : "")
                 + (push.Failed > 0 ? $", {push.Failed} failed (will retry; see 'outbox')" : ""));
         }
     }

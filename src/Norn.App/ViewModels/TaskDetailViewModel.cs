@@ -38,7 +38,6 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         ListName = detail.ListName;
         ReadOnlyReason = detail.IsReadOnly ? $"“{detail.ListName}” is read-only, so this task can't be changed."
             : detail.ParseError is not null ? $"Norn couldn't read this task: {detail.ParseError}"
-            : detail.LocalState == "conflict" ? "This task changed here and on the server. It can't be edited until the conflict is resolved."
             : "";
 
         var task = detail.Task;
@@ -60,6 +59,61 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     }
 
     public long ItemId { get; }
+
+    /// <summary>The task's text the pane shows (kept current by the pane's own saves), so a sync that changed it can be noticed.</summary>
+    public string SourceIcs { get; set; } = "";
+
+    // ---- Conflicts (design: "Conflicts") ----
+
+    /// <summary>A merge used the server's values for fields changed here too; the local ones are kept.</summary>
+    public bool HasConflictCopy { get; private set; }
+
+    /// <summary>One line per field: "Title: yours “Pay the bill today” · server “Pay water bill”".</summary>
+    public string ConflictCopyText { get; private set; } = "";
+
+    /// <summary>A conflict that couldn't be merged; the task can't be edited until it's resolved.</summary>
+    public bool HasBlockedConflict { get; private set; }
+
+    public string BlockedTitle { get; private set; } = "";
+
+    public string BlockedMessage { get; private set; } = "";
+
+    /// <summary>The button that pushes the local change anyway ("Restore mine", "Delete anyway", …).</summary>
+    public string KeepMineLabel { get; private set; } = "Keep mine";
+
+    /// <summary>The button that takes the server's version ("Let it go", "Keep the server's", …).</summary>
+    public string UseServerLabel { get; private set; } = "Use the server's";
+
+    /// <summary>A move can only be finished, not undone from here.</summary>
+    public bool CanUseServer { get; private set; } = true;
+
+    /// <summary>Fills in the conflict section from the store's records for this task.</summary>
+    public void SetConflicts(ConflictCopy? copy, ConflictVersions? blocked, string currentIcs, CultureInfo culture)
+    {
+        if (copy is not null)
+        {
+            HasConflictCopy = true;
+            ConflictCopyText = string.Join("\n", copy.Fields.Select(field =>
+                $"{field}: yours “{TaskMerge.DescribeField(copy.LocalIcs, field, culture)}” · server “{TaskMerge.DescribeField(currentIcs, field, culture)}”"));
+        }
+
+        if (blocked is null) return;
+        HasBlockedConflict = true;
+        var gone = blocked.ServerIcs is null;
+        (BlockedTitle, BlockedMessage, KeepMineLabel, UseServerLabel, CanUseServer) = (blocked.Operation, gone) switch
+        {
+            ("create" or "update", true) => ("Deleted on the server",
+                "You changed this task here, but it was deleted on the server (by another app or device).", "Restore mine", "Let it go", true),
+            ("create", false) => ("Already on the server",
+                "A task with the same ID already exists on the server.", "Replace it with mine", "Use the server's", true),
+            ("delete", _) => ("Changed on the server",
+                "You deleted this task, but it was changed on the server.", "Delete anyway", "Keep the server's", true),
+            ("move", _) => ("Changed in its old list",
+                "This task was changed in its old list after you moved it. Finishing the move replaces that version.", "Finish the move", "", false),
+            _ => ("Changed here and on the server",
+                "Norn couldn't merge the two versions.", "Keep mine", "Use the server's", true),
+        };
+    }
 
     public bool IsEditable { get; }
 

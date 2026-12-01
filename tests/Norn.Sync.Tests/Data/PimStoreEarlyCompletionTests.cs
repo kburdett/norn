@@ -86,7 +86,7 @@ public sealed class PimStoreEarlyCompletionTests : IDisposable
         {
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = "ALTER TABLE tasks DROP COLUMN completed_early; PRAGMA user_version = 3;";
+            command.CommandText = "DROP TABLE conflict_copies; ALTER TABLE tasks DROP COLUMN completed_early; PRAGMA user_version = 3;";
             command.ExecuteNonQuery();
         }
 

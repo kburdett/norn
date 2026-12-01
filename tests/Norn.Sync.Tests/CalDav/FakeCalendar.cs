@@ -75,6 +75,9 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
     /// <summary>A change made on the server by another client.</summary>
     public void Put(string name, string summary, string collection = Path) => Store(Href(name, collection), TestIcs.Todo(name, summary));
 
+    /// <summary>Another client's edit: the task with these extra properties (e.g. "PRIORITY:1").</summary>
+    public void PutWith(string name, string summary, params string[] extra) => Store(Href(name, Path), TestIcs.Todo(name, summary, extra));
+
     public void Delete(string name, string collection = Path)
     {
         _version++;

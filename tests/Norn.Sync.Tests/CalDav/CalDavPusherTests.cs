@@ -99,7 +99,24 @@ public sealed class CalDavPusherTests : IDisposable
     }
 
     [Fact]
-    public async Task ServerChangeSinceTheEditIsAConflictNotAnOverwrite()
+    public async Task ServerChangeToAnotherFieldIsMergedAndBothSurvive()
+    {
+        _server.Put("a", "A");
+        await Pull();
+        _server.PutWith("a", "A", "PRIORITY:1"); // the phone set a priority
+        Rename("a", "Changed in Norn");
+
+        var report = await Push();
+
+        Assert.Equal(new PushReport(1, 0, 0) { Merged = 1 }, report);
+        Assert.Contains("SUMMARY:Changed in Norn", _server.Data("a"), StringComparison.Ordinal);
+        Assert.Contains("PRIORITY:1", _server.Data("a"), StringComparison.Ordinal);
+        Assert.Equal("clean", Item("a").LocalState);
+        Assert.Null(_store.GetConflictCopy(Item("a").Id));
+    }
+
+    [Fact]
+    public async Task ServerChangeToTheSameFieldWinsAndTheLocalVersionIsKeptAside()
     {
         _server.Put("a", "A");
         await Pull();
@@ -108,18 +125,35 @@ public sealed class CalDavPusherTests : IDisposable
 
         var report = await Push();
 
-        Assert.Equal(new PushReport(0, 1, 0), report);
+        Assert.Equal(new PushReport(1, 0, 0) { Merged = 1, KeptAside = 1 }, report);
         Assert.Contains("SUMMARY:Changed on the phone", _server.Data("a"), StringComparison.Ordinal);
-        Assert.Equal("conflict", Item("a").LocalState);
-        Assert.Equal("Changed in Norn", LocalSummary("a"));
-        Assert.Contains("changed on the server", Assert.Single(_store.GetOutbox()).LastError, StringComparison.Ordinal);
+        Assert.Equal("Changed on the phone", LocalSummary("a"));
+        var copy = _store.GetConflictCopy(Item("a").Id)!;
+        Assert.Equal(["Title"], copy.Fields);
+        Assert.Contains("SUMMARY:Changed in Norn", copy.LocalIcs, StringComparison.Ordinal);
+        Assert.True(_store.GetTasks().Single(t => t.Uid == "a").HasConflictCopy);
 
-        // All three versions are kept for the merge.
-        var versions = _store.GetConflict(Item("a").Id)!;
-        Assert.Contains("SUMMARY:A\r\n", versions.BaseIcs, StringComparison.Ordinal);
-        Assert.Contains("SUMMARY:Changed in Norn", versions.LocalIcs, StringComparison.Ordinal);
-        Assert.Contains("SUMMARY:Changed on the phone", versions.ServerIcs, StringComparison.Ordinal);
-        Assert.Equal(_server.ETagOf("a"), versions.ServerETag);
+        // "Use mine": the kept title goes back on and is pushed.
+        _store.ApplyConflictCopy(Item("a").Id, _clock.GetUtcNow());
+        Assert.Null(_store.GetConflictCopy(Item("a").Id));
+        Assert.Equal(new PushReport(1, 0, 0), await Push());
+        Assert.Contains("SUMMARY:Changed in Norn", _server.Data("a"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DiscardingAConflictCopyKeepsTheMergedVersion()
+    {
+        _server.Put("a", "A");
+        await Pull();
+        _server.Put("a", "Changed on the phone");
+        Rename("a", "Changed in Norn");
+        await Push();
+
+        _store.DiscardConflictCopy(Item("a").Id);
+
+        Assert.Null(_store.GetConflictCopy(Item("a").Id));
+        Assert.Equal("Changed on the phone", LocalSummary("a"));
+        Assert.Empty(_store.GetOutbox());
     }
 
     [Fact]
@@ -127,9 +161,9 @@ public sealed class CalDavPusherTests : IDisposable
     {
         _server.Put("a", "A");
         await Pull();
-        _server.Put("a", "Changed on the phone");
+        _server.Delete("a");
         Rename("a", "Changed in Norn");
-        await Push();
+        await Push(); // deleted on the server: can't be merged, so it waits for a decision
         _server.Requests.Clear();
 
         var again = await Push();
@@ -138,7 +172,61 @@ public sealed class CalDavPusherTests : IDisposable
         Assert.Equal(new PushReport(0, 0, 0), again);
         Assert.Empty(Writes);
         Assert.Equal("Changed in Norn", LocalSummary("a"));
-        Assert.Equal(1, pull.Applied.SkippedLocalChanges);
+        Assert.Equal("conflict", Item("a").LocalState);
+        Assert.Equal(0, pull.Applied.Deleted);
+    }
+
+    [Fact]
+    public async Task KeepMineRecreatesATaskDeletedOnTheServer()
+    {
+        _server.Put("a", "A");
+        await Pull();
+        _server.Delete("a");
+        Rename("a", "Changed in Norn");
+        await Push();
+
+        _store.ResolveConflict(Item("a").Id, keepMine: true);
+
+        Assert.Equal(new PushReport(1, 0, 0), await Push());
+        Assert.Contains("SUMMARY:Changed in Norn", _server.Data("a"), StringComparison.Ordinal);
+        Assert.Equal("clean", Item("a").LocalState);
+    }
+
+    [Fact]
+    public async Task UseTheServersAcceptsADeletionOnTheServer()
+    {
+        _server.Put("a", "A");
+        await Pull();
+        _server.Delete("a");
+        Rename("a", "Changed in Norn");
+        await Push();
+
+        _store.ResolveConflict(Item("a").Id, keepMine: false);
+
+        Assert.Empty(_store.FindItemsByUid("a"));
+        Assert.Empty(_store.GetOutbox());
+    }
+
+    [Fact]
+    public async Task AChangeOnTheServerToATaskDeletedHereCanBeKeptOrDeletedAnyway()
+    {
+        _server.Put("a", "A");
+        _server.Put("b", "B");
+        await Pull();
+        _server.Put("a", "A changed on the phone");
+        _server.Put("b", "B changed on the phone");
+        _store.RecordLocalDelete(Item("a").Id);
+        _store.RecordLocalDelete(Item("b").Id);
+        Assert.Equal(2, (await Push()).Conflicts);
+
+        _store.ResolveConflict(Item("a").Id, keepMine: false); // keep the server's version
+        _store.ResolveConflict(Item("b").Id, keepMine: true);  // delete it anyway
+        await Push();
+
+        Assert.Equal("A changed on the phone", LocalSummary("a"));
+        Assert.True(_server.Has("a"));
+        Assert.False(_server.Has("b"));
+        Assert.Empty(_store.FindItemsByUid("b"));
     }
 
     [Fact]

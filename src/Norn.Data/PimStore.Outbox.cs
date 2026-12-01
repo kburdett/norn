@@ -36,22 +36,36 @@ public sealed record OutboxEntry(
     string RawIcs,
     OutboxOperation Operation,
     int Attempts,
-    string? LastError);
+    string? LastError)
+{
+    /// <summary>The server version the change was made to (for the three-way merge); null for a create.</summary>
+    public string? BaseIcs { get; init; }
+}
 
 /// <summary>A pending change, for display.</summary>
 public sealed record OutboxSummary(
     string ListName, string? Summary, string? Uid, string Operation, string LocalState, int Attempts, string? LastError, string? NextAttemptAt);
 
+/// <summary>A local version a merge kept aside, and the fields where the server's value was used instead.</summary>
+public sealed record ConflictCopy(long ItemId, string LocalIcs, IReadOnlyList<string> Fields, string CreatedAt);
+
 /// <summary>
-/// The three versions of a conflicted item, for the three-way merge (M3): what the change was
-/// based on, what Norn has now, and what the server has (null if the server deleted it).
+/// The versions of a conflict that couldn't be merged: what the change was based on, what Norn
+/// has now, and what the server has (null if the server deleted it).
 /// </summary>
-public sealed record ConflictVersions(string? BaseIcs, string LocalIcs, string? ServerETag, string? ServerIcs, string Reason);
+public sealed record ConflictVersions(string? BaseIcs, string LocalIcs, string? ServerETag, string? ServerIcs, string Reason)
+{
+    /// <summary>The pending change: create, update, delete or move.</summary>
+    public string Operation { get; init; } = "update";
+}
 
 /// <summary>One task as the detail pane shows it.</summary>
 /// <param name="Task">The parsed fields; null if the text couldn't be read (see <paramref name="ParseError"/>).</param>
 public sealed record TaskDetail(long ItemId, TaskFields? Task, string ListName, bool IsReadOnly, string LocalState, string? ParseError)
 {
+    /// <summary>The task's current text (for showing a conflict's values beside the kept ones).</summary>
+    public string RawIcs { get; init; } = "";
+
     /// <summary>The pane can change it: a writable list, readable text, and no conflict waiting.</summary>
     public bool IsEditable => !IsReadOnly && Task is not null && LocalState is not ("conflict" or "deleted");
 }
@@ -202,7 +216,7 @@ public sealed partial class PimStore
                 parseError = ex.Message;
             }
         }
-        return new TaskDetail(itemId, fields, reader.GetString(4), reader.GetInt64(3) != 0, reader.GetString(1), parseError);
+        return new TaskDetail(itemId, fields, reader.GetString(4), reader.GetInt64(3) != 0, reader.GetString(1), parseError) { RawIcs = reader.GetString(0) };
     }
 
     /// <summary>
@@ -337,7 +351,7 @@ public sealed partial class PimStore
     {
         using var command = Command("""
             SELECT o.id, o.item_id, i.collection_id, i.href, i.raw_ics, o.op, o.base_etag, o.source_href, o.uploaded,
-                   o.attempts, o.last_error
+                   o.attempts, o.last_error, o.base_ics
             FROM outbox o JOIN items i ON i.id = o.item_id
             WHERE i.collection_id = $collection AND i.local_state <> 'conflict'
               AND (o.next_attempt_at IS NULL OR o.next_attempt_at <= $now)
@@ -357,7 +371,7 @@ public sealed partial class PimStore
                 var other => throw new InvalidOperationException($"Unknown outbox operation '{other}'."),
             };
             entries.Add(new OutboxEntry(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetString(3),
-                reader.GetString(4), operation, reader.GetInt32(9), NullableString(reader, 10)));
+                reader.GetString(4), operation, reader.GetInt32(9), NullableString(reader, 10)) { BaseIcs = NullableString(reader, 11) });
         }
         return entries;
     }
@@ -413,17 +427,155 @@ public sealed partial class PimStore
         transaction.Commit();
     }
 
+    /// <summary>
+    /// The server's version changed and the three-way merge produced <paramref name="merge"/>: the
+    /// item now holds the merged text, based on the server's version, ready to push again. If the
+    /// merge used the server's value for fields the local change had also changed, the local
+    /// version is kept as a conflict copy. Returns the entry to push.
+    /// </summary>
+    public OutboxEntry ApplyMerge(OutboxEntry entry, string serverETag, string serverIcs, MergeResult merge)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(merge);
+        var parsed = IcsItemParser.Parse(merge.Ics);
+        using var transaction = _connection.BeginTransaction();
+        Execute(transaction, """
+            UPDATE items SET raw_ics = $raw, etag = $etag, parse_error = NULL, local_state = 'dirty' WHERE id = $id
+            """, ("$raw", merge.Ics), ("$etag", serverETag), ("$id", entry.ItemId));
+        WriteTask(transaction, entry.ItemId, parsed.Task);
+        Execute(transaction, """
+            UPDATE outbox SET base_etag = $etag, base_ics = $base, conflict_etag = NULL, conflict_ics = NULL,
+                last_error = NULL, attempts = 0, next_attempt_at = NULL
+            WHERE id = $id
+            """, ("$etag", serverETag), ("$base", serverIcs), ("$id", entry.Id));
+        if (merge.Conflicts.Count > 0)
+        {
+            Execute(transaction, """
+                INSERT INTO conflict_copies (item_id, local_ics, fields, created_at) VALUES ($id, $local, $fields, $now)
+                ON CONFLICT (item_id) DO UPDATE SET local_ics = excluded.local_ics, fields = excluded.fields, created_at = excluded.created_at
+                """, ("$id", entry.ItemId), ("$local", entry.RawIcs), ("$fields", string.Join('\n', merge.Conflicts.Select(c => c.Field))), ("$now", Now()));
+        }
+        transaction.Commit();
+        return entry with { RawIcs = merge.Ics, Operation = new OutboxOperation.Update(serverETag), Attempts = 0, LastError = null, BaseIcs = serverIcs };
+    }
+
+    /// <summary>The local version kept aside by a merge, or null if there is none.</summary>
+    public ConflictCopy? GetConflictCopy(long itemId)
+    {
+        using var command = Command("SELECT local_ics, fields, created_at FROM conflict_copies WHERE item_id = $id", ("$id", itemId));
+        using var reader = command.ExecuteReader();
+        return reader.Read()
+            ? new ConflictCopy(itemId, reader.GetString(0), reader.GetString(1).Split('\n', StringSplitOptions.RemoveEmptyEntries), reader.GetString(2))
+            : null;
+    }
+
+    /// <summary>"Use mine": puts the kept local values back for the fields the merge gave to the server.</summary>
+    public void ApplyConflictCopy(long itemId, DateTimeOffset now)
+    {
+        var copy = GetConflictCopy(itemId) ?? throw new InvalidOperationException("This task has no conflict copy.");
+        RecordLocalEdit(itemId, TaskMerge.ApplyLocal(GetItem(itemId).RawIcs, copy.LocalIcs, copy.Fields, now));
+        DiscardConflictCopy(itemId);
+    }
+
+    /// <summary>"Discard": keeps the merged version and forgets the local values.</summary>
+    public void DiscardConflictCopy(long itemId)
+    {
+        using var command = Command("DELETE FROM conflict_copies WHERE item_id = $id", ("$id", itemId));
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Resolves a conflict that can't be merged: the server deleted a task that was changed here,
+    /// a task deleted here was changed on the server, a new task's address was taken, or a move's
+    /// old copy changed. <paramref name="keepMine"/>: push the local change anyway (re-based on the
+    /// server's current version, or re-created if the server deleted it). Otherwise take the
+    /// server's version (or its deletion) and drop the local change.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The item has no conflict, or it's a move and the server's version was chosen.</exception>
+    public void ResolveConflict(long itemId, bool keepMine)
+    {
+        string op;
+        string? conflictETag, conflictIcs;
+        using (var command = Command("""
+            SELECT o.op, o.conflict_etag, o.conflict_ics FROM outbox o JOIN items i ON i.id = o.item_id
+            WHERE o.item_id = $id AND i.local_state = 'conflict'
+            """, ("$id", itemId)))
+        using (var reader = command.ExecuteReader())
+        {
+            if (!reader.Read()) throw new InvalidOperationException("This task has no conflict to resolve.");
+            (op, conflictETag, conflictIcs) = (reader.GetString(0), NullableString(reader, 1), NullableString(reader, 2));
+        }
+        var serverGone = conflictIcs is null;
+
+        using var transaction = _connection.BeginTransaction();
+        if (keepMine)
+        {
+            switch (op)
+            {
+                case "delete" when serverGone:
+                    Execute(transaction, "DELETE FROM items WHERE id = $id", ("$id", itemId)); // already gone: done
+                    break;
+                case "delete":
+                    Rebase(transaction, itemId, conflictETag, conflictIcs, "deleted");
+                    break;
+                case "create" or "update" when serverGone:
+                    // Re-create it: upload as new (If-None-Match: *).
+                    Execute(transaction, """
+                        UPDATE outbox SET op = 'create', base_etag = NULL, base_ics = NULL, conflict_etag = NULL, conflict_ics = NULL,
+                            last_error = NULL, attempts = 0, next_attempt_at = NULL WHERE item_id = $id
+                        """, ("$id", itemId));
+                    Execute(transaction, "UPDATE items SET etag = NULL, local_state = 'new' WHERE id = $id", ("$id", itemId));
+                    break;
+                case "create":
+                    Execute(transaction, "UPDATE outbox SET op = 'update' WHERE item_id = $id", ("$id", itemId));
+                    Rebase(transaction, itemId, conflictETag, conflictIcs, "dirty");
+                    break;
+                default: // update, move
+                    Rebase(transaction, itemId, conflictETag, conflictIcs, "dirty");
+                    break;
+            }
+        }
+        else
+        {
+            if (op == "move")
+                throw new InvalidOperationException("A move can only be finished; edit or move the task again to change it.");
+            if (serverGone)
+            {
+                Execute(transaction, "DELETE FROM items WHERE id = $id", ("$id", itemId));
+            }
+            else
+            {
+                Execute(transaction, "DELETE FROM outbox WHERE item_id = $id", ("$id", itemId));
+                Execute(transaction, """
+                    UPDATE items SET raw_ics = $raw, etag = $etag, parse_error = NULL, local_state = 'clean' WHERE id = $id
+                    """, ("$raw", conflictIcs), ("$etag", conflictETag), ("$id", itemId));
+                WriteTask(transaction, itemId, IcsItemParser.Parse(conflictIcs!).Task);
+            }
+        }
+        transaction.Commit();
+    }
+
+    /// <summary>Points the pending change at the server's current version, so the next push is accepted.</summary>
+    private void Rebase(SqliteTransaction transaction, long itemId, string? etag, string? ics, string state)
+    {
+        Execute(transaction, """
+            UPDATE outbox SET base_etag = $etag, base_ics = $ics, conflict_etag = NULL, conflict_ics = NULL,
+                last_error = NULL, attempts = 0, next_attempt_at = NULL WHERE item_id = $id
+            """, ("$etag", etag), ("$ics", ics), ("$id", itemId));
+        Execute(transaction, "UPDATE items SET local_state = $state WHERE id = $id", ("$state", state), ("$id", itemId));
+    }
+
     /// <summary>The versions kept for a conflicted item, or null if it isn't in conflict.</summary>
     public ConflictVersions? GetConflict(long itemId)
     {
         using var command = Command("""
-            SELECT o.base_ics, i.raw_ics, o.conflict_etag, o.conflict_ics, o.last_error
+            SELECT o.base_ics, i.raw_ics, o.conflict_etag, o.conflict_ics, o.last_error, o.op
             FROM outbox o JOIN items i ON i.id = o.item_id
             WHERE o.item_id = $id AND i.local_state = 'conflict'
             """, ("$id", itemId));
         using var reader = command.ExecuteReader();
         return reader.Read()
-            ? new ConflictVersions(NullableString(reader, 0), reader.GetString(1), NullableString(reader, 2), NullableString(reader, 3), reader.GetString(4))
+            ? new ConflictVersions(NullableString(reader, 0), reader.GetString(1), NullableString(reader, 2), NullableString(reader, 3), reader.GetString(4)) { Operation = reader.GetString(5) }
             : null;
     }
 

@@ -187,6 +187,14 @@ public sealed partial class MainWindow : Window
         else ViewModel.SyncCommand.Execute(null);
     }
 
+    private async void OnUseMineClick(object sender, RoutedEventArgs e) => await ViewModel.ApplyConflictCopyAsync();
+
+    private async void OnKeepServersClick(object sender, RoutedEventArgs e) => await ViewModel.DiscardConflictCopyAsync();
+
+    private async void OnResolveKeepMineClick(object sender, RoutedEventArgs e) => await ViewModel.ResolveConflictAsync(keepMine: true);
+
+    private async void OnResolveUseServerClick(object sender, RoutedEventArgs e) => await ViewModel.ResolveConflictAsync(keepMine: false);
+
     private void OnToastClosed(InfoBar sender, object args)
     {
         if (sender.DataContext is NotificationViewModel notice) ViewModel.DismissToast(notice);

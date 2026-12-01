@@ -145,13 +145,26 @@ Muninn is a background service inside Norn. It pulls server changes into SQLite 
 - One outbox entry per item: later edits fold into it (an edit to a new task stays a create; deleting a task that was never pushed just drops it).
 - Push before pull, so a moved task's new copy exists before its old list is pulled. Pull also skips the old href of a pending move.
 
-*Implemented in M1* (`CalDavPusher`, outbox migration 2): all of the above, with backoff of 1, 2, 4, … minutes up to an hour. A conflict is detected and kept (local, base and server versions stored), and the item isn't pushed again until it's resolved; resolving it is M3.
+*Implemented in M1* (`CalDavPusher`, outbox migration 2): all of the above, with backoff of 1, 2, 4, … minutes up to an hour. A conflict is detected and kept (local, base and server versions stored), and the item isn't pushed again until it's resolved. In M3 an edit the server changed meanwhile is merged instead (see Conflicts).
 
 ### Conflicts
 
 - Keep the base version (the last server copy) with each outbox entry, so a three-way merge is possible.
 - Changes to different properties merge automatically. A completion is never silently lost.
 - If both sides changed the same property: the server wins, and the local version is kept as a visible conflict copy the user can apply or discard.
+
+*Implemented in M3* (`TaskMerge` in Norn.Core, `CalDavPusher`, `PimStore.ApplyMerge` / `ResolveConflict`, migration 5):
+
+- **When the merge runs.** An edit the server refuses with 412, because the server's version changed, is merged field by field against the base version and pushed again straight away (once; if the server changes it yet again, the next sync merges again).
+- **Field groups.** Related properties merge as one field so they stay consistent: completion (STATUS, COMPLETED, PERCENT-COMPLETE), dates and repeat (DTSTART, DUE, DURATION, RRULE, RDATE, EXDATE, `X-NORN-REPEAT-FROM`) and reminders (all VALARMs). Every other property, X- properties included, is its own field. DTSTAMP, LAST-MODIFIED and SEQUENCE are bookkeeping: the result gets a fresh stamp and a SEQUENCE above both sides'. The result is built on the server's calendar, so its time zones are kept, and a time zone the local change needs is carried over.
+- **Conflict copies.** When both sides changed a field, the server's value is used and the local version is kept in `conflict_copies` with the fields it lost. The task says "Changed on the server too"; the detail pane shows each field ("Title: yours “…” · server “…”") with **Use mine** and **Keep the server's**. A completion that loses this way stays visible there, so it's never silently lost.
+- **Conflicts that can't be merged** wait for a decision, and the task can't be edited until then. The pane offers:
+  - deleted on the server: "Restore mine" (re-created with If-None-Match) or "Let it go";
+  - deleted here but changed on the server: "Delete anyway" or "Keep the server's";
+  - a new task whose ID already exists: "Replace it with mine" or "Use the server's";
+  - a move whose old copy changed: "Finish the move";
+  - versions that can't be read: "Keep mine" or "Use the server's".
+- **Notices.** Both kinds raise a warning toast, which stays until closed, and the detail pane refreshes when a sync changes its task.
 
 ### Recurrence (must match Tasks.org)
 
@@ -281,7 +294,6 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
   - **Safety:** notes are untrusted (they come from the server and other apps). Only `http`, `https`, `mailto` and `tel` links are clickable, never `file:`, `javascript:` or custom protocols, and HTML is shown as text.
   - **Switching windows** while editing saves the notes but keeps the box open.
 - **Shown but not editable yet:** the list and the repeat rule, described in words ("Every month on the 2nd Tue · until 12/31/2026"). The recurrence editor and moving between lists are later slices. Reminders are M4.
-- **Not yet handled:** the pane doesn't refresh if a sync changes the open task. Reopening it shows the new values.
 
 ### Background, reminders and Windows integration
 

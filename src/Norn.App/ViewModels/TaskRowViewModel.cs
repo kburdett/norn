@@ -63,7 +63,8 @@ public sealed partial class TaskRowViewModel
         Opacity = IsCompletedEarly ? 1.0 : IsCompleted ? 0.55 : IsNotStarted ? 0.6 : 1.0;
         SyncNote = task.LocalState switch
         {
-            "conflict" => "Conflict with the server's version",
+            "conflict" => "Conflict: open to choose a version",
+            _ when task.HasConflictCopy => "Changed on the server too: open to compare",
             "clean" => "",
             _ => "Not synced yet",
         };
