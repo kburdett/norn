@@ -193,6 +193,12 @@ public sealed partial class MainWindow : Window
 
     private void OnQuickAddOpened(object sender, object e) => QuickAddBox.Focus(FocusState.Programmatic);
 
+    /// <summary>The flyout spans nearly the whole window (less a margin each side and its own padding).</summary>
+    private void OnQuickAddOpening(object sender, object e)
+    {
+        if (Content is FrameworkElement root) QuickAddPanel.Width = Math.Max(320, root.ActualWidth - 80);
+    }
+
     private async void OnQuickAddKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
     {
         if (e.Key == Windows.System.VirtualKey.Enter)

@@ -99,15 +99,15 @@
             <TextBlock Text="Add task" />
           </StackPanel>
           <Button.Flyout>
-            <Flyout x:Name="QuickAddFlyout" Placement="BottomEdgeAlignedRight" Opened="OnQuickAddOpened">
+            <Flyout x:Name="QuickAddFlyout" Placement="BottomEdgeAlignedRight" Opening="OnQuickAddOpening" Opened="OnQuickAddOpened">
               <Flyout.FlyoutPresenterStyle>
                 <Style TargetType="FlyoutPresenter">
-                  <Setter Property="MaxWidth" Value="640" />
+                  <Setter Property="MaxWidth" Value="4000" />
                   <Setter Property="ScrollViewer.HorizontalScrollMode" Value="Disabled" />
                   <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
                 </Style>
               </Flyout.FlyoutPresenterStyle>
-              <StackPanel Width="460" Spacing="6">
+              <StackPanel x:Name="QuickAddPanel" Width="460" Spacing="6">
                 <TextBox x:Name="QuickAddBox" PlaceholderText="Pay water bill fri 5pm %Errands p3"
                          Text="{x:Bind ViewModel.QuickAddText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                          KeyDown="OnQuickAddKeyDown" AutomationProperties.Name="Add a task"
