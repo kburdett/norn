@@ -153,9 +153,15 @@ public sealed partial class MainWindow : Window
 
     private void OnPaneOpenedOrClosed(NavigationView sender, object args)
     {
-        // Narrow sidebar: just the two buttons, one above the other.
+        // Narrow sidebar: just the two icons, one above the other.
         var open = Navigation.IsPaneOpen;
-        PaneFooterPanel.Orientation = open ? Orientation.Horizontal : Orientation.Vertical;
+        Grid.SetColumn(SyncButton, open ? 1 : 0); // right-justified beside Add account, or below it
+        Grid.SetRow(SyncButton, open ? 0 : 1);
+        SyncButton.HorizontalAlignment = open ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+
+        // The narrow sidebar is 48 px: no outer margin, and padding that centers a 20 px icon.
+        PaneFooterPanel.Margin = open ? new Thickness(4, 4, 4, 8) : new Thickness(0, 4, 0, 8);
+        AddAccountButton.Padding = SyncButton.Padding = open ? new Thickness(12, 8, 12, 8) : new Thickness(14, 8, 14, 8);
         AddAccountText.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         AlignSearchBox();
     }
