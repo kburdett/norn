@@ -50,7 +50,7 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
     private readonly Func<T, bool> _succeeded;
     private readonly Func<bool> _isOnline;
     private readonly TimeProvider _clock;
-    private readonly SyncSchedule _schedule;
+    private SyncSchedule _schedule;
     private readonly Lock _lock = new();
     private readonly CancellationTokenSource _stop = new();
 
@@ -112,6 +112,21 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
         lock (_lock)
         {
             Schedule(trigger, _clock.GetUtcNow() + delay, debounce: trigger == SyncTrigger.LocalChange);
+        }
+        _wake.TrySetResult();
+    }
+
+    /// <summary>
+    /// Changes how often regular syncs run (from the settings page). If the next sync is a regular
+    /// one, it's rescheduled a new interval from now; requested syncs (an edit, Sync now) keep theirs.
+    /// </summary>
+    public void ChangeInterval(TimeSpan interval)
+    {
+        if (interval <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(interval), interval, "The interval must be positive.");
+        lock (_lock)
+        {
+            _schedule = _schedule with { Interval = interval };
+            if (_dueTrigger == SyncTrigger.Interval && _due != DateTimeOffset.MaxValue) _due = _clock.GetUtcNow() + interval;
         }
         _wake.TrySetResult();
     }

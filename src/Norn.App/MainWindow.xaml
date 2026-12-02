@@ -78,7 +78,7 @@
 
     <NavigationView x:Name="Navigation" Grid.Row="1"
                     PaneDisplayMode="Left" IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="False"
-                    IsSettingsVisible="False" OpenPaneLength="260"
+                    IsSettingsVisible="True" OpenPaneLength="260"
                     PaneOpened="OnPaneOpenedOrClosed" PaneClosed="OnPaneOpenedOrClosed"
                     SelectionChanged="OnNavigationSelectionChanged">
       <!-- Add account, with Sync to its right (just the buttons, stacked, when the sidebar is narrow). -->
@@ -115,7 +115,11 @@
           <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
 
-      <Grid Padding="32,16,32,0" RowSpacing="4">
+      <!-- The settings page takes the task view's place while Settings is selected in the sidebar. -->
+      <ContentControl x:Name="SettingsHost" Grid.ColumnSpan="2" Visibility="Collapsed"
+                      HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsTabStop="False" />
+
+      <Grid x:Name="TaskViewGrid" Padding="32,16,32,0" RowSpacing="4">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />

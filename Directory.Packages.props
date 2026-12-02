@@ -19,6 +19,13 @@
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.0" />
   </ItemGroup>
 
+  <ItemGroup Label="Diagnostics">
+    <!-- Logging: rolling files (Norn's own small provider) and the EventSource provider, for a live
+         trace tool. Both are Native AOT-safe; EventSourceSupport is switched on in Norn.App. -->
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.EventSource" Version="11.0.0" />
+  </ItemGroup>
+
   <ItemGroup Label="UI">
     <PackageVersion Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />

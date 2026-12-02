@@ -1,0 +1,47 @@
+using Microsoft.Extensions.Logging;
+
+namespace Norn.App.Services;
+
+/// <summary>
+/// Every message Norn logs, source-generated (no formatting cost when a level is off, and Native
+/// AOT-safe). Messages identify things by ID, host and status, never by task content.
+/// </summary>
+internal static partial class LogMessages
+{
+    [LoggerMessage(Level = LogLevel.Information, Message = "Norn {Version} starting")]
+    public static partial void Starting(this ILogger logger, string? version);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Norn closing")]
+    public static partial void Closing(this ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Critical, Message = "Unhandled exception")]
+    public static partial void Unhandled(this ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Added account {Account} ({Host})")]
+    public static partial void AccountAdded(this ILogger logger, long account, string host);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Removed account {Account}")]
+    public static partial void AccountRemoved(this ILogger logger, long account);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Rebuilding account {Account} from the server")]
+    public static partial void Rebuilding(this ILogger logger, long account);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Sync of account {Account} failed: {Error}")]
+    public static partial void AccountSyncFailed(this ILogger logger, long account, string error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Sync of a list failed: {Error}")]
+    public static partial void ListSyncFailed(this ILogger logger, string? error);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Synced {Accounts} account(s): {Changes} change(s), {Conflicts} conflict(s), {KeptAside} kept aside, {Errors} error(s)")]
+    public static partial void Synced(this ILogger logger, int accounts, int changes, int conflicts, int keptAside, int errors);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "An edit to item {Item} failed: {Error}")]
+    public static partial void EditFailed(this ILogger logger, long item, string error);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "{Method} {Target} -> {Status} in {Milliseconds} ms")]
+    public static partial void Request(this ILogger logger, string method, string target, int status, long milliseconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Method} {Target} failed: {Error}")]
+    public static partial void RequestFailed(this ILogger logger, string method, string target, string error);
+}

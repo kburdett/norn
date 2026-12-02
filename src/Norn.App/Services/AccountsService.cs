@@ -30,6 +30,8 @@ public sealed partial class AccountsService : IDisposable
     private readonly PimStore _writer;
     private readonly ICredentialStore _credentials;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Microsoft.Extensions.Logging.ILogger _log = AppLog.For("Norn.Sync");
+    private readonly Microsoft.Extensions.Logging.ILogger _httpLog = AppLog.For("Norn.Http");
 
     public AccountsService(string databasePath, ICredentialStore credentials)
     {
@@ -37,13 +39,17 @@ public sealed partial class AccountsService : IDisposable
         _credentials = credentials;
     }
 
+    /// <summary>The CalDAV HTTP handler, wrapped so requests are logged (verbose only).</summary>
+    private HttpLoggingHandler Handler() => new(_httpLog) { InnerHandler = CalDavClient.CreateDefaultHandler() };
+
     /// <summary>Connects, discovers and stores a new account, then runs its first sync.</summary>
     /// <exception cref="CalDavException">The server couldn't be reached, or the login failed.</exception>
     /// <exception cref="ArgumentException">The URL isn't usable (e.g. plain HTTP to a remote server).</exception>
     public Task<SyncSummary> AddAccountAsync(Uri serverUrl, string userName, string password, CancellationToken cancellationToken = default) =>
         RunAsync(async () =>
         {
-            var account = await CalDavAccounts.AddAsync(_writer, _credentials, serverUrl, userName, password, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var account = await CalDavAccounts.AddAsync(_writer, _credentials, serverUrl, userName, password, Handler(), cancellationToken).ConfigureAwait(false);
+            _log.AccountAdded(account.Id, serverUrl.Host);
             return await SyncCoreAsync(new[] { account }, new SyncOptions(), cancellationToken).ConfigureAwait(false);
         });
 
@@ -112,6 +118,30 @@ public sealed partial class AccountsService : IDisposable
     public Task ConfirmSeriesEndedAsync(long itemId) =>
         RunAsync(() => Edit(() => _writer.ConfirmSeriesEnded(itemId, DateTimeOffset.Now)));
 
+    /// <summary>Local changes an account has that aren't on the server yet.</summary>
+    public Task<int> CountPendingChangesAsync(long accountId) =>
+        RunAsync(() => Task.FromResult(_writer.CountPendingChanges(accountId)));
+
+    /// <summary>"Rebuild from server": forgets the account's local copy, then syncs it afresh.</summary>
+    public Task<SyncSummary> RebuildAccountAsync(long accountId) =>
+        RunAsync(async () =>
+        {
+            _log.Rebuilding(accountId);
+            _writer.RebuildAccount(accountId);
+            var account = _writer.GetAccounts().Where(a => a.Id == accountId).ToList();
+            return await SyncCoreAsync(account, new SyncOptions(Rediscover: true), CancellationToken.None).ConfigureAwait(false);
+        });
+
+    /// <summary>Removes an account, everything Norn holds for it, and its saved password.</summary>
+    public Task RemoveAccountAsync(long accountId) =>
+        RunAsync(() => Edit(() =>
+        {
+            var account = _writer.GetAccounts().FirstOrDefault(a => a.Id == accountId);
+            var reference = _writer.DeleteAccount(accountId);
+            if (reference is not null && account is not null) _credentials.Delete(reference, account.UserName);
+            _log.AccountRemoved(accountId);
+        }));
+
     private static Task<bool> Edit(Action edit)
     {
         edit();
@@ -132,17 +162,23 @@ public sealed partial class AccountsService : IDisposable
         {
             try
             {
-                using var client = CalDavAccounts.Connect(account, _credentials);
+                using var client = CalDavAccounts.Connect(account, _credentials, Handler());
                 reports.Add(await CalDavAccounts.SyncAsync(client, _writer, account, options, cancellationToken: cancellationToken).ConfigureAwait(false));
             }
             catch (CalDavException ex)
             {
                 errors.Add($"{account.DisplayName}: {ex.Message}");
+                _log.AccountSyncFailed(account.Id, ex.Message);
             }
         }
         foreach (var failed in reports.SelectMany(r => r.Lists.Where(l => l.Error is not null)))
+        {
             errors.Add($"{failed.Name}: {failed.Error}");
-        return new SyncSummary(reports, errors);
+            _log.ListSyncFailed(failed.Error);
+        }
+        var summary = new SyncSummary(reports, errors);
+        _log.Synced(reports.Count, summary.Changes, summary.Conflicts, summary.KeptAside, errors.Count);
+        return summary;
     }
 
     /// <summary>One operation at a time, on the thread pool so the UI stays responsive.</summary>

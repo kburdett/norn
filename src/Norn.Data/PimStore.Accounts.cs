@@ -1,0 +1,76 @@
+using Microsoft.Data.Sqlite;
+
+namespace Norn.Data;
+
+/// <summary>One sync of one list, from the sync history (for the Diagnostics page).</summary>
+public sealed record SyncLogEntry(string Started, string Finished, string? ListName, string Result, string? Detail);
+
+public sealed partial class PimStore
+{
+    /// <summary>The most recent syncs of each list, newest first.</summary>
+    public IReadOnlyList<SyncLogEntry> GetSyncLog(int limit = 100)
+    {
+        using var command = Command("""
+            SELECT l.started, l.finished, COALESCE(c.display_name, c.href), l.result, l.detail
+            FROM sync_log l LEFT JOIN collections c ON c.id = l.collection_id
+            ORDER BY l.id DESC LIMIT $limit
+            """, ("$limit", limit));
+        using var reader = command.ExecuteReader();
+        var entries = new List<SyncLogEntry>();
+        while (reader.Read())
+            entries.Add(new SyncLogEntry(reader.GetString(0), reader.GetString(1), NullableString(reader, 2), reader.GetString(3), NullableString(reader, 4)));
+        return entries;
+    }
+
+    /// <summary>Local changes not yet on the server for an account (what a rebuild or removal would discard).</summary>
+    public int CountPendingChanges(long accountId)
+    {
+        using var command = Command("""
+            SELECT COUNT(*) FROM outbox o JOIN items i ON i.id = o.item_id JOIN collections c ON c.id = i.collection_id
+            WHERE c.account_id = $account
+            """, ("$account", accountId));
+        return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// "Rebuild from server": forgets everything Norn holds for the account's lists (tasks, pending
+    /// changes, conflict copies) and their sync state, so the next sync downloads it all afresh. The
+    /// lists themselves and the account stay. Local changes not yet pushed are lost.
+    /// </summary>
+    public void RebuildAccount(long accountId)
+    {
+        using var transaction = _connection.BeginTransaction();
+        DeleteItemsOf(transaction, accountId);
+        Execute(transaction, "UPDATE collections SET sync_token = NULL, ctag = NULL, last_synced_at = NULL WHERE account_id = $account",
+            ("$account", accountId));
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// Removes an account and everything Norn holds for it. Returns where its password is kept
+    /// (the caller removes it from Credential Manager), or null if none was saved.
+    /// </summary>
+    public string? DeleteAccount(long accountId)
+    {
+        var reference = GetAccounts().FirstOrDefault(a => a.Id == accountId)?.CredentialReference;
+        using var transaction = _connection.BeginTransaction();
+        DeleteItemsOf(transaction, accountId);
+        Execute(transaction, "DELETE FROM collections WHERE account_id = $account", ("$account", accountId));
+        Execute(transaction, "DELETE FROM accounts WHERE id = $account", ("$account", accountId));
+        transaction.Commit();
+        return reference;
+    }
+
+    /// <summary>
+    /// Deletes an account's items. Task rows go first, explicitly, so the full-text index's delete
+    /// trigger runs for each (cascades alone would leave that to SQLite's trigger rules).
+    /// </summary>
+    private void DeleteItemsOf(SqliteTransaction transaction, long accountId)
+    {
+        const string Items = "SELECT i.id FROM items i JOIN collections c ON c.id = i.collection_id WHERE c.account_id = $account";
+        Execute(transaction, $"DELETE FROM conflict_copies WHERE item_id IN ({Items})", ("$account", accountId));
+        Execute(transaction, $"DELETE FROM outbox WHERE item_id IN ({Items})", ("$account", accountId));
+        Execute(transaction, $"DELETE FROM tasks WHERE item_id IN ({Items})", ("$account", accountId));
+        Execute(transaction, $"DELETE FROM items WHERE id IN ({Items})", ("$account", accountId));
+    }
+}

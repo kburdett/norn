@@ -10,8 +10,17 @@ namespace Norn.App.Services;
 /// </summary>
 public sealed class AppSettings
 {
+    /// <summary>The settings for this run: loaded once, shared by the window and the settings page.</summary>
+    public static AppSettings Current { get; } = Load();
+
     /// <summary>The detail pane's width, as last resized; null for the default.</summary>
     public double? DetailPaneWidth { get; set; }
+
+    /// <summary>Minutes between regular syncs (15 by default). <c>NORN_SYNC_INTERVAL_SECONDS</c> overrides it, for testing.</summary>
+    public int SyncIntervalMinutes { get; set; } = 15;
+
+    /// <summary>Also log each HTTP request (method, host, path, status, time). Off by default.</summary>
+    public bool VerboseLogging { get; set; }
 
     private static string FilePath => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(AppPaths.Database)) ?? ".", "settings.json");
 

@@ -143,6 +143,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (Detail is { } shown && _store.GetTaskDetail(shown.ItemId) is null) Detail = null;
         OnPropertyChanged(nameof(CanQuickAdd));
         UpdatePendingChanges();
+        Settings?.Refresh(); // accounts, pending changes and the sync history may have changed
         ListsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -372,6 +373,55 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void CloseDetail() => Detail = null;
 
+    // ---- Settings ----
+
+    /// <summary>The settings page, while it's showing (null otherwise).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSettingsOpen))]
+    public partial SettingsViewModel? Settings { get; set; }
+
+    public bool IsSettingsOpen => Settings is not null;
+
+    public void OpenSettings()
+    {
+        Detail = null;
+        Settings = new SettingsViewModel(_store, _scheduler, AppSettings.Current);
+    }
+
+    public void CloseSettings() => Settings = null;
+
+    /// <summary>"Rebuild from server": the account's local copy is dropped and downloaded afresh.</summary>
+    public async Task RebuildAccountAsync(long accountId, string name)
+    {
+        IsSyncing = true;
+        SyncStatusText = "Rebuilding from the server…";
+        try
+        {
+            var summary = await Accounts.RebuildAccountAsync(accountId);
+            Load();
+            ReportSync(summary, error: null, _clock.GetLocalNow());
+            if (summary.Succeeded) ShowStatus(InfoBarSeverity.Success, "Rebuilt from the server", $"{name} was downloaded afresh.");
+        }
+        finally
+        {
+            IsSyncing = false;
+            Settings?.Refresh();
+        }
+    }
+
+    /// <summary>Removes an account, its lists and tasks from Norn, and its saved password.</summary>
+    public async Task RemoveAccountAsync(long accountId, string name)
+    {
+        await Accounts.RemoveAccountAsync(accountId);
+        CurrentView = null;
+        Load();
+        Settings?.Refresh();
+        ShowStatus(InfoBarSeverity.Informational, "Account removed", $"{name} was removed from Norn. Nothing on the server was changed.");
+    }
+
+    /// <summary>Pending changes an account has (for the rebuild and remove confirmations).</summary>
+    public int CountPendingChanges(long accountId) => _store.CountPendingChanges(accountId);
+
     // ---- Delete and move ----
 
     /// <summary>Every category in use, for the detail pane's category picker.</summary>
@@ -470,6 +520,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             // Read-only list, a conflict, or text that can't be edited. Refresh anyway, so a
             // checkbox the click toggled shows the real state again.
+            AppLog.For("Norn.Edits").EditFailed(itemId, ex.Message);
             if (_detached) return false;
             ShowStatus(InfoBarSeverity.Error, failureTitle, ex.Message);
             if (CurrentView is { } current) Show(current);

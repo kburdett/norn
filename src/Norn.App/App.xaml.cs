@@ -14,11 +14,20 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
-        UnhandledException += (_, e) => AppPaths.WriteCrashLog(e.Exception);
+        UnhandledException += (_, e) =>
+        {
+            AppLog.For("Norn").Unhandled(e.Exception);
+            AppPaths.WriteCrashLog(e.Exception);
+        };
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        var settings = AppSettings.Current;
+        AppLog.Start(settings.VerboseLogging);
+        var version = typeof(App).Assembly.GetName().Version?.ToString();
+        AppLog.For("Norn").Starting(version);
+
         // Two connections: this one for the UI's reads, and the accounts service's for writes
         // (syncing runs off the UI thread). Both live as long as the window.
         var store = PimStore.Open(AppPaths.Database);
@@ -30,7 +39,7 @@ public partial class App : Application
             succeeded: summary => summary.Succeeded,
             isOnline: NetworkInterface.GetIsNetworkAvailable,
             TimeProvider.System,
-            AppPaths.SyncSchedule);
+            Norn.Sync.SyncSchedule.Default with { Interval = AppPaths.SyncInterval(settings.SyncIntervalMinutes) });
         NetworkAvailabilityChangedEventHandler onNetwork = (_, e) =>
         {
             if (e.IsAvailable) scheduler.Request(SyncTrigger.NetworkRestored);
@@ -49,6 +58,8 @@ public partial class App : Application
             scheduler.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(5));
             accounts.Dispose();
             store.Dispose();
+            AppLog.For("Norn").Closing();
+            AppLog.Stop();
         };
         _window.Activate();
         scheduler.Start();

@@ -134,7 +134,8 @@ public sealed class CalDavClient : IDisposable
 
     public void Dispose() => _http.Dispose();
 
-    private static SocketsHttpHandler CreateDefaultHandler() => new()
+    /// <summary>The handler Norn uses for CalDAV: no automatic redirects (each is checked), decompression, HTTP/2. Public so a caller can wrap it (e.g. to log requests).</summary>
+    public static SocketsHttpHandler CreateDefaultHandler() => new()
     {
         AllowAutoRedirect = false,
         AutomaticDecompression = DecompressionMethods.All,

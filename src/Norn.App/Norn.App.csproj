@@ -26,11 +26,16 @@
     <CsWinRTAotWarningLevel>2</CsWinRTAotWarningLevel>
     <!-- Ical.Net's known trim warnings (ADR 0003): visible, not fatal. -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2104</WarningsNotAsErrors>
+    <!-- Native AOT turns EventSource off by default; Norn's logs also go to an EventSource, so a
+         trace tool (PerfView, dotnet-trace) can watch live. Costs size, not speed, when unwatched. -->
+    <EventSourceSupport>true</EventSourceSupport>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Microsoft.Extensions.Logging" />
+    <PackageReference Include="Microsoft.Extensions.Logging.EventSource" />
   </ItemGroup>
 
   <ItemGroup>

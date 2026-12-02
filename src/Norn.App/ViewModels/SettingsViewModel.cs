@@ -1,0 +1,158 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Text;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Norn.App.Services;
+using Norn.Data;
+using Norn.Sync;
+
+namespace Norn.App.ViewModels;
+
+/// <summary>An account on the settings page.</summary>
+public sealed partial class AccountRowViewModel(StoredAccount account, int lists, int pending)
+{
+    public long Id { get; } = account.Id;
+
+    public string Name { get; } = account.DisplayName;
+
+    public string Server { get; } = account.ServerUrl.Host;
+
+    public int Pending { get; } = pending;
+
+    /// <summary>"3 lists · 2 changes not synced".</summary>
+    public string Summary { get; } = (lists == 1 ? "1 list" : $"{lists} lists")
+        + (pending == 0 ? "" : pending == 1 ? " · 1 change not synced" : $" · {pending} changes not synced");
+}
+
+/// <summary>A pending change on the Diagnostics section: what, where, and how it's going.</summary>
+public sealed partial class OutboxRowViewModel(OutboxSummary change)
+{
+    public string Text { get; } = $"{change.Operation} · {change.ListName}"
+        + (change.LocalState == "conflict" ? " · conflict" : "")
+        + (change.Attempts > 0 ? $" · {change.Attempts} failed attempt(s)" : "");
+
+    public string Detail { get; } = change.LastError ?? "Waiting for the next sync";
+}
+
+/// <summary>A sync from the history.</summary>
+public sealed partial class SyncLogRowViewModel(SyncLogEntry entry)
+{
+    public string Text { get; } = $"{Time(entry.Finished)} · {entry.ListName ?? "(removed list)"} · {entry.Result}";
+
+    public string Detail { get; } = entry.Detail ?? "";
+
+    private static string Time(string iso) =>
+        DateTimeOffset.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var t)
+            ? t.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)
+            : iso;
+}
+
+/// <summary>
+/// The settings page (design: "Settings and diagnostics"): sync frequency, accounts (rebuild from
+/// the server, remove), and diagnostics (verbose logging, the log folder, a diagnostic report, the
+/// pending changes and the sync history).
+/// </summary>
+public sealed partial class SettingsViewModel : ObservableObject
+{
+    /// <summary>The intervals offered, in minutes.</summary>
+    public static IReadOnlyList<int> IntervalChoices { get; } = (int[])[5, 15, 30, 60];
+
+    private readonly PimStore _store;
+    private readonly SyncScheduler<SyncSummary> _scheduler;
+    private readonly AppSettings _settings;
+
+    public SettingsViewModel(PimStore store, SyncScheduler<SyncSummary> scheduler, AppSettings settings)
+    {
+        _store = store;
+        _scheduler = scheduler;
+        _settings = settings;
+        var chosen = IntervalChoices.ToList().IndexOf(settings.SyncIntervalMinutes);
+        IntervalIndex = chosen >= 0 ? chosen : 1; // 15 minutes if the file holds something else
+        VerboseLogging = settings.VerboseLogging;
+        Refresh();
+    }
+
+    /// <summary>The interval choice, as an index into <see cref="IntervalChoices"/>.</summary>
+    [ObservableProperty]
+    public partial int IntervalIndex { get; set; }
+
+    /// <summary>Set when <c>NORN_SYNC_INTERVAL_SECONDS</c> overrides the choice (testing).</summary>
+    public static string IntervalNote => AppPaths.IntervalOverride is { } o
+        ? $"NORN_SYNC_INTERVAL_SECONDS is set, so Norn syncs every {o.TotalSeconds:0} seconds until it's removed."
+        : "";
+
+    public static bool HasIntervalNote => IntervalNote.Length > 0;
+
+    [ObservableProperty]
+    public partial bool VerboseLogging { get; set; }
+
+    public static string LogFolder => AppLog.Folder;
+
+    public ObservableCollection<AccountRowViewModel> Accounts { get; } = [];
+
+    public ObservableCollection<OutboxRowViewModel> Outbox { get; } = [];
+
+    public ObservableCollection<SyncLogRowViewModel> SyncLog { get; } = [];
+
+    public bool HasOutbox => Outbox.Count > 0;
+
+    public bool HasAccounts => Accounts.Count > 0;
+
+    partial void OnIntervalIndexChanged(int value)
+    {
+        if (value < 0 || value >= IntervalChoices.Count || IntervalChoices[value] == _settings.SyncIntervalMinutes) return;
+        _settings.SyncIntervalMinutes = IntervalChoices[value];
+        _settings.Save();
+        if (AppPaths.IntervalOverride is null) _scheduler.ChangeInterval(TimeSpan.FromMinutes(IntervalChoices[value]));
+    }
+
+    partial void OnVerboseLoggingChanged(bool value)
+    {
+        if (value == _settings.VerboseLogging) return;
+        _settings.VerboseLogging = value;
+        _settings.Save();
+        AppLog.SetVerbose(value);
+    }
+
+    /// <summary>Re-reads accounts, pending changes and history from the store.</summary>
+    public void Refresh()
+    {
+        var lists = _store.GetTaskLists();
+        Accounts.Clear();
+        foreach (var account in _store.GetAccounts())
+            Accounts.Add(new AccountRowViewModel(account, lists.Count(l => l.AccountId == account.Id), _store.CountPendingChanges(account.Id)));
+        Outbox.Clear();
+        foreach (var change in _store.GetOutbox()) Outbox.Add(new OutboxRowViewModel(change));
+        SyncLog.Clear();
+        foreach (var entry in _store.GetSyncLog(50)) SyncLog.Add(new SyncLogRowViewModel(entry));
+        OnPropertyChanged(nameof(HasOutbox));
+        OnPropertyChanged(nameof(HasAccounts));
+    }
+
+    /// <summary>
+    /// A plain-text report for a bug report: versions, paths, counts, pending changes and recent
+    /// sync results. No task content and no passwords.
+    /// </summary>
+    public string DiagnosticReport()
+    {
+        var report = new StringBuilder();
+        report.AppendLine(CultureInfo.InvariantCulture, $"Norn {typeof(App).Assembly.GetName().Version}");
+        report.AppendLine(CultureInfo.InvariantCulture, $".NET {Environment.Version}, {System.Runtime.InteropServices.RuntimeInformation.OSDescription}, {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
+        report.AppendLine(CultureInfo.InvariantCulture, $"Database schema {_store.SchemaVersion}; logs in {AppLog.Folder}; verbose logging {(AppLog.Verbose ? "on" : "off")}");
+        report.AppendLine(CultureInfo.InvariantCulture, $"Sync every {(AppPaths.IntervalOverride?.ToString() ?? $"{_settings.SyncIntervalMinutes} min")}");
+        report.AppendLine();
+        foreach (var account in Accounts)
+            report.AppendLine(CultureInfo.InvariantCulture, $"Account {account.Id} on {account.Server}: {account.Summary}");
+        var outbox = _store.GetOutbox();
+        var byKind = outbox.Count == 0 ? "" : $" ({string.Join(", ", outbox.GroupBy(o => o.Operation).Select(g => $"{g.Count()} {g.Key}"))})";
+        report.AppendLine(CultureInfo.InvariantCulture, $"Pending changes: {outbox.Count}{byKind}");
+        report.AppendLine(CultureInfo.InvariantCulture, $"Conflicts: {outbox.Count(o => o.LocalState == "conflict")}");
+        foreach (var failing in outbox.Where(o => o.LastError is not null))
+            report.AppendLine(CultureInfo.InvariantCulture, $"  {failing.Operation}: {failing.LastError}");
+        report.AppendLine();
+        report.AppendLine("Recent syncs:");
+        foreach (var entry in _store.GetSyncLog(15))
+            report.AppendLine(CultureInfo.InvariantCulture, $"  {entry.Finished} {entry.Result} {entry.Detail}");
+        return report.ToString();
+    }
+}

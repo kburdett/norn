@@ -343,6 +343,28 @@ Todoist's sections (`/`) and assignees (`+`) have no CalDAV equivalent and aren'
 
 **Out of scope for v1:** Kanban boards, Gantt charts, time tracking, attachments.
 
+### Settings and diagnostics
+
+*Implemented (Dec 2, 2026):* the sidebar's built-in Settings item opens a settings page in the task view's place (`SettingsPage`, `SettingsViewModel`). Changes apply and save at once to `settings.json` next to the database (`AppSettings`).
+
+- **Sync:** how often background syncs run (5, 15, 30 or 60 minutes; 15 by default). A change applies straight away (`SyncScheduler.ChangeInterval`). `NORN_SYNC_INTERVAL_SECONDS` still overrides it for testing, and the page says so when it's set.
+- **Accounts:** each account with its list count and unsynced changes.
+  - **Rebuild from server…** throws away Norn's copy (tasks, pending changes, conflict copies, sync tokens) and downloads everything again (`PimStore.RebuildAccount`). The confirmation counts the unsynced changes that would be lost and suggests syncing first.
+  - **Remove…** deletes the account, its lists and tasks from Norn and its password from Credential Manager (`PimStore.DeleteAccount`). Nothing on the server changes. Both actions toast, since they're major events.
+- **Diagnostics:**
+  - a verbose logging switch;
+  - the log folder, with Open log folder;
+  - Copy diagnostic report: versions, OS, schema, counts, pending changes, recent sync results. No task content or passwords;
+  - the changes waiting to sync, with their last errors;
+  - the recent sync history (`sync_log`).
+
+**Logging** (`AppLog`, `LogMessages`):
+
+- **Destinations.** `Microsoft.Extensions.Logging` writes to rolling files, `logs\norn-YYYYMMDD.log` next to the database (normally `%LOCALAPPDATA%\Norn\logs`). There's one file a day, rolling past 10 MB, kept for 7 days. Logs also go to the `Microsoft-Extensions-Logging` EventSource, so PerfView or `dotnet-trace` can watch live. EventSourceSupport is switched back on for Native AOT; unwatched, it costs size, not speed.
+- **What's logged.** Startup and shutdown, accounts added, rebuilt and removed, each sync's summary and errors, and failed edits. Verbose mode adds each CalDAV request: method, host and path, status and time (`HttpLoggingHandler`).
+- **What's never logged:** headers (so never the password), query strings, request or response bodies, and task content. Items are identified by ID.
+- **How.** Messages are source-generated (`[LoggerMessage]`), so a disabled level costs nothing. `crash.log` (unhandled exceptions) sits in the same folder.
+
 ## Security, packaging and testing
 
 Credentials stay in Credential Manager, the app ships as a signed MSIX, and a corpus of real VTODOs drives the sync tests.

@@ -16,20 +16,24 @@ internal static class AppPaths
         Environment.GetEnvironmentVariable("NORN_DB") is { Length: > 0 } path ? path : Path.Combine(Root, "pim.db");
 
     /// <summary>
-    /// The sync schedule: the design's default (every 15 minutes), unless
-    /// <c>NORN_SYNC_INTERVAL_SECONDS</c> sets another interval (until there's a settings page).
+    /// The sync interval: the settings page's choice (15 minutes by default), unless
+    /// <c>NORN_SYNC_INTERVAL_SECONDS</c> overrides it (for testing).
     /// </summary>
-    public static Norn.Sync.SyncSchedule SyncSchedule =>
-        int.TryParse(Environment.GetEnvironmentVariable("NORN_SYNC_INTERVAL_SECONDS"), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) && seconds >= 10
-            ? Norn.Sync.SyncSchedule.Default with { Interval = TimeSpan.FromSeconds(seconds) }
-            : Norn.Sync.SyncSchedule.Default;
+    public static TimeSpan SyncInterval(int settingMinutes) =>
+        IntervalOverride ?? TimeSpan.FromMinutes(Math.Clamp(settingMinutes, 1, 24 * 60));
 
-    /// <summary>Appends an unhandled exception to <c>logs\crash.log</c>.</summary>
+    /// <summary><c>NORN_SYNC_INTERVAL_SECONDS</c>, if set (at least 10 seconds).</summary>
+    public static TimeSpan? IntervalOverride =>
+        int.TryParse(Environment.GetEnvironmentVariable("NORN_SYNC_INTERVAL_SECONDS"), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) && seconds >= 10
+            ? TimeSpan.FromSeconds(seconds)
+            : null;
+
+    /// <summary>Appends an unhandled exception to <c>logs\crash.log</c> (beside the regular logs; written even if logging never started).</summary>
     public static void WriteCrashLog(Exception exception)
     {
         try
         {
-            var logs = Path.Combine(Root, "logs");
+            var logs = Norn.App.Services.AppLog.Folder;
             Directory.CreateDirectory(logs);
             File.AppendAllText(Path.Combine(logs, "crash.log"),
                 $"{DateTimeOffset.Now.ToString("o", CultureInfo.InvariantCulture)} {exception}{Environment.NewLine}{Environment.NewLine}");

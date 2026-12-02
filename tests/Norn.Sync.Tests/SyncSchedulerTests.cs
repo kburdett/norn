@@ -172,6 +172,24 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ChangingTheIntervalReschedulesTheNextRegularSync()
+    {
+        await StartAndSettle(); // the next regular sync is 15 minutes away
+
+        _scheduler.ChangeInterval(TimeSpan.FromMinutes(5));
+        _clock.Advance(TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(1));
+        await AssertNoSync();
+        _clock.Advance(TimeSpan.FromSeconds(1));
+
+        Assert.Equal(SyncTrigger.Interval, await NextSync());
+        await NextCompletion();
+
+        // And every 5 minutes after that.
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        Assert.Equal(SyncTrigger.Interval, await NextSync());
+    }
+
+    [Fact]
     public async Task AManualSyncStillRunsOfflineSoTheUserSeesTheError()
     {
         await StartAndSettle();

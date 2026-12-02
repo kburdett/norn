@@ -40,7 +40,7 @@ public sealed partial class MainWindow : Window
 
         // The detail pane's width: remembered between sessions, and never so wide that the task
         // list (at least 360 px beside the sidebar) is squeezed out.
-        _settings = AppSettings.Load();
+        _settings = AppSettings.Current;
         if (_settings.DetailPaneWidth is { } width) DetailPane.Width = Math.Max(320, width);
         DetailSizer.Target = DetailPane;
         DetailSizer.MaximumWidth = () => (Content as FrameworkElement)?.ActualWidth - Navigation.OpenPaneLength - 360 ?? 380;
@@ -108,6 +108,15 @@ public sealed partial class MainWindow : Window
             _building = false;
         }
 
+        // On the settings page, stay there: the rebuilt sidebar just reselects Settings.
+        if (ViewModel.IsSettingsOpen)
+        {
+            _building = true;
+            Navigation.SelectedItem = Navigation.SettingsItem;
+            _building = false;
+            return;
+        }
+
         // Show the same view as before the reload; on first load, Today (or the first list).
         var view = ViewModel.CurrentView
             ?? (ViewModel.HasAccounts && ViewModel.Lists.Count > 0 ? new TaskView.Smart(SmartList.Today) : null);
@@ -159,15 +168,42 @@ public sealed partial class MainWindow : Window
     /// <summary>Shows <paramref name="view"/> and selects its sidebar item (none for a search).</summary>
     private void Display(TaskView view)
     {
+        HideSettings();
         SelectFor(view);
         ViewModel.Show(view); // also refreshes when the selection didn't change
     }
 
     private void OnNavigationSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
-        if (_building || args.SelectedItem is not NavigationViewItem { Tag: TaskView view }) return;
+        if (_building) return;
+        if (args.IsSettingsSelected)
+        {
+            ShowSettings();
+            return;
+        }
+        if (args.SelectedItem is not NavigationViewItem { Tag: TaskView view }) return;
+        HideSettings();
         SearchBox.Text = ""; // picking a list leaves the search
         ViewModel.Show(view);
+    }
+
+    /// <summary>Puts the settings page in the task view's place.</summary>
+    private void ShowSettings()
+    {
+        ViewModel.OpenSettings();
+        SettingsHost.Content = new SettingsPage(ViewModel.Settings!, ViewModel);
+        SettingsHost.Visibility = Visibility.Visible;
+        TaskViewGrid.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>Back to the task view (choosing a list, a shortcut, or a search).</summary>
+    private void HideSettings()
+    {
+        if (!ViewModel.IsSettingsOpen) return;
+        ViewModel.CloseSettings();
+        SettingsHost.Content = null;
+        SettingsHost.Visibility = Visibility.Collapsed;
+        TaskViewGrid.Visibility = Visibility.Visible;
     }
 
     private async void OnAddAccountClick(object sender, RoutedEventArgs e) => await AddAccountAsync();
@@ -721,6 +757,7 @@ public sealed partial class MainWindow : Window
 
     private void RunSearch()
     {
+        if (!string.IsNullOrWhiteSpace(SearchBox.Text)) HideSettings(); // searching shows tasks
         var wasSearching = ViewModel.CurrentView is TaskView.Search;
         ViewModel.Search(SearchBox.Text);
         if (ViewModel.CurrentView is { } view && (view is TaskView.Search || wasSearching)) SelectFor(view);

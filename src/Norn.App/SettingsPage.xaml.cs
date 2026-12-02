@@ -1,0 +1,75 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Norn.App.ViewModels;
+
+namespace Norn.App;
+
+/// <summary>The settings page; its account actions ask first, since they discard or remove data.</summary>
+public sealed partial class SettingsPage : UserControl
+{
+    public SettingsPage(SettingsViewModel viewModel, MainViewModel main)
+    {
+        ViewModel = viewModel;
+        Main = main;
+        InitializeComponent();
+    }
+
+    public SettingsViewModel ViewModel { get; }
+
+    private MainViewModel Main { get; }
+
+    private async void OnRebuildClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not AccountRowViewModel account) return;
+        var pending = Main.CountPendingChanges(account.Id);
+        var warning = pending == 0
+            ? "Norn's copy of this account's tasks will be thrown away and downloaded again from the server."
+            : $"Norn's copy will be thrown away and downloaded again. {pending} change(s) made here haven't synced yet and will be lost. To keep them, cancel and use Sync first.";
+        if (await ConfirmAsync($"Rebuild {account.Name} from the server?", warning, "Rebuild")) await Main.RebuildAccountAsync(account.Id, account.Name);
+    }
+
+    private async void OnRemoveClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not AccountRowViewModel account) return;
+        var pending = Main.CountPendingChanges(account.Id);
+        var warning = "Its lists and tasks are removed from Norn, and its password from Credential Manager. Nothing on the server changes."
+            + (pending == 0 ? "" : $" {pending} change(s) made here haven't synced yet and will be lost.");
+        if (await ConfirmAsync($"Remove {account.Name}?", warning, "Remove")) await Main.RemoveAccountAsync(account.Id, account.Name);
+    }
+
+    private void OnOpenLogsClick(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(SettingsViewModel.LogFolder);
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{SettingsViewModel.LogFolder}\"") { UseShellExecute = true });
+    }
+
+    private void OnCopyReportClick(object sender, RoutedEventArgs e)
+    {
+        var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
+        package.SetText(ViewModel.DiagnosticReport());
+        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
+        if (sender is Button button)
+        {
+            button.Content = "Copied";
+            DispatcherQueue.TryEnqueue(async () =>
+            {
+                await Task.Delay(2000);
+                button.Content = "Copy diagnostic report";
+            });
+        }
+    }
+
+    private async Task<bool> ConfirmAsync(string title, string message, string action)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = title,
+            Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = action,
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+}
