@@ -273,7 +273,7 @@ public class QuickAddTests
     {
         var us = CultureInfo.GetCultureInfo("en-US");
         Assert.Equal("Due Fri, Dec 4 · Reminder 30 minutes before due · Reminder at 5:00 PM",
-            QuickAdd.Describe(Parse("Pay fri !30m !5pm"), Today, us).Replace(' ', ' '));
+            QuickAdd.Describe(Parse("Pay fri !30m !5pm"), Today, us).Replace(' ', ' ')); // ICU: narrow space before PM
         Assert.Equal("Starts Fri, Dec 4 · Reminder at start time", QuickAdd.Describe(Parse("Pay {fri} !"), Today, us));
         Assert.Equal("Reminder needs a date", QuickAdd.Describe(Parse("Pay !30m"), Today, us));
     }
