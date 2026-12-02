@@ -26,6 +26,9 @@ internal static partial class LogMessages
     [LoggerMessage(Level = LogLevel.Warning, Message = "Notifications are unavailable, so reminders won't show: {Reason}")]
     public static partial void NotificationsUnavailable(this ILogger logger, string reason);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A reminder notification couldn't be shown: 0x{HResult:X8} {Reason}")]
+    public static partial void NotificationFailed(this ILogger logger, int hResult, string reason);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Showing {Count} reminder(s){Grouped}")]
     public static partial void ShowingReminders(this ILogger logger, int count, string grouped);
 

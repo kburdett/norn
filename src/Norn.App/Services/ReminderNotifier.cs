@@ -69,19 +69,16 @@ public sealed partial class ReminderNotifier : IDisposable
             .AddItem("60", "1 hour")
             .AddItem("1440", "1 day")
             .SetSelectedItem(DefaultSnoozeMinutes.ToString(CultureInfo.InvariantCulture));
-        var notification = new AppNotificationBuilder()
+        Send(Tag(notice.Uid), () => new AppNotificationBuilder()
             .SetScenario(AppNotificationScenario.Reminder)
             .AddArgument("action", "open").AddArgument("uid", notice.Uid)
             .AddText(notice.Title)
             .AddText(notice.Detail)
             .AddComboBox(snooze)
-            .AddButton(new AppNotificationButton("Complete").AddArgument("action", "complete").AddArgument("uid", notice.Uid))
-            .AddButton(new AppNotificationButton("Snooze").AddArgument("action", "snooze").AddArgument("uid", notice.Uid))
-            .AddButton(new AppNotificationButton("Dismiss").AddArgument("action", "dismiss").AddArgument("uid", notice.Uid))
-            .BuildNotification();
-        notification.Tag = Tag(notice.Uid);
-        notification.Group = "reminders";
-        _manager.Show(notification);
+            .AddButton(Button("Complete").AddArgument("action", "complete").AddArgument("uid", notice.Uid))
+            .AddButton(Button("Snooze").AddArgument("action", "snooze").AddArgument("uid", notice.Uid))
+            .AddButton(Button("Dismiss").AddArgument("action", "dismiss").AddArgument("uid", notice.Uid))
+            .BuildNotification());
     }
 
     /// <summary>Many reminders at once (missed while Norn was closed): one notification that opens Today.</summary>
@@ -91,16 +88,39 @@ public sealed partial class ReminderNotifier : IDisposable
         if (!_registered || notices.Count == 0) return;
         var shown = notices.Take(3).Select(n => n.Title).ToList();
         var more = notices.Count - shown.Count;
-        var notification = new AppNotificationBuilder()
+        Send("missed", () => new AppNotificationBuilder()
             .AddArgument("action", "today")
             .AddText($"{notices.Count} reminders while Norn was closed")
             .AddText(string.Join(", ", shown) + (more > 0 ? $", and {more} more" : ""))
-            .AddButton(new AppNotificationButton("Show today's tasks").AddArgument("action", "today"))
-            .BuildNotification();
-        notification.Tag = "missed";
-        notification.Group = "reminders";
-        _manager.Show(notification);
+            .AddButton(Button("Show today's tasks").AddArgument("action", "today"))
+            .BuildNotification());
     }
+
+    /// <summary>
+    /// Builds and shows a notification. A failure is logged, not thrown: this runs from timer and
+    /// dispatcher callbacks, where an exception would end the app later (a stowed exception).
+    /// </summary>
+    private void Send(string tag, Func<AppNotification> build)
+    {
+        try
+        {
+            var notification = build();
+            notification.Tag = tag;
+            notification.Group = "reminders";
+            _manager.Show(notification);
+        }
+        catch (COMException ex)
+        {
+            AppLog.For("Norn.Reminders").NotificationFailed(ex.HResult, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// A button. Windows App SDK writes a button's label into the XML unescaped (its text is
+    /// escaped), so an apostrophe ends the attribute and the build fails; the typographic
+    /// apostrophe reads the same and is safe whether or not that's ever fixed.
+    /// </summary>
+    private static AppNotificationButton Button(string label) => new(label.Replace('\'', '’'));
 
     /// <summary>Takes a task's reminder off screen and out of the notification center (it was completed).</summary>
     public async Task RemoveAsync(string uid)
