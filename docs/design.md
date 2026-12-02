@@ -335,7 +335,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 - Closing the window keeps Norn in the system tray. An optional startup task launches it minimized.
 - Reminders use Windows App SDK app notifications, with Complete and Snooze actions.
 
-**Reminders** (slice 1, Dec 2, 2026: showing them; editing comes next). Code: `Reminders`, `TaskAlarm`, `PimStore.GetReminders`, `ReminderService`, `ReminderNotifier`, `ReminderState`.
+**Reminders** (Dec 2, 2026: showing them, then editing them). Code: `Reminders`, `TaskAlarm`, `ReminderText`, `TaskEdits.SetReminders`, `PimStore.GetReminders`, `ReminderService`, `ReminderNotifier`, `ReminderState`.
 
 - **What counts.** DISPLAY and AUDIO VALARMs of open tasks, both shown as a notification. A trigger can be relative to the start (the default) or due date (`RELATED=END`, which is what Tasks.org writes), or a fixed time. EMAIL and PROCEDURE alarms aren't Norn's to send. Apple's location alarms are kept but never fire. REPEAT and DURATION are ignored, since snoozing does that job.
 - **When.** Stored as written (`alarms` table, migration 7; backfilled by re-parsing) and worked out at run time in the local zone, so floating times and daylight saving come out right. A date-only start or due date counts as 9:00 (`Reminders.DateOnlyTime`), so "30 minutes before" a task due Friday fires at 8:30 on Friday. A reminder relative to a date the task doesn't have never fires.
@@ -348,7 +348,18 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
   - Clicking the body opens the task in its list. Complete is recorded in undo like ticking the task, and takes the notification away.
 - **Kept in Norn only** (decided Dec 2, 2026). Dismissing or snoozing never edits the task: no ACKNOWLEDGED or X-MOZ-LASTACK, no sync traffic, no conflicts. Snoozes live in `reminders.json`. A snooze for a task completed or deleted since is dropped.
 - **No package needed.** App notifications work unpackaged: Norn registers its own activator, and clicking a notification launches Norn if it isn't running. That corrects ADR 0005's assumption; MSIX is still needed for the startup task and an icon. Until then notifications show Windows' generic app icon.
-- **Not yet:** adding or editing reminders (the detail pane, and quick add's `!`), and removing a reminder's notification when the task is completed in Norn itself.
+- **Editing** (detail pane). A Reminders row under Due shows "None", the reminder ("15 minutes before due"), or "… and 2 more".
+  - **The flyout** lists each reminder with a remove button. A relative one whose date is gone says so ("(no due date)"), since it can't fire.
+  - **Quick choices:** at the time, then 5, 15 and 30 minutes, 1 hour and 1 day before. They're relative to the due date (`RELATED=END`, as Tasks.org writes), or to the start date when there's no due date. Without either, the flyout says to set a due date.
+  - **At a set time:** a date and time on this computer's clock, saved as a fixed UTC time.
+  - **Saving.** Each change saves at once and goes in the undo history. A VALARM that's kept is left exactly as written: its UID, sound and other apps' properties. New ones are DISPLAY alarms whose DESCRIPTION is the title, as RFC 5545 requires. Alarms Norn doesn't manage (email, procedure, Apple's location alarms) aren't listed and aren't touched.
+  - **Ical.Net 5.2.4 quirks**, handled in `TaskEdits`:
+    - `Trigger.Related` isn't written, so RELATED is set as a parameter.
+    - A date-time trigger needs an explicit `VALUE=DATE-TIME` or it's written empty.
+    - A zero offset is written `P0D`, which is valid.
+    - `Alarms.Remove` matches by equality, and different alarms can compare equal; an email alarm was removed in place of a display alarm. Alarms are removed by reference instead.
+- **Quick add's `!`** (see "Quick add syntax"): `!` is at the due time, `!30m` / `!2h` / `!1d` / `!1w` are that long before, and `!5pm` / `!17:00` is that time on the task's day.
+- **Out of date notifications go.** Each check takes away reminders whose task is no longer open (`PimStore.GetOpenTaskUids`): completed or deleted in Norn, or on another device and synced. The grouped notification stays, since it only opens Today.
 - **Button labels must not contain `'`.** Windows App SDK's `AppNotificationBuilder` escapes text and arguments, but writes a button's label into the XML unescaped, so an apostrophe makes the build throw ("Required white space was missing"). Labels go through `ReminderNotifier.Button`, which uses the typographic apostrophe (’). That bug is why the grouped notification ("Show today's tasks") never appeared at first. A failed notification is logged and skipped: thrown from a dispatcher callback, it would crash Norn later.
 - Apple Reminders' location alarms (`X-APPLE-PROXIMITY`) carry a placeholder trigger, `19760401T005545Z`. Norn keeps these alarms but never schedules them, so they never show up as a reminder from 1976. Known issue: when Norn saves such a task, Ical.Net escapes the comma in the alarm's `geo:` URI, which may break the location for Apple Reminders. It's accepted and tracked in `tests/Norn.Sync.Tests/Fidelity/KnownLosses.cs`.
 - Optional later: a taskbar jump list ("New task"), a Windows widget, and a global hotkey for quick add.
@@ -366,11 +377,13 @@ Modeled on [Todoist Quick Add](https://www.todoist.com/help/todoist/features/use
 | Category | `%Errands` (`@Errands` also accepted) | CATEGORIES |
 | Priority | `p1`, `p2`, `p3`, `p4` | The detail pane's levels: none, low, medium, high (PRIORITY absent / 9 / 5 / 1). Higher number, higher priority; unlike Todoist, where `p1` is highest |
 | `{date}` | `{mon}`, `{dec 10}` | DTSTART (start date) |
+| Reminder | `!` (at the due time), `!30m`, `!2h`, `!1d`, `!1w` (that long before), `!5pm`, `!17:00` (that time on the task's day) | VALARM: relative to the due date (else the start date), or a fixed time on the due date's day (else the start's, else today) |
 
 - **Rules.** Tokens are whole words, and only the first date counts. A weekday means the next one after today ("fri" on a Friday is next week). A month name only counts next to a day number, so "May the fourth" stays text. `"Quoted text"` is never a token ("Call \"Sun Life\"").
 - **Defaults.** Without `#List`, the task goes in the list being viewed, else the first writable list. Added in Today, a task with no date is due today. Added in a category's view, it gets that category.
 - **Repeats.** A repeating task with no date starts at its first occurrence: today, or the next of its weekdays.
-- **Left to Huginn.** Ordinal repeats (`every 2nd tue`), reminders (`!30 min before`, M4) and `#Account/List`. When chat is configured, text quick add can't fully read could be handed to Huginn ("Ask Huginn"). Several tasks at once, fuzzy phrasing and bulk changes are the agent's strengths, not quick add's.
+- **Reminders.** One word each, no spaces (`!30m`, not `!30 min`). A relative reminder with no date to be relative to is dropped, and the preview says "Reminder needs a date". Other words starting with `!` (`!!`, `!5`, `!great`) stay in the title.
+- **Left to Huginn.** Ordinal repeats (`every 2nd tue`), reminders in words ("remind me the evening before") and `#Account/List`. When chat is configured, text quick add can't fully read could be handed to Huginn ("Ask Huginn"). Several tasks at once, fuzzy phrasing and bulk changes are the agent's strengths, not quick add's.
 - **Not built.** Highlighting tokens and clicking one to turn it back into text, replaced by the preview line.
 
 A start date is set only when one is given (`{date}`), with one exception: a **recurring** task with a due date but no start date gets its start date set to the due date, with the same value type (date-only or date and time), because RFC 5545 requires DTSTART on any recurring component. One-off tasks get no start date by default. Start dates are strict: a task whose start is in the future counts as not started (dimmed, and left out of Current), even when the start equals the due date.

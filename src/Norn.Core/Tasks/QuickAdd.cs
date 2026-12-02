@@ -18,7 +18,20 @@ public sealed record QuickAddResult(
     bool RepeatFromCompletion,
     string? List,
     IReadOnlyList<string> Categories,
-    int? Priority);
+    int? Priority)
+{
+    /// <summary>Reminders (<c>!</c>, <c>!30m</c>, <c>!5pm</c>), in the order typed.</summary>
+    public IReadOnlyList<QuickReminder> Reminders { get; init; } = [];
+}
+
+/// <summary>
+/// A reminder typed in quick add, worked out against the task's dates when it's added
+/// (<see cref="Ics.TaskEdits.NewTask(string, QuickAddResult, string, DateTimeOffset)"/>), since
+/// the view can still give it a due date (Today).
+/// </summary>
+/// <param name="OffsetSeconds"><c>!</c> (0) or <c>!30m</c> (-1800): relative to the due date, or the start date if there's no due date.</param>
+/// <param name="At"><c>!5pm</c>: that time on the due date's day (else the start date's, else today).</param>
+public sealed record QuickReminder(long? OffsetSeconds, TimeOnly? At);
 
 /// <summary>
 /// Parses quick add text: a small, predictable grammar, English only. Anything it doesn't
@@ -38,6 +51,7 @@ public static class QuickAdd
         var tokens = Tokenize(text);
         var title = new List<string>();
         var categories = new List<string>();
+        var reminders = new List<QuickReminder>();
         TaskDate? due = null, start = null;
         string? rule = null, list = null;
         var fromCompletion = false;
@@ -88,6 +102,13 @@ public static class QuickAdd
                 continue;
             }
 
+            if (word[0] == '!' && TryReminder(word) is { } reminder)
+            {
+                if (!reminders.Contains(reminder)) reminders.Add(reminder);
+                i++;
+                continue;
+            }
+
             // p1–p4 are the levels as the priority picker numbers them: p1 none … p4 high.
             if (!priorityGiven && lower is "p1" or "p2" or "p3" or "p4")
             {
@@ -118,7 +139,33 @@ public static class QuickAdd
         // no start gets start = due, with the same value type (design: "Quick add syntax").
         if (rule is not null && start is null && due is not null) start = due;
 
-        return new QuickAddResult(string.Join(' ', title), due, start, rule, fromCompletion, list, categories, priority);
+        return new QuickAddResult(string.Join(' ', title), due, start, rule, fromCompletion, list, categories, priority) { Reminders = reminders };
+    }
+
+    /// <summary>
+    /// <c>!</c> (at the due time), <c>!30m</c>, <c>!2h</c>, <c>!1d</c>, <c>!1w</c> (that long
+    /// before), or <c>!5pm</c>, <c>!17:00</c> (that time on the task's day). One word, no spaces.
+    /// </summary>
+    private static QuickReminder? TryReminder(string word)
+    {
+        var rest = word[1..].ToLowerInvariant().TrimEnd(',');
+        if (rest.Length == 0) return new QuickReminder(0, null);
+
+        var digits = rest.TakeWhile(char.IsAsciiDigit).Count();
+        if (digits is > 0 and <= 3 && int.TryParse(rest[..digits], NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0)
+        {
+            long? unit = rest[digits..] switch
+            {
+                "m" or "min" or "mins" or "minute" or "minutes" => 60,
+                "h" or "hr" or "hrs" or "hour" or "hours" => 3600,
+                "d" or "day" or "days" => 86400,
+                "w" or "wk" or "wks" or "week" or "weeks" => 604800,
+                _ => null,
+            };
+            if (unit is { } seconds) return new QuickReminder(-n * seconds, null);
+        }
+
+        return TryTime([new Token(rest, Literal: false)], 0, out _) is { } at ? new QuickReminder(null, at) : null;
     }
 
     /// <summary>The preview under the box: "Due Fri, Dec 4, 5:00 PM · Every week · %Errands · High priority". The list isn't included: the app shows where the task goes ("→ Inbox") whether or not #List named it.</summary>
@@ -133,6 +180,13 @@ public static class QuickAdd
             parts.Add(RecurrenceText.Describe(rule, culture) + (result.RepeatFromCompletion ? " after completion" : ""));
         parts.AddRange(result.Categories.Select(c => "%" + c));
         if (result.Priority is { } p) parts.Add(Tasks.Priority.Describe(Tasks.Priority.Level(p)));
+        var anchor = result.Due is not null ? "due" : result.Start is not null ? "start" : null;
+        foreach (var reminder in result.Reminders)
+        {
+            if (reminder.At is { } at) parts.Add("Reminder at " + at.ToString("t", culture));
+            else if (anchor is null) parts.Add("Reminder needs a date");
+            else parts.Add("Reminder " + (reminder.OffsetSeconds is null or 0 ? $"at {anchor} time" : ReminderText.Relative(reminder.OffsetSeconds.Value, anchor)));
+        }
         return string.Join(" · ", parts);
     }
 

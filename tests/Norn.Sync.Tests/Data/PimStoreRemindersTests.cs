@@ -43,6 +43,14 @@ public sealed class PimStoreRemindersTests : IDisposable
     }
 
     [Fact]
+    public void OpenTaskUidsLeaveOutCompletedAndDeletedTasks()
+    {
+        Assert.Equal(["none", "open"], _store.GetOpenTaskUids().Order(StringComparer.Ordinal));
+        _store.RecordLocalDelete(_store.FindItemsByUid("none").Single().Id);
+        Assert.Equal(["open"], _store.GetOpenTaskUids());
+    }
+
+    [Fact]
     public void AnEditThatRemovesTheReminderRemovesItHere()
     {
         var id = _store.FindItemsByUid("open").Single().Id;

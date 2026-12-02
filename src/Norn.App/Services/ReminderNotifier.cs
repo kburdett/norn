@@ -136,6 +136,29 @@ public sealed partial class ReminderNotifier : IDisposable
         }
     }
 
+    /// <summary>
+    /// Takes away reminders whose task is no longer open (completed or deleted, here or on
+    /// another device). The grouped "missed" notification stays: it only opens Today.
+    /// </summary>
+    public async Task RemoveStaleAsync(IReadOnlySet<string> openUids)
+    {
+        ArgumentNullException.ThrowIfNull(openUids);
+        if (!_registered) return;
+        var current = openUids.Select(Tag).ToHashSet(StringComparer.Ordinal);
+        try
+        {
+            foreach (var shown in await _manager.GetAllAsync())
+            {
+                if (shown.Group != "reminders" || shown.Tag is "missed" || current.Contains(shown.Tag)) continue;
+                await _manager.RemoveByTagAndGroupAsync(shown.Tag, "reminders");
+            }
+        }
+        catch (COMException ex)
+        {
+            AppLog.For("Norn.Reminders").NotificationFailed(ex.HResult, ex.Message);
+        }
+    }
+
     private void OnInvoked(AppNotificationManager sender, AppNotificationActivatedEventArgs args)
     {
         if (Parse(args) is { } action) Invoked?.Invoke(this, action);

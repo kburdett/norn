@@ -58,6 +58,64 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         RepeatText = RecurrenceText.Describe(task?.RecurrenceRule, culture);
         Geo = task?.Geo;
         PlaceName = task?.Location ?? "";
+        Reminders = task?.Alarms ?? [];
+    }
+
+    // ---- Reminders (design: "Reminders") ----
+
+    /// <summary>The task's reminders Norn shows (alarms it doesn't manage, such as email, aren't listed and aren't touched).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RemindersText))]
+    public partial IReadOnlyList<TaskAlarm> Reminders { get; private set; }
+
+    /// <summary>"None", "15 minutes before due", or "15 minutes before due and 1 more": the row's label.</summary>
+    public string RemindersText => ReminderText.Summary(Reminders, TimeZoneInfo.Local, Today, _culture);
+
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
+
+    /// <summary>One reminder in words; a relative one says when its date is missing, since it can't fire then.</summary>
+    public string DescribeReminder(TaskAlarm reminder)
+    {
+        ArgumentNullException.ThrowIfNull(reminder);
+        var text = ReminderText.Describe(reminder, TimeZoneInfo.Local, Today, _culture);
+        return reminder.Related switch
+        {
+            "END" when _due is null => text + " (no due date)",
+            "START" when _start is null => text + " (no start date)",
+            _ => text,
+        };
+    }
+
+    /// <summary>What the quick choices are relative to: the due date, else the start date; null if the task has neither.</summary>
+    public string? PresetAnchor => _due is not null ? "END" : _start is not null ? "START" : null;
+
+    /// <summary>The quick choices not already set ("At due time", "15 minutes before due", …); none without a date.</summary>
+    public IReadOnlyList<TaskAlarm> Presets => PresetAnchor is { } anchor
+        ? ReminderText.PresetOffsets.Select(o => new TaskAlarm(anchor, o, null, "DISPLAY")).Where(p => !Reminders.Contains(p)).ToList()
+        : [];
+
+    public Task AddReminderAsync(TaskAlarm reminder) =>
+        Reminders.Contains(reminder) ? Task.CompletedTask : SetRemindersAsync(Reminders.Append(reminder).ToList());
+
+    /// <summary>A reminder at a set time: <paramref name="day"/> and <paramref name="time"/> on this computer's clock.</summary>
+    public Task AddReminderAtAsync(DateOnly day, TimeOnly time)
+    {
+        var wall = day.ToDateTime(time);
+        if (TimeZoneInfo.Local.IsInvalidTime(wall)) wall = wall.AddHours(1); // skipped by a daylight saving change
+        var utc = TimeZoneInfo.ConvertTimeToUtc(wall, TimeZoneInfo.Local);
+        return AddReminderAsync(new TaskAlarm(null, null, utc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture), "DISPLAY"));
+    }
+
+    public Task RemoveReminderAsync(TaskAlarm reminder)
+    {
+        var list = Reminders.ToList();
+        return list.Remove(reminder) ? SetRemindersAsync(list) : Task.CompletedTask;
+    }
+
+    private async Task SetRemindersAsync(IReadOnlyList<TaskAlarm> reminders)
+    {
+        Reminders = reminders;
+        await _save(ItemId, (raw, now) => TaskEdits.SetReminders(raw, reminders, now));
     }
 
     // ---- Location (design: "Location") ----

@@ -223,4 +223,87 @@ public class QuickAddTests
         var ics = TaskEdits.NewTask("new@norn.invalid", Parse("Haircut every! 4 weeks"), "America/New_York", DateTimeOffset.UtcNow);
         Assert.Contains($"{TaskRecurrence.RepeatFromProperty}:COMPLETION", ics, StringComparison.Ordinal);
     }
+
+    // ---- Reminders (!) ----
+
+    [Theory]
+    [InlineData("!", 0L)]
+    [InlineData("!30m", -1800L)]
+    [InlineData("!30min", -1800L)]
+    [InlineData("!2h", -7200L)]
+    [InlineData("!1hr", -3600L)]
+    [InlineData("!1d", -86400L)]
+    [InlineData("!2days", -172800L)]
+    [InlineData("!1w", -604800L)]
+    public void ARelativeReminder(string token, long offset)
+    {
+        var result = Parse($"Pay water bill fri {token}");
+        Assert.Equal("Pay water bill", result.Title);
+        Assert.Equal([new QuickReminder(offset, null)], result.Reminders);
+    }
+
+    [Theory]
+    [InlineData("!5pm", 17, 0)]
+    [InlineData("!9:30am", 9, 30)]
+    [InlineData("!17:00", 17, 0)]
+    public void AReminderAtATime(string token, int hour, int minute) =>
+        Assert.Equal([new QuickReminder(null, new TimeOnly(hour, minute))], Parse($"Call mom {token}").Reminders);
+
+    [Theory]
+    [InlineData("Ship it !!")]
+    [InlineData("Count to !5")]
+    [InlineData("Wow !great")]
+    [InlineData("\"!30m\" is literal")]
+    [InlineData("Too long !1000m")]
+    public void OtherExclamationsStayInTheTitle(string text)
+    {
+        var result = Parse(text);
+        Assert.Empty(result.Reminders);
+        Assert.Equal(text.Replace("\"", "", StringComparison.Ordinal), result.Title);
+    }
+
+    [Fact]
+    public void SeveralRemindersEachOnce()
+    {
+        Assert.Equal([new QuickReminder(-86400, null), new QuickReminder(0, null)], Parse("Taxes dec 5 !1d ! !1d").Reminders);
+    }
+
+    [Fact]
+    public void ThePreviewDescribesReminders()
+    {
+        var us = CultureInfo.GetCultureInfo("en-US");
+        Assert.Equal("Due Fri, Dec 4 · Reminder 30 minutes before due · Reminder at 5:00 PM",
+            QuickAdd.Describe(Parse("Pay fri !30m !5pm"), Today, us).Replace(' ', ' '));
+        Assert.Equal("Starts Fri, Dec 4 · Reminder at start time", QuickAdd.Describe(Parse("Pay {fri} !"), Today, us));
+        Assert.Equal("Reminder needs a date", QuickAdd.Describe(Parse("Pay !30m"), Today, us));
+    }
+
+    [Fact]
+    public void ANewTaskGetsItsReminders()
+    {
+        var now = new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.FromHours(-5));
+        var ics = TaskEdits.NewTask("new@norn.invalid", Parse("Pay water bill fri !30m !5pm"), "America/New_York", now);
+
+        Assert.Equal(
+            [new TaskAlarm("END", -1800, null, "DISPLAY"), new TaskAlarm(null, null, "2026-12-04T22:00:00Z", "DISPLAY")],
+            IcsItemParser.Parse(ics).Task!.Alarms);
+        Assert.Contains("DESCRIPTION:Pay water bill", ics, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ANewTaskWithNoDateKeepsOnlyATimeReminder()
+    {
+        var now = new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.FromHours(-5));
+        var ics = TaskEdits.NewTask("new@norn.invalid", Parse("Call mom !30m !5pm"), "America/New_York", now);
+
+        // !30m has nothing to be before; !5pm is today.
+        Assert.Equal([new TaskAlarm(null, null, "2026-12-01T22:00:00Z", "DISPLAY")], IcsItemParser.Parse(ics).Task!.Alarms);
+    }
+
+    [Fact]
+    public void AStartOnlyTaskRemindsRelativeToItsStart()
+    {
+        var ics = TaskEdits.NewTask("new@norn.invalid", Parse("Review {fri 9am} !15m"), "America/New_York", DateTimeOffset.UtcNow);
+        Assert.Equal([new TaskAlarm("START", -900, null, "DISPLAY")], IcsItemParser.Parse(ics).Task!.Alarms);
+    }
 }

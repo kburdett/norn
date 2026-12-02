@@ -41,4 +41,22 @@ public sealed partial class PimStore
         }
         return reminders;
     }
+
+    /// <summary>
+    /// The UIDs of open tasks (not completed, cancelled or deleted): a reminder notification for
+    /// any other task is out of date and is taken away.
+    /// </summary>
+    public IReadOnlySet<string> GetOpenTaskUids()
+    {
+        using var command = Command("""
+            SELECT i.uid
+            FROM items i
+            JOIN tasks t ON t.item_id = i.id
+            WHERE COALESCE(t.status, '') NOT IN ('COMPLETED', 'CANCELLED') AND i.local_state <> 'deleted' AND i.uid IS NOT NULL
+            """);
+        using var reader = command.ExecuteReader();
+        var uids = new HashSet<string>(StringComparer.Ordinal);
+        while (reader.Read()) uids.Add(reader.GetString(0));
+        return uids;
+    }
 }

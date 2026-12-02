@@ -66,7 +66,7 @@
                            Text="{x:Bind ViewModel.QuickAddText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                            KeyDown="OnQuickAddKeyDown" AutomationProperties.Name="Add a task"
                            AutomationProperties.HelpText="{x:Bind ViewModel.QuickAddPreview, Mode=OneWay}" />
-                  <TextBlock Text="{x:Bind local:Bind.Or(ViewModel.QuickAddPreview, 'Dates (fri 5pm), repeats (every mon), #List, %Category, p1–p4, {start}'), Mode=OneWay}"
+                  <TextBlock Text="{x:Bind local:Bind.Or(ViewModel.QuickAddPreview, 'Dates (fri 5pm), repeats (every mon), #List, %Category, p1–p4, {start}, reminders (!30m)'), Mode=OneWay}"
                              TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
                              Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
                 </StackPanel>
@@ -309,6 +309,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
               </Grid.RowDefinitions>
 
               <TextBlock Text="Start" VerticalAlignment="Center" />
@@ -357,9 +358,42 @@
                 </DropDownButton.Flyout>
               </DropDownButton>
 
+              <!-- Reminders (design: "Reminders"): the list, each with a remove button, then quick
+                   choices relative to the due (or start) date and a set time. Built on opening. -->
+              <TextBlock Grid.Row="2" Text="Reminders" VerticalAlignment="Center" />
+              <DropDownButton x:Name="RemindersButton" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                              AutomationProperties.Name="{x:Bind local:Bind.Prefix('Reminders: ', ViewModel.Detail.RemindersText), Mode=OneWay}"
+                              IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
+                <TextBlock Text="{x:Bind ViewModel.Detail.RemindersText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                <DropDownButton.Flyout>
+                  <Flyout x:Name="RemindersFlyout" Placement="BottomEdgeAlignedLeft" Opening="OnRemindersOpening">
+                    <StackPanel Width="300" Spacing="8">
+                      <StackPanel x:Name="ReminderRows" Spacing="2" />
+                      <TextBlock Text="Add" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                      <StackPanel x:Name="ReminderPresets" Spacing="2" />
+                      <TextBlock x:Name="ReminderNoDate" Text="Set a due date to add reminders before it." TextWrapping="Wrap"
+                                 Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                      <TextBlock Text="At a set time" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                      <CalendarDatePicker x:Name="ReminderDate" HorizontalAlignment="Stretch" PlaceholderText="Pick a date"
+                                          AutomationProperties.Name="Reminder date" DateChanged="OnReminderAtChanged" />
+                      <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TimePicker x:Name="ReminderTime" MinWidth="0" HorizontalAlignment="Stretch" AutomationProperties.Name="Reminder time"
+                                    SelectedTimeChanged="OnReminderAtChanged" />
+                        <Button x:Name="ReminderAtAdd" Grid.Column="1" Content="Add" Click="OnAddReminderAtClick"
+                                AutomationProperties.Name="Add reminder at this time" />
+                      </Grid>
+                    </StackPanel>
+                  </Flyout>
+                </DropDownButton.Flyout>
+              </DropDownButton>
+
               <!-- Priority: (1) none (2) low (3) medium (4) high, in their colors. -->
-              <TextBlock Grid.Row="2" Text="Priority" VerticalAlignment="Center" />
-              <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="4"
+              <TextBlock Grid.Row="3" Text="Priority" VerticalAlignment="Center" />
+              <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Spacing="4"
                           IsHitTestVisible="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
                 <RadioButton GroupName="Priority" Content="1" Tag="1" Style="{StaticResource PriorityRadioStyle}" BorderBrush="{StaticResource PriorityNoneBrush}"
                              IsChecked="{x:Bind local:Bind.Is(ViewModel.Detail.PriorityLevel, 1), Mode=OneWay}" Checked="OnPriorityChecked"
@@ -376,8 +410,8 @@
               </StackPanel>
 
               <!-- Categories: one line; the flyout checks off categories already in use, or adds new ones. -->
-              <TextBlock Grid.Row="3" Text="Categories" VerticalAlignment="Center" />
-              <DropDownButton x:Name="CategoriesButton" Grid.Row="3" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+              <TextBlock Grid.Row="4" Text="Categories" VerticalAlignment="Center" />
+              <DropDownButton x:Name="CategoriesButton" Grid.Row="4" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                               AutomationProperties.Name="{x:Bind local:Bind.Prefix('Categories: ', ViewModel.Detail.CategoriesText), Mode=OneWay}"
                               IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
                 <TextBlock Text="{x:Bind ViewModel.Detail.CategoriesText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
@@ -405,8 +439,8 @@
 
               <!-- Location (design: "Location"): coordinates, set by pasting coordinates or a map
                    link (read offline). The map button opens it in Google Maps. -->
-              <TextBlock Grid.Row="4" Text="Location" VerticalAlignment="Center" />
-              <Grid Grid.Row="4" Grid.Column="1" ColumnSpacing="4">
+              <TextBlock Grid.Row="5" Text="Location" VerticalAlignment="Center" />
+              <Grid Grid.Row="5" Grid.Column="1" ColumnSpacing="4">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
                   <ColumnDefinition Width="Auto" />

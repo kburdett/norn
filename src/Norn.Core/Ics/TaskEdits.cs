@@ -67,8 +67,32 @@ public static class TaskEdits
             foreach (var category in fields.Categories) property.AddValue(category);
             todo.Properties.Add(property);
         }
+        foreach (var reminder in QuickReminders(fields, localTimeZone, now)) todo.Alarms.Add(NewAlarm(reminder, fields.Title));
         calendar.Todos.Add(todo);
         return IcsCodec.Serialize(calendar);
+    }
+
+    /// <summary>
+    /// Quick add's reminders against the task's dates: relative to the due date, else the start
+    /// date (none: dropped, as the preview said); a time of day on the due date's day, else the
+    /// start date's, else today, as a fixed time.
+    /// </summary>
+    private static IEnumerable<Tasks.TaskAlarm> QuickReminders(Tasks.QuickAddResult fields, string localTimeZone, DateTimeOffset now)
+    {
+        var related = fields.Due is not null ? "END" : fields.Start is not null ? "START" : null;
+        var day = fields.Due?.Day ?? fields.Start?.Day ?? DateOnly.FromDateTime(now.DateTime);
+        foreach (var reminder in fields.Reminders)
+        {
+            if (reminder.At is { } at)
+            {
+                var utc = new CalDateTime(day.ToDateTime(at), localTimeZone).AsUtc;
+                yield return new Tasks.TaskAlarm(null, null, utc.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture), "DISPLAY");
+            }
+            else if (related is not null)
+            {
+                yield return new Tasks.TaskAlarm(related, reminder.OffsetSeconds ?? 0, null, "DISPLAY");
+            }
+        }
     }
 
     /// <summary>
@@ -105,6 +129,80 @@ public static class TaskEdits
             if (point is null) RemoveAll(todo, "GEO");
             else todo.GeographicLocation = new Ical.Net.DataTypes.GeographicLocation(Math.Round(point.Latitude, 6), Math.Round(point.Longitude, 6));
         });
+
+    /// <summary>
+    /// Makes the task's reminders <paramref name="reminders"/> (design: "Reminders"). A VALARM
+    /// that's still wanted is kept exactly as written (its UID, sound, any other app's properties);
+    /// one that isn't is removed; new ones are added as DISPLAY alarms. Alarms that aren't Norn's
+    /// to edit (email, procedure, Apple's location alarms) are left alone.
+    /// </summary>
+    public static string SetReminders(string rawIcs, IReadOnlyList<Tasks.TaskAlarm> reminders, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(reminders);
+        return Edit(rawIcs, now, todo =>
+        {
+            var wanted = reminders.ToList();
+            foreach (var alarm in todo.Alarms.ToList())
+            {
+                if (IcsItemParser.ReadAlarm(alarm) is not { } existing) continue;
+                var match = wanted.IndexOf(existing);
+                if (match >= 0) wanted.RemoveAt(match);
+                else RemoveExactly(todo, alarm);
+            }
+            foreach (var reminder in wanted) todo.Alarms.Add(NewAlarm(reminder, todo.Summary));
+        });
+    }
+
+    /// <summary>
+    /// Removes this alarm and no other. Ical.Net's Alarms.Remove matches by equality, and two
+    /// different alarms can compare equal (an EMAIL and a DISPLAY alarm did), so it can remove the
+    /// wrong one.
+    /// </summary>
+    private static void RemoveExactly(Todo todo, Alarm alarm)
+    {
+        var children = (IList<ICalendarObject>)todo.Children;
+        for (var i = 0; i < children.Count; i++)
+        {
+            if (!ReferenceEquals(children[i], alarm)) continue;
+            children.RemoveAt(i);
+            return;
+        }
+    }
+
+    /// <summary>
+    /// A DISPLAY alarm. RFC 5545 requires DISPLAY alarms to have a DESCRIPTION: the task's title.
+    /// A relative trigger uses the largest whole unit ("-P1D", "-PT15M"), as Tasks.org writes them.
+    /// RELATED and VALUE are set as parameters: in Ical.Net 5.2.4, Trigger.Related isn't written,
+    /// and a date-time trigger without VALUE=DATE-TIME is written empty.
+    /// </summary>
+    private static Alarm NewAlarm(Tasks.TaskAlarm reminder, string? summary)
+    {
+        var alarm = new Alarm { Action = "DISPLAY", Description = string.IsNullOrWhiteSpace(summary) ? "Reminder" : summary };
+        if (reminder.AbsoluteUtc is { } absolute)
+        {
+            var at = DateTimeOffset.Parse(absolute, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal);
+            var fixedTime = new Trigger { DateTime = Utc(at) };
+            fixedTime.Parameters.Set("VALUE", "DATE-TIME");
+            alarm.Trigger = fixedTime;
+            return alarm;
+        }
+
+        var seconds = reminder.OffsetSeconds ?? 0;
+        var sign = seconds < 0 ? -1 : 1;
+        var size = Math.Abs(seconds);
+        int? Part(long unit) => (int)(sign * size / unit);
+        // At the time itself: Ical.Net writes any zero duration as "P0D" (valid RFC 5545; others often write "PT0S").
+        var duration = size == 0 ? Duration.Zero
+            : size % 604800 == 0 ? new Duration(Part(604800), null, null, null, null)
+            : size % 86400 == 0 ? new Duration(null, Part(86400), null, null, null)
+            : size % 3600 == 0 ? new Duration(null, null, Part(3600), null, null)
+            : size % 60 == 0 ? new Duration(null, null, null, Part(60), null)
+            : new Duration(null, null, null, null, Part(1));
+        var trigger = new Trigger(duration);
+        if (reminder.Related == "END") trigger.Parameters.Set("RELATED", "END");
+        alarm.Trigger = trigger;
+        return alarm;
+    }
 
     /// <summary>Sets the task's title.</summary>
     public static string Rename(string rawIcs, string summary, DateTimeOffset now) =>

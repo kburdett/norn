@@ -615,6 +615,74 @@ public sealed partial class MainWindow : Window
         await detail.CommitCategoryListAsync(chosen);
     }
 
+    // ---- Reminders (design: "Reminders") ----
+
+    private void OnRemindersOpening(object sender, object e)
+    {
+        if (ViewModel.Detail is not { } detail) return;
+        ReminderDate.Date = detail.DueDate ?? DateTimeOffset.Now.Date;
+        ReminderTime.SelectedTime = null;
+        ReminderAtAdd.IsEnabled = false;
+        BuildReminderRows(detail);
+    }
+
+    /// <summary>The reminders, each with a remove button, and the quick choices not already set.</summary>
+    private void BuildReminderRows(TaskDetailViewModel detail)
+    {
+        ReminderRows.Children.Clear();
+        if (detail.Reminders.Count == 0)
+            ReminderRows.Children.Add(new TextBlock { Text = "No reminders yet.", Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
+        foreach (var reminder in detail.Reminders)
+        {
+            var text = detail.DescribeReminder(reminder);
+            var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
+            var remove = new Button
+            {
+                Content = new FontIcon { Glyph = "", FontSize = 12 }, // Cancel
+                Padding = new Thickness(6),
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                BorderThickness = new Thickness(0),
+            };
+            ToolTipService.SetToolTip(remove, "Remove");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remove, "Remove reminder: " + text);
+            Grid.SetColumn(remove, 1);
+            remove.Click += async (_, _) =>
+            {
+                await detail.RemoveReminderAsync(reminder);
+                BuildReminderRows(detail);
+            };
+            row.Children.Add(remove);
+            ReminderRows.Children.Add(row);
+        }
+
+        ReminderPresets.Children.Clear();
+        foreach (var preset in detail.Presets)
+        {
+            var add = new HyperlinkButton { Content = detail.DescribeReminder(preset), Padding = new Thickness(0, 2, 0, 2) };
+            add.Click += async (_, _) =>
+            {
+                await detail.AddReminderAsync(preset);
+                BuildReminderRows(detail);
+            };
+            ReminderPresets.Children.Add(add);
+        }
+        ReminderNoDate.Visibility = detail.PresetAnchor is null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnReminderAtChanged(object sender, object e) =>
+        ReminderAtAdd.IsEnabled = ReminderDate.Date is not null && ReminderTime.SelectedTime is not null;
+
+    private async void OnAddReminderAtClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.Detail is not { IsEditable: true } detail || ReminderDate.Date is not { } date || ReminderTime.SelectedTime is not { } time) return;
+        await detail.AddReminderAtAsync(DateOnly.FromDateTime(date.Date), TimeOnly.FromTimeSpan(time));
+        ReminderTime.SelectedTime = null;
+        BuildReminderRows(detail);
+    }
+
     // ---- Location ----
 
     private void OnLocationOpening(object sender, object e)

@@ -88,6 +88,9 @@ public sealed partial class ReminderService : IDisposable
         _state.CheckedUntilUtc = now;
         _state.Save();
 
+        // A reminder still on screen for a task that's since been completed or deleted goes.
+        _notifier.RemoveStaleAsync(_store.GetOpenTaskUids()).Forget();
+
         var notices = due.Select(s => Notice(s, now)).Concat(snoozedNotices).ToList();
         var log = AppLog.For("Norn.Reminders");
         if (startup && notices.Count > GroupAbove)

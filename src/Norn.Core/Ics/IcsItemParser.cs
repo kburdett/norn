@@ -110,32 +110,34 @@ public static class IcsItemParser
     /// alarms (X-APPLE-PROXIMITY, with a placeholder trigger in 1976) never fire by time. REPEAT and
     /// DURATION (repeat the alarm) aren't used: a snooze does that job.
     /// </summary>
-    private static List<Tasks.TaskAlarm> ReadAlarms(Todo todo)
+    private static List<Tasks.TaskAlarm> ReadAlarms(Todo todo) =>
+        todo.Alarms.Select(ReadAlarm).OfType<Tasks.TaskAlarm>().ToList();
+
+    /// <summary>
+    /// One VALARM as a reminder Norn shows (and can edit); null for one that isn't Norn's: an
+    /// email, procedure or location alarm, or a trigger that can't be read. Editing keeps those as
+    /// they are (<see cref="TaskEdits.SetReminders"/>).
+    /// </summary>
+    internal static Tasks.TaskAlarm? ReadAlarm(Alarm alarm)
     {
-        var alarms = new List<Tasks.TaskAlarm>();
-        foreach (var alarm in todo.Alarms)
+        var action = string.IsNullOrEmpty(alarm.Action) ? "DISPLAY" : alarm.Action.ToUpperInvariant();
+        if (action is not ("DISPLAY" or "AUDIO") || alarm.Trigger is not { } trigger) return null;
+        if (alarm.Properties.ContainsKey("X-APPLE-PROXIMITY")) return null;
+        try
         {
-            var action = string.IsNullOrEmpty(alarm.Action) ? "DISPLAY" : alarm.Action.ToUpperInvariant();
-            if (action is not ("DISPLAY" or "AUDIO") || alarm.Trigger is not { } trigger) continue;
-            if (alarm.Properties.ContainsKey("X-APPLE-PROXIMITY")) continue;
-            try
+            if (trigger.IsRelative && trigger.Duration is { } duration)
             {
-                if (trigger.IsRelative && trigger.Duration is { } duration)
-                {
-                    var related = string.Equals(trigger.Related, "END", StringComparison.OrdinalIgnoreCase) ? "END" : "START";
-                    alarms.Add(new Tasks.TaskAlarm(related, (long)duration.ToTimeSpanUnspecified().TotalSeconds, null, action));
-                }
-                else if (trigger.DateTime is { } at && ToUtc(at) is { } utc && at.Value.Year >= 1980)
-                {
-                    alarms.Add(new Tasks.TaskAlarm(null, null, utc, action));
-                }
+                var related = string.Equals(trigger.Related, "END", StringComparison.OrdinalIgnoreCase) ? "END" : "START";
+                return new Tasks.TaskAlarm(related, (long)duration.ToTimeSpanUnspecified().TotalSeconds, null, action);
             }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or FormatException or OverflowException)
-            {
-                // A trigger Ical.Net can't turn into a time: skip that reminder, keep the task.
-            }
+            if (trigger.DateTime is { } at && ToUtc(at) is { } utc && at.Value.Year >= 1980)
+                return new Tasks.TaskAlarm(null, null, utc, action);
         }
-        return alarms;
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or FormatException or OverflowException)
+        {
+            // A trigger Ical.Net can't turn into a time: not a reminder Norn can show.
+        }
+        return null;
     }
 
     private static bool IsSeriesCompletedEarly(Todo todo)
