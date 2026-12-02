@@ -57,10 +57,19 @@ public partial class App : Application
         var window = _window;
         var reminders = new ReminderService(store, window.DispatcherQueue, TimeProvider.System, notifier);
         viewModel.ListsChanged += (_, _) => reminders.Refresh(); // tasks changed: reschedule
-        notifier.Invoked += (_, action) => window.DispatcherQueue.TryEnqueue(() => _ = HandleReminderAsync(action, window, viewModel, reminders, notifier));
+        // Work queued on the UI thread can run after the window closed (a sync finishing as Norn
+        // closes, a notification clicked then): it checks this first, as the store is gone.
+        var closed = false;
+        notifier.Invoked += (_, action) => window.DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!closed) _ = HandleReminderAsync(action, window, viewModel, reminders, notifier);
+        });
+        var fallback = window.DispatcherQueue.CreateTimer();
         _window.Closed += (_, _) =>
         {
             // Order matters: stop UI updates first, then the scheduler, then the connections.
+            closed = true;
+            fallback.Stop();
             viewModel.Detach();
             reminders.Dispose();
             notifier.Dispose();
@@ -77,10 +86,9 @@ public partial class App : Application
         // set on another device while Norn was closed only arrives with it, and checking first
         // would mark its time as already checked.
         var remindersStarted = false;
-        var fallback = window.DispatcherQueue.CreateTimer();
         void StartReminders()
         {
-            if (remindersStarted) return;
+            if (remindersStarted || closed) return;
             remindersStarted = true;
             fallback.Stop();
             reminders.Start();

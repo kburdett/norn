@@ -25,6 +25,7 @@ public sealed partial class ReminderService : IDisposable
     private readonly DispatcherQueueTimer _timer;
     private readonly ReminderState _state = ReminderState.Load();
     private bool _started;
+    private bool _disposed;
 
     public ReminderService(PimStore store, DispatcherQueue ui, TimeProvider clock, ReminderNotifier notifier)
     {
@@ -40,6 +41,7 @@ public sealed partial class ReminderService : IDisposable
     /// <summary>The first check: shows what was missed while Norn was closed.</summary>
     public void Start()
     {
+        if (_disposed) return;
         _started = true;
         Check(startup: true);
     }
@@ -47,7 +49,7 @@ public sealed partial class ReminderService : IDisposable
     /// <summary>The tasks changed (a sync, an edit): show anything now due and reset the timer.</summary>
     public void Refresh()
     {
-        if (_started) Check(startup: false);
+        if (_started && !_disposed) Check(startup: false);
     }
 
     /// <summary>Shows the task's reminder again after <paramref name="minutes"/>.</summary>
@@ -61,6 +63,8 @@ public sealed partial class ReminderService : IDisposable
 
     private void Check(bool startup)
     {
+        // Work queued on the UI thread can run after the window closed and the store with it.
+        if (_disposed) return;
         _timer.Stop();
         var now = _clock.GetUtcNow();
         var zone = TimeZoneInfo.Local;
@@ -127,5 +131,9 @@ public sealed partial class ReminderService : IDisposable
         return Notice(source, now);
     }
 
-    public void Dispose() => _timer.Stop();
+    public void Dispose()
+    {
+        _disposed = true;
+        _timer.Stop();
+    }
 }
