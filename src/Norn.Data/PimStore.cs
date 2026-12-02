@@ -73,6 +73,9 @@ public sealed record StoredTask(
 
     /// <summary>A merge kept a local version aside (both sides changed the same field); see <c>ConflictCopy</c>.</summary>
     public bool HasConflictCopy { get; init; }
+
+    /// <summary>The list's color from the server (<c>#RRGGBB</c> or <c>#RRGGBBAA</c>), if it has one.</summary>
+    public string? ListColor { get; init; }
 }
 
 /// <summary>A task list for the sidebar: its account, name, color and open-task count.</summary>
@@ -433,7 +436,7 @@ public sealed partial class PimStore : IDisposable
     private const string TaskColumns = """
         SELECT COALESCE(c.display_name, c.href), t.summary, t.status, t.priority, t.due, t.dtstart, t.rrule,
                t.parent_uid, i.uid, COALESCE(t.categories, ''), i.parse_error, i.local_state, t.due_utc, i.collection_id, t.dtstart_utc,
-               i.id, COALESCE(t.completed_early, 0), c.read_only, EXISTS (SELECT 1 FROM conflict_copies cc WHERE cc.item_id = i.id)
+               i.id, COALESCE(t.completed_early, 0), c.read_only, EXISTS (SELECT 1 FROM conflict_copies cc WHERE cc.item_id = i.id), c.color
         """;
 
     private static List<StoredTask> ReadTasks(SqliteCommand command)
@@ -455,6 +458,7 @@ public sealed partial class PimStore : IDisposable
                 SeriesCompletedEarly = reader.GetInt64(16) != 0,
                 IsReadOnly = reader.GetInt64(17) != 0,
                 HasConflictCopy = reader.GetInt64(18) != 0,
+                ListColor = NullableString(reader, 19),
             });
         }
         return tasks;

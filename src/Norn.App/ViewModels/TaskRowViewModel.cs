@@ -16,6 +16,7 @@ public sealed partial class TaskRowViewModel
     {
         ArgumentNullException.ThrowIfNull(task);
         ListName = showList ? task.ListName : "";
+        ListBrush = ReadableListBrush(task.ListColor);
         HasListName = showList;
         Title = task.ParseError is not null ? $"Couldn't read this task: {task.ParseError}" : task.Summary ?? "(no title)";
         IsCompleted = task.Status is "COMPLETED" or "CANCELLED";
@@ -95,6 +96,20 @@ public sealed partial class TaskRowViewModel
     public string ListName { get; }
 
     public bool HasListName { get; }
+
+    /// <summary>The list's color for its name, adjusted to stay readable on this theme's background.</summary>
+    public Brush ListBrush { get; }
+
+    private static Brush ReadableListBrush(string? color)
+    {
+        if (ListColor.Parse(color) is not { } rgba) return Resource("TextFillColorSecondaryBrush");
+        // Mica's base colors, near enough: text has to stand out against these.
+        var background = Application.Current.RequestedTheme == ApplicationTheme.Dark
+            ? new Rgba(0x20, 0x20, 0x20, 0xFF)
+            : new Rgba(0xF3, 0xF3, 0xF3, 0xFF);
+        var shown = ListColor.ReadableOn(rgba, background);
+        return new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(shown.A, shown.R, shown.G, shown.B));
+    }
 
     public bool IsCompleted { get; }
 

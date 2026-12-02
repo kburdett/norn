@@ -1,0 +1,52 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Norn.App.Services;
+
+/// <summary>
+/// The app's own preferences (not task data): a small JSON file next to the database, so a test
+/// database (<c>NORN_DB</c>) has its own. The settings page will edit these; for now they're things
+/// the window remembers, like the detail pane's width.
+/// </summary>
+public sealed class AppSettings
+{
+    /// <summary>The detail pane's width, as last resized; null for the default.</summary>
+    public double? DetailPaneWidth { get; set; }
+
+    private static string FilePath => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(AppPaths.Database)) ?? ".", "settings.json");
+
+    /// <summary>The saved settings, or defaults if there are none (or the file can't be read).</summary>
+    public static AppSettings Load()
+    {
+        try
+        {
+            return File.Exists(FilePath)
+                ? JsonSerializer.Deserialize(File.ReadAllText(FilePath), SettingsJson.Default.AppSettings) ?? new AppSettings()
+                : new AppSettings();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return new AppSettings(); // a damaged settings file shouldn't stop the app
+        }
+    }
+
+    /// <summary>Saves the settings: written to a temporary file first, so a crash never leaves half a file.</summary>
+    public void Save()
+    {
+        try
+        {
+            var temp = FilePath + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(this, SettingsJson.Default.AppSettings));
+            File.Move(temp, FilePath, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Preferences are a convenience: not saving one isn't worth interrupting the user.
+        }
+    }
+}
+
+/// <summary>Source-generated JSON for <see cref="AppSettings"/> (Native AOT can't serialize by reflection).</summary>
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(AppSettings))]
+internal sealed partial class SettingsJson : JsonSerializerContext;

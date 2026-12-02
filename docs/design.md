@@ -286,10 +286,14 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 - **A status bar** (VS Code style) shows the sync state and when it last finished; clicking it syncs now, or after a failure lists what went wrong with a Try again button. Its right side counts changes not yet synced.
 - **Notices are toasts** in the window's bottom-right corner, newest at the bottom, at most five at a time. They cover conflicts, failed edits, where a repeating task moved to, and a new account. Information and success fade after about 6 seconds; warnings and errors stay until closed.
 - **A bell** at the right end of the status bar lists this session's notices, newest first, with a count of unseen ones and a Clear button. Nothing is kept between sessions.
+- **Planned (decided Dec 1, 2026): toasts only for major events.** Events get a severity, and only major ones toast: accounts added or removed, sync errors, conflicts that need a decision. Routine edits (completing, moving, deleting, where a repeating task moved to) don't toast. They go into a session-only **undo history**, behind its own status bar button, and Ctrl+Z undoes the latest. Undoing writes the task's previous text back as a normal edit, so it syncs and merges like any other change. An unsynced delete is simply cancelled; a synced one re-creates the task.
+- **List names** in mixed views (smart lists, search, categories) are shown in their list's color, adjusted just enough to meet WCAG AA contrast (4.5:1) on the theme's background (`ListColor.ReadableOn`).
+- **Settings** the window remembers, such as the detail pane's width, are kept in `settings.json` next to the database (`AppSettings`, source-generated JSON for Native AOT). The settings page will edit the same file.
 
 *Detail pane, implemented in M3* (`TaskDetailViewModel`; `TaskEdits.SetDescription`, `SetPriority`, `SetCategories`, `SetDue`, `SetStart`):
 
 - **Opening.** Selecting a task opens the pane on the right; Esc or the close button hides it.
+- **Resizing.** Drag the grip on the pane's left edge, or focus it and use Left and Right (Home and End for the smallest and largest). The pane is at least 320 px wide and leaves the task list at least 360 px; its width is remembered.
 - **Saving.** Each field saves when it's committed (focus leaves it, or Enter) and only if it changed. The edit is applied to the task's current text, so it never overwrites fields a sync changed meanwhile. Saves don't move keyboard focus.
 - **Dates.** Start and due each have a day and an optional time, one compact row each: a button showing the value ("Tue, Dec 8, 1:00 PM", or "None") opens a calendar with a time picker, "No time" and "No … date". Calendars start the week on the day Windows is set to (`GlobalizationPreferences.WeekStartsOn`).
   - A day alone is written as a DATE.

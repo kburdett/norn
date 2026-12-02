@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Shapes;
+using Norn.App.Services;
 using Norn.App.ViewModels;
 using Norn.Core.Tasks;
 using Windows.Graphics;
@@ -37,6 +38,18 @@ public sealed partial class MainWindow : Window
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         if (Content is UIElement root) AddNumberShortcuts(root);
 
+        // The detail pane's width: remembered between sessions, and never so wide that the task
+        // list (at least 360 px beside the sidebar) is squeezed out.
+        _settings = AppSettings.Load();
+        if (_settings.DetailPaneWidth is { } width) DetailPane.Width = Math.Max(320, width);
+        DetailSizer.Target = DetailPane;
+        DetailSizer.MaximumWidth = () => (Content as FrameworkElement)?.ActualWidth - Navigation.OpenPaneLength - 360 ?? 380;
+        DetailSizer.Committed += (_, w) =>
+        {
+            _settings.DetailPaneWidth = w;
+            _settings.Save();
+        };
+
         // Shortcuts (Ctrl+N, Ctrl+F, Ctrl+1–9) only reach the window when something in it has
         // focus. Coming back to Norn with nothing focused, focus the task list.
         Activated += (_, e) =>
@@ -48,6 +61,8 @@ public sealed partial class MainWindow : Window
     }
 
     public MainViewModel ViewModel { get; }
+
+    private readonly AppSettings _settings;
 
     /// <summary>
     /// The sidebar (design: "smart lists, then the CalDAV task lists grouped by account, then
@@ -311,10 +326,15 @@ public sealed partial class MainWindow : Window
 
     private void OnQuickAddOpened(object sender, object e) => QuickAddBox.Focus(FocusState.Programmatic);
 
-    /// <summary>The flyout spans nearly the whole window (less a margin each side and its own padding).</summary>
+    /// <summary>
+    /// The flyout opens right-aligned under the Add task button and spans nearly all the room to its
+    /// left: a 16 px margin from the window's left edge, less its own padding and border (~34 px).
+    /// </summary>
     private void OnQuickAddOpening(object sender, object e)
     {
-        if (Content is FrameworkElement root) QuickAddPanel.Width = Math.Max(320, root.ActualWidth - 80);
+        if (Content is not UIElement root) return;
+        var buttonRight = QuickAddButton.TransformToVisual(root).TransformPoint(new Windows.Foundation.Point(QuickAddButton.ActualWidth, 0)).X;
+        QuickAddPanel.Width = Math.Max(320, buttonRight - 16 - 34);
     }
 
     private async void OnQuickAddKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)

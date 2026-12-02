@@ -17,4 +17,37 @@ public class ListColorTests
     [InlineData("#GGGGGG")]
     [InlineData("blue")]
     public void RejectsAnythingElse(string? value) => Assert.Null(ListColor.Parse(value));
+
+    private static readonly Rgba Dark = new(0x20, 0x20, 0x20, 0xFF);
+    private static readonly Rgba Light = new(0xF3, 0xF3, 0xF3, 0xFF);
+
+    [Fact]
+    public void AReadableColorIsLeftAlone()
+    {
+        var yellow = new Rgba(0xFA, 0xCC, 0x15, 0xFF);
+        Assert.Equal(yellow, ListColor.ReadableOn(yellow, Dark));
+    }
+
+    [Fact]
+    public void ADarkListColorIsLightenedOnADarkBackgroundUntilReadable()
+    {
+        var teal = ListColor.Parse("#4D7071")!.Value; // the test server's list color
+        var shown = ListColor.ReadableOn(teal, Dark);
+
+        Assert.True(ListColor.Contrast(shown, Dark) >= ListColor.ReadableContrast);
+        Assert.True(shown.G > teal.G && shown.G >= shown.R); // lighter, still greenish
+    }
+
+    [Fact]
+    public void ALightListColorIsDarkenedOnALightBackground()
+    {
+        var pale = new Rgba(0xFA, 0xCC, 0x15, 0xFF);
+        var shown = ListColor.ReadableOn(pale, Light);
+
+        Assert.True(ListColor.Contrast(shown, Light) >= ListColor.ReadableContrast);
+        Assert.True(shown.R < pale.R);
+    }
+
+    [Fact]
+    public void TransparencyIsDroppedForText() => Assert.Equal(255, ListColor.ReadableOn(new Rgba(255, 255, 255, 0x40), Dark).A);
 }
