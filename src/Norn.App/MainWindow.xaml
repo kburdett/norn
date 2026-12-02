@@ -28,16 +28,51 @@
         <HorizontalAlignment x:Key="TitleBarContentHorizontalAlignment">Stretch</HorizontalAlignment>
       </TitleBar.Resources>
       <TitleBar.Content>
-        <!-- Full-text search (design: Ctrl+F). Starts where the sidebar ends and runs to the window
-             buttons (the left margin is set in code, as the sidebar opens and closes). Esc clears. -->
-        <AutoSuggestBox x:Name="SearchBox" HorizontalAlignment="Stretch" Margin="0,0,4,0"
-                        PlaceholderText="Search tasks (Ctrl+F)" QueryIcon="Find"
-                        AutomationProperties.Name="Search tasks"
-                        TextChanged="OnSearchTextChanged" QuerySubmitted="OnSearchSubmitted">
-          <AutoSuggestBox.KeyboardAccelerators>
-            <KeyboardAccelerator Key="Escape" Invoked="OnSearchEscape" />
-          </AutoSuggestBox.KeyboardAccelerators>
-        </AutoSuggestBox>
+        <!-- Full-text search (design: Ctrl+F), then Add task. Starts where the sidebar ends and runs
+             to the window buttons (the left margin is set in code, as the sidebar opens and closes). -->
+        <Grid x:Name="TitleContent" ColumnSpacing="4" Margin="0,0,4,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <AutoSuggestBox x:Name="SearchBox" HorizontalAlignment="Stretch"
+                          PlaceholderText="Search tasks (Ctrl+F)" QueryIcon="Find"
+                          AutomationProperties.Name="Search tasks"
+                          TextChanged="OnSearchTextChanged" QuerySubmitted="OnSearchSubmitted">
+            <AutoSuggestBox.KeyboardAccelerators>
+              <KeyboardAccelerator Key="Escape" Invoked="OnSearchEscape" />
+            </AutoSuggestBox.KeyboardAccelerators>
+          </AutoSuggestBox>
+
+          <!-- Quick add (design: "Quick add syntax"): this button or Ctrl+N opens a flyout across the
+               window, with the box and a line saying what was understood. Enter adds and keeps it open. -->
+          <Button x:Name="QuickAddButton" Grid.Column="1" Click="OnQuickAddClick" Padding="10,6"
+                  Background="Transparent" BorderThickness="0"
+                  Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.CanQuickAdd), Mode=OneWay}"
+                  ToolTipService.ToolTip="Add a task (Ctrl+N)" AutomationProperties.Name="Add a task">
+            <SymbolIcon Symbol="Add" />
+            <FlyoutBase.AttachedFlyout>
+              <Flyout x:Name="QuickAddFlyout" Opening="OnQuickAddOpening" Opened="OnQuickAddOpened">
+                <Flyout.FlyoutPresenterStyle>
+                  <Style TargetType="FlyoutPresenter">
+                    <Setter Property="MaxWidth" Value="4000" />
+                    <Setter Property="ScrollViewer.HorizontalScrollMode" Value="Disabled" />
+                    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+                  </Style>
+                </Flyout.FlyoutPresenterStyle>
+                <StackPanel x:Name="QuickAddPanel" Width="460" Spacing="6">
+                  <TextBox x:Name="QuickAddBox" PlaceholderText="Pay water bill fri 5pm %Errands p3"
+                           Text="{x:Bind ViewModel.QuickAddText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                           KeyDown="OnQuickAddKeyDown" AutomationProperties.Name="Add a task"
+                           AutomationProperties.HelpText="{x:Bind ViewModel.QuickAddPreview, Mode=OneWay}" />
+                  <TextBlock Text="{x:Bind local:Bind.Or(ViewModel.QuickAddPreview, 'Dates (fri 5pm), repeats (every mon), #List, %Category, p1–p4, {start}'), Mode=OneWay}"
+                             TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
+                             Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+                </StackPanel>
+              </Flyout>
+            </FlyoutBase.AttachedFlyout>
+          </Button>
+        </Grid>
       </TitleBar.Content>
     </TitleBar>
 
@@ -96,37 +131,6 @@
         <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.Subheading, Mode=OneWay}"
                    Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
-        <!-- Quick add (design: "Quick add syntax"): a button on the title's row (or Ctrl+N) opens a
-             flyout with the box and a line saying what was understood. Enter adds and keeps it open. -->
-        <Button x:Name="QuickAddButton" Grid.Column="1" Grid.RowSpan="2" VerticalAlignment="Center"
-                Style="{StaticResource AccentButtonStyle}"
-                Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.CanQuickAdd), Mode=OneWay}"
-                ToolTipService.ToolTip="Add a task (Ctrl+N)" AutomationProperties.Name="Add a task">
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <SymbolIcon Symbol="Add" />
-            <TextBlock Text="Add task" />
-          </StackPanel>
-          <Button.Flyout>
-            <Flyout x:Name="QuickAddFlyout" Placement="BottomEdgeAlignedRight" Opening="OnQuickAddOpening" Opened="OnQuickAddOpened">
-              <Flyout.FlyoutPresenterStyle>
-                <Style TargetType="FlyoutPresenter">
-                  <Setter Property="MaxWidth" Value="4000" />
-                  <Setter Property="ScrollViewer.HorizontalScrollMode" Value="Disabled" />
-                  <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
-                </Style>
-              </Flyout.FlyoutPresenterStyle>
-              <StackPanel x:Name="QuickAddPanel" Width="460" Spacing="6">
-                <TextBox x:Name="QuickAddBox" PlaceholderText="Pay water bill fri 5pm %Errands p3"
-                         Text="{x:Bind ViewModel.QuickAddText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                         KeyDown="OnQuickAddKeyDown" AutomationProperties.Name="Add a task"
-                         AutomationProperties.HelpText="{x:Bind ViewModel.QuickAddPreview, Mode=OneWay}" />
-                <TextBlock Text="{x:Bind local:Bind.Or(ViewModel.QuickAddPreview, 'Dates (fri 5pm), repeats (every mon), #List, %Category, p1–p4, {start}'), Mode=OneWay}"
-                           TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
-              </StackPanel>
-            </Flyout>
-          </Button.Flyout>
-        </Button>
 
 
         <StackPanel Grid.Row="3" Grid.ColumnSpan="2" Margin="0,24,0,0" Spacing="16"

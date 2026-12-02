@@ -281,7 +281,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 *Window layout, implemented in M3:*
 
 - **Search** fills the title bar from where the sidebar ends to the window buttons, following the sidebar as it opens and closes.
-- **Quick add** sits behind an "Add task" button on the view's title row (or Ctrl+N). It opens a flyout with the box and the preview, and Enter adds and keeps it open for the next task.
+- **Quick add** sits behind a plain plus button just right of the search box (or Ctrl+N). It opens a flyout across the full width of the window, under the title bar, with the box and the preview; Enter adds and keeps it open for the next task.
 - **The sidebar's footer** has Add account with Sync now to its right; they stack as icons when the sidebar is narrow. Lists show their color as a dot icon.
 - **A status bar** (VS Code style) shows the sync state and when it last finished; clicking it syncs now, or after a failure lists what went wrong with a Try again button. Its right side counts changes not yet synced.
 - **Notices are toasts** in the window's bottom-right corner, newest at the bottom, at most five at a time. They cover conflicts, failed edits, where a repeating task moved to, and a new account. Information and success fade after about 6 seconds; warnings and errors stay until closed.

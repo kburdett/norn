@@ -34,7 +34,7 @@ public sealed partial class MainWindow : Window
         ViewModel.ListsChanged += (_, _) => BuildSidebar();
         ViewModel.Edited += OnEdited;
         ViewModel.RowsReplaced += (_, _) => ReselectDetailRow();
-        SearchBox.Loaded += (_, _) => AlignSearchBox();
+        TitleContent.Loaded += (_, _) => AlignSearchBox();
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         if (Content is UIElement root) AddNumberShortcuts(root);
 
@@ -203,10 +203,10 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void AlignSearchBox()
     {
-        if (Content is not UIElement root || !SearchBox.IsLoaded) return;
+        if (Content is not UIElement root || !TitleContent.IsLoaded) return;
         var paneWidth = Navigation.IsPaneOpen ? Navigation.OpenPaneLength : Navigation.CompactPaneLength;
-        var left = SearchBox.TransformToVisual(root).TransformPoint(default).X - SearchBox.Margin.Left;
-        SearchBox.Margin = new Thickness(Math.Max(0, paneWidth - left), 0, 4, 0);
+        var left = TitleContent.TransformToVisual(root).TransformPoint(default).X - TitleContent.Margin.Left;
+        TitleContent.Margin = new Thickness(Math.Max(0, paneWidth - left), 0, 4, 0);
     }
 
     // ---- Status bar ----
@@ -321,20 +321,31 @@ public sealed partial class MainWindow : Window
     {
         if (!ViewModel.CanQuickAdd) return;
         args.Handled = true;
-        QuickAddFlyout.ShowAt(QuickAddButton);
+        ShowQuickAdd();
     }
 
     private void OnQuickAddOpened(object sender, object e) => QuickAddBox.Focus(FocusState.Programmatic);
 
+    private void OnQuickAddClick(object sender, RoutedEventArgs e) => ShowQuickAdd();
+
     /// <summary>
-    /// The flyout opens right-aligned under the Add task button and spans nearly all the room to its
-    /// left: a 16 px margin from the window's left edge, less its own padding and border (~34 px).
+    /// Opens quick add across the window, just under the title bar: placed against the window,
+    /// not the button, so it can use the full width.
     /// </summary>
+    private void ShowQuickAdd()
+    {
+        if (Content is not FrameworkElement root) return;
+        QuickAddFlyout.ShowAt(root, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions
+        {
+            Position = new Windows.Foundation.Point(16, AppTitleBar.ActualHeight),
+            Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft,
+        });
+    }
+
+    /// <summary>The window's width less a 16 px margin each side and the flyout's own padding and border (~34 px).</summary>
     private void OnQuickAddOpening(object sender, object e)
     {
-        if (Content is not UIElement root) return;
-        var buttonRight = QuickAddButton.TransformToVisual(root).TransformPoint(new Windows.Foundation.Point(QuickAddButton.ActualWidth, 0)).X;
-        QuickAddPanel.Width = Math.Max(320, buttonRight - 16 - 34);
+        if (Content is FrameworkElement root) QuickAddPanel.Width = Math.Max(320, root.ActualWidth - 32 - 34);
     }
 
     private async void OnQuickAddKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
