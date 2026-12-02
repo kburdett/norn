@@ -32,7 +32,8 @@ public class ReminderTextTests
     [InlineData("2026-12-04T22:00:00Z", "Fri, Dec 4, 5:00 PM")]
     [InlineData("2027-01-04T14:00:00Z", "Mon, Jan 4, 2027, 9:00 AM")]
     public void AFixedTimeIsShownInTheLocalZone(string utc, string expected) =>
-        Assert.Equal(expected, Describe(new TaskAlarm(null, null, utc, "DISPLAY")));
+        // ICU (Linux) puts a narrow no-break space before AM/PM; Windows a plain one.
+        Assert.Equal(expected, Describe(new TaskAlarm(null, null, utc, "DISPLAY")).Replace(' ', ' '));
 
     [Fact]
     public void Summary()
