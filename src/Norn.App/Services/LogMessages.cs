@@ -23,6 +23,9 @@ internal static partial class LogMessages
     [LoggerMessage(Level = LogLevel.Information, Message = "Removed account {Account}")]
     public static partial void AccountRemoved(this ILogger logger, long account);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Updated account {Account} (user name changed: {UserNameChanged}, password changed: {PasswordChanged})")]
+    public static partial void AccountUpdated(this ILogger logger, long account, bool userNameChanged, bool passwordChanged);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Rebuilding account {Account} from the server")]
     public static partial void Rebuilding(this ILogger logger, long account);
 

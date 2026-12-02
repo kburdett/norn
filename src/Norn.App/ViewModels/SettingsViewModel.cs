@@ -17,6 +17,11 @@ public sealed partial class AccountRowViewModel(StoredAccount account, int lists
 
     public string Server { get; } = account.ServerUrl.Host;
 
+    /// <summary>The full server address, as stored (shown, not editable, when editing the account).</summary>
+    public string ServerUrl { get; } = account.ServerUrl.AbsoluteUri;
+
+    public string UserName { get; } = account.UserName;
+
     public int Pending { get; } = pending;
 
     /// <summary>"3 lists · 2 changes not synced".</summary>

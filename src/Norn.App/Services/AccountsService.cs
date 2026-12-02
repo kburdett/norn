@@ -20,6 +20,11 @@ public sealed record SyncSummary(IReadOnlyList<AccountSyncReport> Accounts, IRea
     public bool Succeeded => Errors.Count == 0 && Accounts.All(a => a.Failures == 0);
 }
 
+/// <summary>What "Test connection" found.</summary>
+/// <param name="TaskLists">Task lists the account can see.</param>
+/// <param name="SameAccount">The server identified the same account (principal) Norn has stored.</param>
+public sealed record ConnectionCheck(int TaskLists, bool SameAccount);
+
 /// <summary>
 /// Adds and syncs accounts. Owns the app's writer connection to <c>pim.db</c>: everything that
 /// writes goes through here, one operation at a time, off the UI thread. The UI keeps its own
@@ -171,6 +176,63 @@ public sealed partial class AccountsService : IDisposable
             if (reference is not null && account is not null) _credentials.Delete(reference, account.UserName);
             _log.AccountRemoved(accountId);
         }));
+
+    /// <summary>
+    /// "Test connection": signs in with the details as typed (a blank password means the saved one)
+    /// and counts the task lists found. Nothing is saved.
+    /// </summary>
+    /// <exception cref="CalDavException">The server couldn't be reached, or the sign-in failed.</exception>
+    public Task<ConnectionCheck> TestConnectionAsync(long accountId, string userName, string? password) =>
+        RunAsync(() => CheckAsync(accountId, userName, password));
+
+    /// <summary>
+    /// Saves an account's display name, user name and password (blank: keep the saved one). A new
+    /// user name or password is checked with the server first, and a user name is only accepted
+    /// if the server says it's the same account (a login alias), not a different user.
+    /// </summary>
+    /// <exception cref="CalDavException">The sign-in failed.</exception>
+    /// <exception cref="InvalidOperationException">The user name belongs to a different account.</exception>
+    public Task UpdateAccountAsync(long accountId, string displayName, string userName, string? password) =>
+        RunAsync(async () =>
+        {
+            var account = _writer.GetAccounts().FirstOrDefault(a => a.Id == accountId)
+                ?? throw new InvalidOperationException("That account no longer exists.");
+            userName = userName.Trim();
+            var userChanged = userName != account.UserName;
+            var passwordChanged = !string.IsNullOrEmpty(password);
+            if (userChanged || passwordChanged)
+            {
+                var check = await CheckAsync(accountId, userName, password).ConfigureAwait(false);
+                if (!check.SameAccount)
+                    throw new InvalidOperationException($"{userName} is a different account on this server. To use it, add it as a new account.");
+            }
+
+            var newPassword = passwordChanged ? password! : _credentials.GetPassword(account.CredentialReference ?? "", account.UserName);
+            _writer.UpdateAccount(accountId, displayName, userName);
+            if ((userChanged || passwordChanged) && newPassword is not null)
+            {
+                var reference = account.CredentialReference ?? CalDavAccounts.CredentialReference(account.ServerUrl);
+                _credentials.Save(reference, userName, newPassword);
+                if (userChanged && account.CredentialReference is not null) _credentials.Delete(account.CredentialReference, account.UserName);
+                _writer.SetCredentialReference(accountId, reference);
+            }
+            _log.AccountUpdated(accountId, userChanged, passwordChanged);
+            return true;
+        });
+
+    private async Task<ConnectionCheck> CheckAsync(long accountId, string userName, string? password)
+    {
+        var account = _writer.GetAccounts().FirstOrDefault(a => a.Id == accountId)
+            ?? throw new InvalidOperationException("That account no longer exists.");
+        var secret = !string.IsNullOrEmpty(password) ? password
+            : account.CredentialReference is { } reference ? _credentials.GetPassword(reference, account.UserName) : null;
+        if (secret is null) throw new CalDavException("No password is saved for this account. Enter it to test the connection.");
+
+        var discovery = await CalDavAccounts.TestAsync(account.ServerUrl, userName.Trim(), secret, Handler()).ConfigureAwait(false);
+        var known = _writer.GetPrincipalUrl(accountId);
+        var same = known is null || string.Equals(known.AbsolutePath.TrimEnd('/'), discovery.PrincipalUrl.AbsolutePath.TrimEnd('/'), StringComparison.Ordinal);
+        return new ConnectionCheck(discovery.Calendars.Count(c => c.SupportsTasks), same);
+    }
 
     private static Task<bool> Edit(Action edit)
     {

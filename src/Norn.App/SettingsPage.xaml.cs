@@ -18,6 +18,14 @@ public sealed partial class SettingsPage : UserControl
 
     private MainViewModel Main { get; }
 
+    private async void OnEditClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not AccountRowViewModel account) return;
+        var dialog = new EditAccountDialog(Main.Accounts, account) { XamlRoot = XamlRoot };
+        await dialog.ShowAsync();
+        if (dialog.SavedName is { } name) Main.OnAccountEdited(name);
+    }
+
     private async void OnRebuildClick(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not AccountRowViewModel account) return;

@@ -33,6 +33,32 @@ public sealed class PimStoreAccountsTests : IDisposable
     private static ItemFromServer Item(string list, string uid, string summary) => new($"{list}{uid}.ics", "\"1\"", TestIcs.Todo(uid, summary));
 
     [Fact]
+    public void AnAccountCanBeRenamedAndSignInWithAnotherUserName()
+    {
+        _store.UpdateAccount(_account.Id, " Home ", "norn@example.com");
+
+        var updated = _store.GetAccounts().Single(a => a.Id == _account.Id);
+        Assert.Equal("Home", updated.DisplayName);
+        Assert.Equal("norn@example.com", updated.UserName);
+        Assert.Single(_store.GetTasks(_list.Id), t => t.Uid == "a"); // its tasks stay
+
+        // Rediscovery finds the same row by server and the new user name, and keeps the chosen name.
+        var again = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn@example.com", new Uri("https://cloud.example.com/p/norn/"), null);
+        Assert.Equal(_account.Id, again.Id);
+        Assert.Equal("Home", again.DisplayName);
+        Assert.Equal(new Uri("https://cloud.example.com/p/norn/"), _store.GetPrincipalUrl(_account.Id));
+    }
+
+    [Fact]
+    public void AUserNameAnotherAccountUsesOnTheSameServerIsRefused()
+    {
+        var second = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "other", null, null);
+        var ex = Assert.Throws<InvalidOperationException>(() => _store.UpdateAccount(second.Id, "Other", "norn"));
+        Assert.Contains("already signs in", ex.Message, StringComparison.Ordinal);
+        Assert.Equal("other", _store.GetAccounts().Single(a => a.Id == second.Id).UserName);
+    }
+
+    [Fact]
     public void CountsAnAccountsPendingChanges()
     {
         Assert.Equal(1, _store.CountPendingChanges(_account.Id));

@@ -67,14 +67,17 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
               <StackPanel Spacing="2" VerticalAlignment="Center">
                 <TextBlock Text="{x:Bind Name}" />
                 <TextBlock Text="{x:Bind Summary}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
               </StackPanel>
-              <Button Grid.Column="1" Content="Rebuild from server…" Click="OnRebuildClick" VerticalAlignment="Center"
+              <Button Grid.Column="1" Content="Edit…" Click="OnEditClick" VerticalAlignment="Center"
+                      ToolTipService.ToolTip="Change the display name, user name or password, or test the connection" />
+              <Button Grid.Column="2" Content="Rebuild from server…" Click="OnRebuildClick" VerticalAlignment="Center"
                       ToolTipService.ToolTip="Throw away Norn's copy of this account and download it again" />
-              <Button Grid.Column="2" Content="Remove…" Click="OnRemoveClick" VerticalAlignment="Center"
+              <Button Grid.Column="3" Content="Remove…" Click="OnRemoveClick" VerticalAlignment="Center"
                       ToolTipService.ToolTip="Remove this account from Norn (nothing on the server changes)" />
             </Grid>
           </DataTemplate>

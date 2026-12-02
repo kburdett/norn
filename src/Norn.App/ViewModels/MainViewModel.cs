@@ -531,6 +531,14 @@ public sealed partial class MainViewModel : ObservableObject
         ShowStatus(InfoBarSeverity.Informational, "Account removed", $"{name} was removed from Norn. Nothing on the server was changed.");
     }
 
+    /// <summary>An account's details were changed: show its new name, and sync with the new sign-in.</summary>
+    public void OnAccountEdited(string name)
+    {
+        Load();
+        ShowStatus(InfoBarSeverity.Success, "Account updated", $"{name} was saved.");
+        _scheduler.Request(SyncTrigger.LocalChange);
+    }
+
     /// <summary>Pending changes an account has (for the rebuild and remove confirmations).</summary>
     public int CountPendingChanges(long accountId) => _store.CountPendingChanges(accountId);
 

@@ -61,6 +61,31 @@ public sealed partial class PimStore
         return reference;
     }
 
+    /// <summary>The account's principal (who the server says it is), from discovery; null if unknown.</summary>
+    public Uri? GetPrincipalUrl(long accountId)
+    {
+        using var command = Command("SELECT principal_url FROM accounts WHERE id = $id", ("$id", accountId));
+        return command.ExecuteScalar() is string url ? new Uri(url) : null;
+    }
+
+    /// <summary>Renames an account, or changes the user name it signs in with (same server).</summary>
+    /// <exception cref="InvalidOperationException">Another account already uses that server and user name.</exception>
+    public void UpdateAccount(long accountId, string displayName, string userName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(userName);
+        try
+        {
+            using var command = Command("UPDATE accounts SET display_name = $name, user_name = $user WHERE id = $id",
+                ("$name", displayName.Trim()), ("$user", userName.Trim()), ("$id", accountId));
+            command.ExecuteNonQuery();
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode == 19) // SQLITE_CONSTRAINT: UNIQUE (server_url, user_name)
+        {
+            throw new InvalidOperationException($"Another account already signs in to this server as {userName.Trim()}.", ex);
+        }
+    }
+
     /// <summary>
     /// Deletes an account's items. Task rows go first, explicitly, so the full-text index's delete
     /// trigger runs for each (cascades alone would leave that to SQLite's trigger rules).

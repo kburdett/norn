@@ -70,6 +70,18 @@ public static class CalDavAccounts
         return account with { CredentialReference = reference };
     }
 
+    /// <summary>
+    /// Signs in and discovers the account's lists without storing anything: "Test connection", and
+    /// the check before an account's user name or password is changed.
+    /// </summary>
+    /// <exception cref="CalDavException">Discovery failed (unreachable, wrong password, not CalDAV).</exception>
+    public static async Task<CalDavDiscoveryResult> TestAsync(
+        Uri serverUrl, string userName, string password, HttpMessageHandler? handler = null, CancellationToken cancellationToken = default)
+    {
+        using var client = new CalDavClient(serverUrl, new CalDavCredentials(userName, password), handler);
+        return await CalDavDiscovery.DiscoverAsync(client, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>A client for a stored account, with its password from <paramref name="credentials"/>.</summary>
     /// <exception cref="CalDavException">No password is saved for the account.</exception>
     public static CalDavClient Connect(StoredAccount account, ICredentialStore credentials, HttpMessageHandler? handler = null)
