@@ -24,6 +24,8 @@
          trace tool. Both are Native AOT-safe; EventSourceSupport is switched on in Norn.App. -->
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="11.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Logging.EventSource" Version="11.0.0" />
+    <!-- Build-time only: enforces Norn.App's BannedSymbols.txt. -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
   </ItemGroup>
 
   <ItemGroup Label="UI">

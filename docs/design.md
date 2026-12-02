@@ -405,7 +405,23 @@ Todoist's sections (`/`) and assignees (`+`) have no CalDAV equivalent and aren'
 - **Destinations.** `Microsoft.Extensions.Logging` writes to rolling files, `logs\norn-YYYYMMDD.log` next to the database (normally `%LOCALAPPDATA%\Norn\logs`). There's one file a day, rolling past 10 MB, kept for 7 days. Logs also go to the `Microsoft-Extensions-Logging` EventSource, so PerfView or `dotnet-trace` can watch live. EventSourceSupport is switched back on for Native AOT; unwatched, it costs size, not speed.
 - **What's logged.** Startup and shutdown, accounts added, rebuilt and removed, each sync's summary and errors, and failed edits. Verbose mode adds each CalDAV request: method, host and path, status and time (`HttpLoggingHandler`).
 - **What's never logged:** headers (so never the password), query strings, request or response bodies, and task content. Items are identified by ID.
-- **How.** Messages are source-generated (`[LoggerMessage]`), so a disabled level costs nothing. `crash.log` (unhandled exceptions) sits in the same folder.
+- **How.** Messages are source-generated (`[LoggerMessage]`), so a disabled level costs nothing. `crash.log` (unexpected exceptions, with stacks) sits in the same folder.
+
+**Errors** (Dec 2, 2026; `UiErrors`, `GuardedSynchronizationContext`). Expected failures are handled where they happen and explained there: a sync error, a read-only list, a wrong password. Anything unexpected is logged with its stack, appended to `crash.log`, and shown as an error toast ("Something went wrong… Norn kept running"). Norn then carries on. Local writes are transactions, so a half-finished action leaves no half-written data.
+
+- **Why it needs a guard.** Measured in the Native AOT build, WinUI reports only exceptions from XAML event handlers (`Application.UnhandledException`). Several other paths end the process at once with 0xC000027B and no log:
+  - a `DispatcherQueue` callback;
+  - a timer tick;
+  - an `async void` handler after its first `await`. Most of the window's handlers are `async void`.
+
+  Separately, a discarded task's exception was lost silently.
+- **The guard.**
+  - The App replaces WinUI's synchronization context with a guarded one, which covers every `await` continuation and `async void` handler.
+  - Queued work and timers use `DispatcherQueue.Run` and `DispatcherQueueTimer.OnTick`. The raw `TryEnqueue` and `Tick` are banned in `src/Norn.App/BannedSymbols.txt`, so the build fails on them.
+  - A task nobody awaits ends in `.Forget()`, which reports a failure.
+  - `UnobservedTaskException` catches the rest.
+- **Background threads.** An exception on a background thread can't be survived; `AppDomain.UnhandledException` logs it on the way out.
+- **Smoke test.** Because Norn now survives these errors, the CI smoke test exits 3 if any was reported while it ran. Otherwise surviving would hide them.
 
 ## Security, packaging and testing
 

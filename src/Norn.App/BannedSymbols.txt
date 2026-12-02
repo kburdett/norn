@@ -1,0 +1,3 @@
+M:Microsoft.UI.Dispatching.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueueHandler);An exception in it ends Norn with no log: use UiErrors.Run
+M:Microsoft.UI.Dispatching.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority,Microsoft.UI.Dispatching.DispatcherQueueHandler);An exception in it ends Norn with no log: use UiErrors.Run
+E:Microsoft.UI.Dispatching.DispatcherQueueTimer.Tick;An exception in it ends Norn with no log: use UiErrors.OnTick

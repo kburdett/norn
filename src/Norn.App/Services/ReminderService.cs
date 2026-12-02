@@ -35,7 +35,7 @@ public sealed partial class ReminderService : IDisposable
         _notifier = notifier;
         _timer = ui.CreateTimer();
         _timer.IsRepeating = false;
-        _timer.Tick += (_, _) => Check(startup: false);
+        _timer.OnTick(() => Check(startup: false));
     }
 
     /// <summary>The first check: shows what was missed while Norn was closed.</summary>

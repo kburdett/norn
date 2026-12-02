@@ -14,11 +14,25 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
+
+        // Unexpected exceptions (design: "Errors"; see UiErrors): reported, and Norn keeps running.
+        // WinUI's own context is set just before this; the guarded one also catches what await
+        // continuations and async void handlers throw, which would otherwise end the app unlogged.
+        SynchronizationContext.SetSynchronizationContext(
+            new GuardedSynchronizationContext(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()));
         UnhandledException += (_, e) =>
         {
-            AppLog.For("Norn").Unhandled(e.Exception);
-            AppPaths.WriteCrashLog(e.Exception);
+            UiErrors.Report(e.Exception); // from a XAML event handler
+            e.Handled = true;
         };
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            UiErrors.Report(e.Exception); // a task nobody awaited, found when collected
+            e.SetObserved();
+        };
+        // A background thread's exception can't be survived, but it can be logged on the way out.
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            UiErrors.Report(e.ExceptionObject as Exception ?? new InvalidOperationException("Unknown unhandled exception"));
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
@@ -60,9 +74,9 @@ public partial class App : Application
         // Work queued on the UI thread can run after the window closed (a sync finishing as Norn
         // closes, a notification clicked then): it checks this first, as the store is gone.
         var closed = false;
-        notifier.Invoked += (_, action) => window.DispatcherQueue.TryEnqueue(() =>
+        notifier.Invoked += (_, action) => window.DispatcherQueue.Run(() =>
         {
-            if (!closed) _ = HandleReminderAsync(action, window, viewModel, reminders, notifier);
+            if (!closed) HandleReminderAsync(action, window, viewModel, reminders, notifier).Forget();
         });
         var fallback = window.DispatcherQueue.CreateTimer();
         _window.Closed += (_, _) =>
@@ -93,27 +107,29 @@ public partial class App : Application
             fallback.Stop();
             reminders.Start();
         }
-        scheduler.Completed += (_, _) => window.DispatcherQueue.TryEnqueue(StartReminders);
+        scheduler.Completed += (_, _) => window.DispatcherQueue.Run(StartReminders);
         fallback.Interval = TimeSpan.FromMinutes(1);
         fallback.IsRepeating = false;
-        fallback.Tick += (_, _) => StartReminders();
+        fallback.OnTick(StartReminders);
         fallback.Start();
 
         _window.Activate();
         scheduler.Start();
-        if (launchedBy is not null) _ = HandleReminderAsync(launchedBy, window, viewModel, reminders, notifier);
+        if (launchedBy is not null) HandleReminderAsync(launchedBy, window, viewModel, reminders, notifier).Forget();
 
         // CI smoke test (NORN_SMOKE_TEST=1): render, then exit 0. A crash on the way exits
-        // non-zero, which is what catches Native AOT problems a clean build doesn't.
+        // non-zero, which is what catches Native AOT problems a clean build doesn't; so does an
+        // error Norn survived (exit 3), since surviving it would otherwise hide it.
         if (Environment.GetEnvironmentVariable("NORN_SMOKE_TEST") == "1")
         {
+            UiErrors.Reported += (_, _) => Environment.ExitCode = 3;
             var timer = _window.DispatcherQueue.CreateTimer();
             timer.Interval = TimeSpan.FromSeconds(2);
-            timer.Tick += (_, _) =>
+            timer.OnTick(() =>
             {
                 timer.Stop();
                 _window.Close();
-            };
+            });
             timer.Start();
         }
     }

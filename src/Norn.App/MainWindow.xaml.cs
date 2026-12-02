@@ -29,7 +29,7 @@ public sealed partial class MainWindow : Window
         _searchDelay = DispatcherQueue.CreateTimer();
         _searchDelay.Interval = TimeSpan.FromMilliseconds(250);
         _searchDelay.IsRepeating = false;
-        _searchDelay.Tick += (_, _) => RunSearch();
+        _searchDelay.OnTick(RunSearch);
 
         ViewModel.ListsChanged += (_, _) => BuildSidebar();
         ViewModel.Edited += OnEdited;
@@ -381,7 +381,7 @@ public sealed partial class MainWindow : Window
     private void ToggleCompletedSection()
     {
         ViewModel.ToggleCompletedSection();
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        DispatcherQueue.Run(DispatcherQueuePriority.Low, () =>
         {
             var header = ViewModel.Tasks.OfType<CompletedHeaderRow>().FirstOrDefault();
             if (header is not null && TaskList.ContainerFromItem(header) is Control container) container.Focus(FocusState.Keyboard);
@@ -687,7 +687,7 @@ public sealed partial class MainWindow : Window
     {
         if (ViewModel.Detail is not { IsEditable: true } detail) return;
         detail.IsEditingNotes = true;
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => NotesBox.Focus(FocusState.Programmatic));
+        DispatcherQueue.Run(DispatcherQueuePriority.Low, () => NotesBox.Focus(FocusState.Programmatic));
     }
 
     private void OnEditNotesClick(object sender, RoutedEventArgs e) => StartEditingNotes();
@@ -863,7 +863,7 @@ public sealed partial class MainWindow : Window
         if (row is null) return;
 
         // The rebuilt rows get their containers on the next layout pass, so wait for it.
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        DispatcherQueue.Run(DispatcherQueuePriority.Low, () =>
         {
             if (TaskList.ContainerFromItem(row) is DependencyObject container && FindCheckBox(container) is { } checkBox)
                 checkBox.Focus(FocusState.Keyboard);

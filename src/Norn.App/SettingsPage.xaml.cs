@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Norn.App.Services;
 using Norn.App.ViewModels;
 
 namespace Norn.App;
@@ -66,12 +67,14 @@ public sealed partial class SettingsPage : UserControl
         if (sender is Button button)
         {
             button.Content = "Copied";
-            DispatcherQueue.TryEnqueue(async () =>
-            {
-                await Task.Delay(2000);
-                button.Content = "Copy diagnostic report";
-            });
+            ResetCopyButtonAsync(button).Forget();
         }
+    }
+
+    private static async Task ResetCopyButtonAsync(Button button)
+    {
+        await Task.Delay(2000); // continues on the UI thread
+        button.Content = "Copy diagnostic report";
     }
 
     private async Task<bool> ConfirmAsync(string title, string message, string action)

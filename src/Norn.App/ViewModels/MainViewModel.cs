@@ -26,6 +26,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly EventHandler<SyncTrigger> _onStarted;
     private readonly EventHandler<SyncRun<SyncSummary>> _onCompleted;
     private readonly EventHandler _onWaitingForNetwork;
+    private readonly EventHandler<Exception> _onError;
     private bool _detached;
 
     public MainViewModel(PimStore store, AccountsService accounts, SyncScheduler<SyncSummary> scheduler, TimeProvider clock)
@@ -49,9 +50,13 @@ public sealed partial class MainViewModel : ObservableObject
             SyncStatusText = "Offline · will sync when you're back online";
             SyncStatusGlyph = ""; // NetworkOffline
         });
+        // Something failed that nothing expected (UiErrors): say so, rather than nothing happening.
+        _onError = (_, _) => OnUi(() => ShowStatus(InfoBarSeverity.Error, "Something went wrong",
+            "Norn kept running, but that last action may not have finished. The details are in the log (Settings, Open log folder)."));
         scheduler.Started += _onStarted;
         scheduler.Completed += _onCompleted;
         scheduler.WaitingForNetwork += _onWaitingForNetwork;
+        UiErrors.Reported += _onError;
     }
 
     /// <summary>
@@ -64,9 +69,10 @@ public sealed partial class MainViewModel : ObservableObject
         _scheduler.Started -= _onStarted;
         _scheduler.Completed -= _onCompleted;
         _scheduler.WaitingForNetwork -= _onWaitingForNetwork;
+        UiErrors.Reported -= _onError;
     }
 
-    private void OnUi(Action action) => _ui.TryEnqueue(() =>
+    private void OnUi(Action action) => _ui.Run(() =>
     {
         if (!_detached) action();
     });
@@ -843,11 +849,11 @@ public sealed partial class MainViewModel : ObservableObject
             var timer = _ui.CreateTimer();
             timer.Interval = TimeSpan.FromSeconds(6);
             timer.IsRepeating = false;
-            timer.Tick += (_, _) =>
+            timer.OnTick(() =>
             {
                 timer.Stop();
                 DismissToast(notice);
-            };
+            });
             timer.Start();
         }
     }
