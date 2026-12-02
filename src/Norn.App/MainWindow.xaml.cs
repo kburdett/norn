@@ -112,7 +112,7 @@ public sealed partial class MainWindow : Window
         if (ViewModel.IsSettingsOpen)
         {
             _building = true;
-            Navigation.SelectedItem = Navigation.SettingsItem;
+            Navigation.SelectedItem = null;
             _building = false;
             return;
         }
@@ -176,11 +176,6 @@ public sealed partial class MainWindow : Window
     private void OnNavigationSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         if (_building) return;
-        if (args.IsSettingsSelected)
-        {
-            ShowSettings();
-            return;
-        }
         if (args.SelectedItem is not NavigationViewItem { Tag: TaskView view }) return;
         HideSettings();
         SearchBox.Text = ""; // picking a list leaves the search
@@ -190,10 +185,26 @@ public sealed partial class MainWindow : Window
     /// <summary>Puts the settings page in the task view's place.</summary>
     private void ShowSettings()
     {
+        if (ViewModel.IsSettingsOpen) return;
         ViewModel.OpenSettings();
         SettingsHost.Content = new SettingsPage(ViewModel.Settings!, ViewModel);
         SettingsHost.Visibility = Visibility.Visible;
         TaskViewGrid.Visibility = Visibility.Collapsed;
+        _building = true;
+        Navigation.SelectedItem = null; // Settings is the selection now
+        _building = false;
+        ShowSettingsSelected(true);
+    }
+
+    private void OnSettingsClick(object sender, RoutedEventArgs e) => ShowSettings();
+
+    /// <summary>The Settings button's selected look, like a sidebar item's: a highlight and the accent bar.</summary>
+    private void ShowSettingsSelected(bool selected)
+    {
+        SettingsIndicator.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
+        SettingsButton.Background = selected
+            ? (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"]
+            : new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
     }
 
     /// <summary>Back to the task view (choosing a list, a shortcut, or a search).</summary>
@@ -204,6 +215,7 @@ public sealed partial class MainWindow : Window
         SettingsHost.Content = null;
         SettingsHost.Visibility = Visibility.Collapsed;
         TaskViewGrid.Visibility = Visibility.Visible;
+        ShowSettingsSelected(false);
         // Settings such as the map provider change how the pane shows its task: rebuild it.
         if (ViewModel.Detail is { } detail) ViewModel.OpenDetail(detail.ItemId);
     }
@@ -218,20 +230,21 @@ public sealed partial class MainWindow : Window
     {
         // Narrow sidebar: just the two icons, one above the other.
         var open = Navigation.IsPaneOpen;
-        Grid.SetColumn(SyncButton, open ? 1 : 0); // right-justified beside Add account, or below it
+        Grid.SetColumn(SyncButton, open ? 1 : 0); // right-justified beside Settings, or below it
         Grid.SetRow(SyncButton, open ? 0 : 1);
         SyncButton.HorizontalAlignment = open ? HorizontalAlignment.Right : HorizontalAlignment.Left;
 
         // The narrow sidebar is 48 px: fixed 40 px buttons with the icon centered fit at any display
         // scale (sizing them by padding left no room to spare, and clipped at some scales).
         PaneFooterPanel.Margin = new Thickness(4, 4, 4, 8);
-        foreach (var button in new[] { AddAccountButton, SyncButton })
+        foreach (var button in new[] { SettingsButton, SyncButton })
         {
             button.Padding = open ? new Thickness(12, 8, 12, 8) : new Thickness(0, 8, 0, 8);
             button.Width = open ? double.NaN : 40;
-            button.HorizontalContentAlignment = open && button == AddAccountButton ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+            button.HorizontalContentAlignment = open && button == SettingsButton ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         }
-        AddAccountText.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        SettingsButton.HorizontalAlignment = open ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+        SettingsText.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         AlignSearchBox();
     }
 

@@ -288,7 +288,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 
 - **Search** fills the title bar from where the sidebar ends to the window buttons, following the sidebar as it opens and closes.
 - **Quick add** sits behind a plain plus button just right of the search box (or Ctrl+N). It opens a flyout across the full width of the window, under the title bar, with the box and the preview; Enter adds and keeps it open for the next task.
-- **The sidebar's footer** has Add account with Sync now to its right; they stack as icons when the sidebar is narrow. Lists show their color as a dot icon.
+- **The sidebar's footer** has Settings with Sync now to its right; they stack as icons when the sidebar is narrow. Settings is Norn's own button, not NavigationView's built-in item (which can't share its row), with the same selected look while the page is open. Add account lives on the settings page (it's rarely needed), and on the empty first-run screen. Lists show their color as a dot icon.
 - **A status bar** (VS Code style) shows the sync state and when it last finished; clicking it syncs now, or after a failure lists what went wrong with a Try again button. Its right side counts changes not yet synced.
 - **Notices are toasts** in the window's bottom-right corner, newest at the bottom, at most five at a time. They cover conflicts, failed edits, where a repeating task moved to, and a new account. Information and success fade after about 6 seconds; warnings and errors stay until closed.
 - **A bell** at the right end of the status bar lists this session's notices, newest first, with a count of unseen ones and a Clear button. Nothing is kept between sessions.
@@ -365,11 +365,11 @@ Todoist's sections (`/`) and assignees (`+`) have no CalDAV equivalent and aren'
 
 ### Settings and diagnostics
 
-*Implemented (Dec 2, 2026):* the sidebar's built-in Settings item opens a settings page in the task view's place (`SettingsPage`, `SettingsViewModel`). Changes apply and save at once to `settings.json` next to the database (`AppSettings`).
+*Implemented (Dec 2, 2026):* the Settings button at the bottom of the sidebar opens a settings page in the task view's place (`SettingsPage`, `SettingsViewModel`). Changes apply and save at once to `settings.json` next to the database (`AppSettings`).
 
 - **Sync:** how often background syncs run (5, 15, 30 or 60 minutes; 15 by default). A change applies straight away (`SyncScheduler.ChangeInterval`). `NORN_SYNC_INTERVAL_SECONDS` still overrides it for testing, and the page says so when it's set.
 - **Maps** (Dec 2, 2026): which website opens a task's location and the street addresses in notes: Google Maps (the default), OpenStreetMap, Bing Maps or Apple Maps (`MapProvider`, `MapLinks`). Coordinates open with a pin; addresses and place names open a search. The open detail pane picks up a change when the page closes.
-- **Accounts:** each account with its list count and unsynced changes.
+- **Accounts:** each account with its list count and unsynced changes, and **Add account** in the section's header. Edit and Remove are icon buttons (pencil, bin), named for the account for screen readers.
   - **Edit…** (Dec 2, 2026; `EditAccountDialog`, `AccountsService.UpdateAccountAsync`) changes the display name, user name and password; a blank password keeps the saved one. The server is shown but can't change: a different server is a different account.
     - **Test connection** signs in with the details as typed (`CalDavAccounts.TestAsync`) and says how many task lists it found, or why it failed. Nothing is saved.
     - **Saving** a new user name or password checks it with the server first; a failure keeps the dialog open with the reason. A display name alone needs no network.

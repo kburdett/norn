@@ -22,6 +22,11 @@ public sealed partial class AccountRowViewModel(StoredAccount account, int lists
 
     public string UserName { get; } = account.UserName;
 
+    /// <summary>Screen-reader names for the icon buttons, which say which account they act on.</summary>
+    public string EditName { get; } = $"Edit {account.DisplayName}";
+
+    public string RemoveName { get; } = $"Remove {account.DisplayName}";
+
     public int Pending { get; } = pending;
 
     /// <summary>"3 lists · 2 changes not synced".</summary>

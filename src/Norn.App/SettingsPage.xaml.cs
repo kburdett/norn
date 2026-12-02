@@ -18,6 +18,13 @@ public sealed partial class SettingsPage : UserControl
 
     private MainViewModel Main { get; }
 
+    private async void OnAddAccountClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new AddAccountDialog(Main.Accounts) { XamlRoot = XamlRoot };
+        await dialog.ShowAsync();
+        if (dialog.Result is { } firstSync) Main.OnAccountAdded(firstSync); // refreshes this page too
+    }
+
     private async void OnEditClick(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not AccountRowViewModel account) return;

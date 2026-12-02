@@ -56,7 +56,15 @@
       </Grid>
 
       <!-- Accounts -->
-      <TextBlock Text="Accounts" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,16,0,0" />
+      <Grid Margin="0,16,0,0">
+        <TextBlock Text="Accounts" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+        <Button HorizontalAlignment="Right" Click="OnAddAccountClick" ToolTipService.ToolTip="Add a CalDAV account" AutomationProperties.Name="Add account">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <SymbolIcon Symbol="Add" />
+            <TextBlock Text="Add account" />
+          </StackPanel>
+        </Button>
+      </Grid>
       <TextBlock Text="No accounts yet." Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                  Visibility="{x:Bind local:Bind.CollapsedIf(ViewModel.HasAccounts), Mode=OneWay}" />
       <ItemsControl ItemsSource="{x:Bind ViewModel.Accounts}">
@@ -73,12 +81,18 @@
                 <TextBlock Text="{x:Bind Name}" />
                 <TextBlock Text="{x:Bind Summary}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
               </StackPanel>
-              <Button Grid.Column="1" Content="Edit…" Click="OnEditClick" VerticalAlignment="Center"
-                      ToolTipService.ToolTip="Change the display name, user name or password, or test the connection" />
+              <Button Grid.Column="1" Click="OnEditClick" VerticalAlignment="Center" Padding="8"
+                      ToolTipService.ToolTip="Edit: display name, user name, password, or test the connection"
+                      AutomationProperties.Name="{x:Bind EditName}">
+                <FontIcon Glyph="&#xE70F;" FontSize="16" />
+              </Button>
               <Button Grid.Column="2" Content="Rebuild from server…" Click="OnRebuildClick" VerticalAlignment="Center"
                       ToolTipService.ToolTip="Throw away Norn's copy of this account and download it again" />
-              <Button Grid.Column="3" Content="Remove…" Click="OnRemoveClick" VerticalAlignment="Center"
-                      ToolTipService.ToolTip="Remove this account from Norn (nothing on the server changes)" />
+              <Button Grid.Column="3" Click="OnRemoveClick" VerticalAlignment="Center" Padding="8"
+                      ToolTipService.ToolTip="Remove this account from Norn (nothing on the server changes)"
+                      AutomationProperties.Name="{x:Bind RemoveName}">
+                <FontIcon Glyph="&#xE74D;" FontSize="16" />
+              </Button>
             </Grid>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
