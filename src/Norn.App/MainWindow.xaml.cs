@@ -204,6 +204,8 @@ public sealed partial class MainWindow : Window
         SettingsHost.Content = null;
         SettingsHost.Visibility = Visibility.Collapsed;
         TaskViewGrid.Visibility = Visibility.Visible;
+        // Settings such as the map provider change how the pane shows its task: rebuild it.
+        if (ViewModel.Detail is { } detail) ViewModel.OpenDetail(detail.ItemId);
     }
 
     private async void OnAddAccountClick(object sender, RoutedEventArgs e) => await AddAccountAsync();

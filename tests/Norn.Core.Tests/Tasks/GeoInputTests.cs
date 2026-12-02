@@ -68,10 +68,21 @@ public class GeoInputTests
     }
 
     [Fact]
-    public void ShowsAndLinksWithSixDecimals()
-    {
-        var point = new GeoPoint(38.89767634, -77.0365298);
-        Assert.Equal("38.897676, -77.03653", point.ToString());
-        Assert.Equal("https://www.google.com/maps/search/?api=1&query=38.897676,-77.03653", point.MapsLink.AbsoluteUri);
-    }
+    public void ShowsWithSixDecimals() => Assert.Equal("38.897676, -77.03653", new GeoPoint(38.89767634, -77.0365298).ToString());
+
+    [Theory]
+    [InlineData(MapProvider.Google, "https://www.google.com/maps/search/?api=1&query=38.897676,-77.03653")]
+    [InlineData(MapProvider.OpenStreetMap, "https://www.openstreetmap.org/?mlat=38.897676&mlon=-77.03653#map=17/38.897676/-77.03653")]
+    [InlineData(MapProvider.Bing, "https://www.bing.com/maps?cp=38.897676~-77.03653&lvl=17&sp=point.38.897676_-77.03653")]
+    [InlineData(MapProvider.Apple, "https://maps.apple.com/?ll=38.897676,-77.03653&q=38.897676,-77.03653")]
+    public void LinksAPointInEachProvider(MapProvider provider, string expected) =>
+        Assert.Equal(expected, MapLinks.Point(new GeoPoint(38.89767634, -77.0365298), provider).OriginalString);
+
+    [Theory]
+    [InlineData(MapProvider.Google, "https://www.google.com/maps/search/?api=1&query=1600%20Pennsylvania%20Ave%20NW")]
+    [InlineData(MapProvider.OpenStreetMap, "https://www.openstreetmap.org/search?query=1600%20Pennsylvania%20Ave%20NW")]
+    [InlineData(MapProvider.Bing, "https://www.bing.com/maps?q=1600%20Pennsylvania%20Ave%20NW")]
+    [InlineData(MapProvider.Apple, "https://maps.apple.com/?q=1600%20Pennsylvania%20Ave%20NW")]
+    public void SearchesInEachProvider(MapProvider provider, string expected) =>
+        Assert.Equal(expected, MapLinks.Search(" 1600 Pennsylvania Ave NW ", provider).OriginalString);
 }

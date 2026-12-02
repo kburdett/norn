@@ -69,7 +69,19 @@ public sealed partial class SettingsViewModel : ObservableObject
         var chosen = IntervalChoices.ToList().IndexOf(settings.SyncIntervalMinutes);
         IntervalIndex = chosen >= 0 ? chosen : 1; // 15 minutes if the file holds something else
         VerboseLogging = settings.VerboseLogging;
+        MapIndex = (int)settings.MapProvider;
         Refresh();
+    }
+
+    /// <summary>The map provider, as an index in <see cref="Norn.Core.Tasks.MapProvider"/>'s order.</summary>
+    [ObservableProperty]
+    public partial int MapIndex { get; set; }
+
+    partial void OnMapIndexChanged(int value)
+    {
+        if (!Enum.IsDefined((Norn.Core.Tasks.MapProvider)value) || (Norn.Core.Tasks.MapProvider)value == _settings.MapProvider) return;
+        _settings.MapProvider = (Norn.Core.Tasks.MapProvider)value;
+        _settings.Save();
     }
 
     /// <summary>The interval choice, as an index into <see cref="IntervalChoices"/>.</summary>

@@ -317,7 +317,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
   - A start after the due date is refused with a message.
 - **Priority** is one row of numbered circles, `(1) (2) (3) (4)`: none, low, medium, high, colored gray, blue, yellow and red (Tasks.org's levels and colors). They're written as PRIORITY absent, 9, 5 and 1. Only a change of level is saved, so another app's PRIORITY:2 (high) isn't rewritten. The task list's checkbox (a rounded box, like Windows' own) takes the same color. Quick add's `p1`–`p4` use the same numbers.
 - **Categories** are one line ("Errands, Household"); clicking it opens a flyout with a checkbox for every category used on any task (the task's own first and checked), and a box to add a new one. The choice is saved when the flyout closes.
-- **Location** (decided Dec 1, 2026; implemented Dec 2; `GeoInput`, `GeoPoint`, `TaskEdits.SetGeo`). One row shows the coordinates ("38.897676, -77.03653"), or a place name another app wrote, or "None". A map button next to it opens Google Maps: the coordinates, or a search for the place name. Tasks with a location get a pin in the list.
+- **Location** (decided Dec 1, 2026; implemented Dec 2; `GeoInput`, `GeoPoint`, `TaskEdits.SetGeo`). One row shows the coordinates ("38.897676, -77.03653"), or a place name another app wrote, or "None". A map button next to it opens the map chosen in settings (`MapLinks`): a pin at the coordinates, or a search for the place name. Tasks with a location get a pin in the list.
   - **Setting it:** the row opens a flyout with one box. Paste plain coordinates (comma, space or semicolon between them; hemispheres; degrees, minutes and seconds as Google Maps shows them), a `geo:` URI, or a link from Google Maps (the place's pin, `!3d…!4d…`, is used over the map's centre, `@lat,lon`), Apple Maps (`ll=`), OpenStreetMap (`mlat`/`mlon` or `#map=`) or Bing (`cp=`). A preview says what will be saved, or why it can't read the text. Enter or Save saves; "Remove location" removes GEO.
   - **Offline:** nothing pasted is sent anywhere. Short links (`maps.app.goo.gl`) would need Google to expand them, so the preview asks for the full link instead.
   - **Written** as GEO with six decimals (about 10 cm). A LOCATION place name is left as it is. Saving the same place again changes nothing.
@@ -325,7 +325,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
   - **Not built:** geofenced reminders, place search, a map picker. Maybe later.
 - **Notes** (DESCRIPTION) are shown formatted, and the pencil (or a double-click) opens the raw text for editing. The text is stored exactly as typed; formatting is only how it's shown (`Notes` in Norn.Core, using Markdig).
   - **Markdown:** headings, bold, italic, strikethrough, code, bullet, numbered and task lists, quotes and links. Single line breaks are kept, since notes written on a phone rely on them.
-  - **Links found in plain text:** web addresses, email addresses (mailto), phone numbers (tel; North American or `+` international) and US-style street addresses, which open a Google Maps search. Clicking an address sends it to Google.
+  - **Links found in plain text:** web addresses, email addresses (mailto), phone numbers (tel; North American or `+` international) and US-style street addresses, which open a search in the map chosen in settings. Clicking an address sends it to that map's website.
   - **Safety:** notes are untrusted (they come from the server and other apps). Only `http`, `https`, `mailto` and `tel` links are clickable, never `file:`, `javascript:` or custom protocols, and HTML is shown as text.
   - **Switching windows** while editing saves the notes but keeps the box open.
 - **Shown but not editable yet:** the repeat rule, described in words ("Every month on the 2nd Tue · until 12/31/2026"). The recurrence editor is a later slice. Reminders are M4.
@@ -368,6 +368,7 @@ Todoist's sections (`/`) and assignees (`+`) have no CalDAV equivalent and aren'
 *Implemented (Dec 2, 2026):* the sidebar's built-in Settings item opens a settings page in the task view's place (`SettingsPage`, `SettingsViewModel`). Changes apply and save at once to `settings.json` next to the database (`AppSettings`).
 
 - **Sync:** how often background syncs run (5, 15, 30 or 60 minutes; 15 by default). A change applies straight away (`SyncScheduler.ChangeInterval`). `NORN_SYNC_INTERVAL_SECONDS` still overrides it for testing, and the page says so when it's set.
+- **Maps** (Dec 2, 2026): which website opens a task's location and the street addresses in notes: Google Maps (the default), OpenStreetMap, Bing Maps or Apple Maps (`MapProvider`, `MapLinks`). Coordinates open with a pin; addresses and place names open a search. The open detail pane picks up a change when the page closes.
 - **Accounts:** each account with its list count and unsynced changes.
   - **Rebuild from server…** throws away Norn's copy (tasks, pending changes, conflict copies, sync tokens) and downloads everything again (`PimStore.RebuildAccount`). The confirmation counts the unsynced changes that would be lost and suggests syncing first.
   - **Remove…** deletes the account, its lists and tasks from Norn and its password from Credential Manager (`PimStore.DeleteAccount`). Nothing on the server changes. Both actions toast, since they're major events.
@@ -438,7 +439,7 @@ M4 is the target: once it's met, Norn replaces Thunderbird for tasks on Windows.
 ### Backlog (added Dec 2, 2026)
 
 - ~~**Completed tasks**~~: done; see "Task views".
-- **Map provider setting:** OpenStreetMap, Google Maps, Bing Maps or Apple Maps, for the location map button and for street addresses in notes. Google is the current default.
+- ~~**Map provider setting**~~: done; see "Settings and diagnostics".
 - **Edit account details** from the settings page, with a "Test connection" button.
 
 ### Decisions (Nov 27, 2026)

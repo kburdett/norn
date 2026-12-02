@@ -68,28 +68,25 @@ public static partial class Notes
         .UseSoftlineBreakAsHardlineBreak()
         .Build();
 
-    /// <summary>Where a clicked street address opens (the user chose Google Maps).</summary>
-    public static Uri MapsSearch(string address) =>
-        new("https://www.google.com/maps/search/?api=1&query=" + Uri.EscapeDataString(address));
-
-    public static IReadOnlyList<NoteBlock> Parse(string? text)
+    /// <param name="maps">Where street addresses open.</param>
+    public static IReadOnlyList<NoteBlock> Parse(string? text, MapProvider maps = MapProvider.Google)
     {
         var blocks = new List<NoteBlock>();
         if (string.IsNullOrWhiteSpace(text)) return blocks;
         var document = Markdown.Parse(text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n'), Pipeline);
-        foreach (var block in document) AddBlock(blocks, block, listDepth: 0, quoted: false);
+        foreach (var block in document) AddBlock(blocks, block, listDepth: 0, quoted: false, maps);
         return blocks;
     }
 
-    private static void AddBlock(List<NoteBlock> blocks, Block block, int listDepth, bool quoted)
+    private static void AddBlock(List<NoteBlock> blocks, Block block, int listDepth, bool quoted, MapProvider maps)
     {
         switch (block)
         {
             case HeadingBlock heading:
-                blocks.Add(new NoteBlock(NoteBlockKind.Heading, Inlines(heading.Inline), heading.Level));
+                blocks.Add(new NoteBlock(NoteBlockKind.Heading, Inlines(heading.Inline, maps), heading.Level));
                 break;
             case ParagraphBlock paragraph:
-                blocks.Add(new NoteBlock(quoted ? NoteBlockKind.Quote : NoteBlockKind.Paragraph, Inlines(paragraph.Inline), listDepth));
+                blocks.Add(new NoteBlock(quoted ? NoteBlockKind.Quote : NoteBlockKind.Paragraph, Inlines(paragraph.Inline, maps), listDepth));
                 break;
             case FencedCodeBlock or CodeBlock:
                 var code = string.Join('\n', ((LeafBlock)block).Lines.Lines.Take(((LeafBlock)block).Lines.Count).Select(l => l.ToString()));
@@ -98,10 +95,10 @@ public static partial class Notes
             case HtmlBlock html:
                 // Shown as typed, never interpreted.
                 var raw = string.Join('\n', html.Lines.Lines.Take(html.Lines.Count).Select(l => l.ToString()));
-                blocks.Add(new NoteBlock(NoteBlockKind.Paragraph, Linkify(raw, NoteStyle.None), listDepth));
+                blocks.Add(new NoteBlock(NoteBlockKind.Paragraph, Linkify(raw, NoteStyle.None, maps), listDepth));
                 break;
             case QuoteBlock quote:
-                foreach (var child in quote) AddBlock(blocks, child, listDepth, quoted: true);
+                foreach (var child in quote) AddBlock(blocks, child, listDepth, quoted: true, maps);
                 break;
             case ListBlock list:
                 var number = int.TryParse(list.OrderedStart, out var start) ? start : 1;
@@ -115,11 +112,11 @@ public static partial class Notes
                         {
                             var inlines = paragraph.Inline;
                             if (inlines?.FirstChild is TaskList task) marker = task.Checked ? "☑" : "☐";
-                            blocks.Add(new NoteBlock(NoteBlockKind.ListItem, Inlines(inlines), listDepth + 1, marker));
+                            blocks.Add(new NoteBlock(NoteBlockKind.ListItem, Inlines(inlines, maps), listDepth + 1, marker));
                         }
                         else
                         {
-                            AddBlock(blocks, child, listDepth + 1, quoted);
+                            AddBlock(blocks, child, listDepth + 1, quoted, maps);
                         }
                         first = false;
                     }
@@ -129,22 +126,22 @@ public static partial class Notes
                 blocks.Add(new NoteBlock(NoteBlockKind.Paragraph, [new NoteInline("———")], listDepth));
                 break;
             case ContainerBlock container:
-                foreach (var child in container) AddBlock(blocks, child, listDepth, quoted);
+                foreach (var child in container) AddBlock(blocks, child, listDepth, quoted, maps);
                 break;
         }
     }
 
-    private static List<NoteInline> Inlines(ContainerInline? container)
+    private static List<NoteInline> Inlines(ContainerInline? container, MapProvider maps)
     {
         var inlines = new List<NoteInline>();
-        if (container is not null) AddInlines(inlines, container, NoteStyle.None);
+        if (container is not null) AddInlines(inlines, container, NoteStyle.None, maps);
 
         // Trim the line break a list item's checkbox or a trailing soft break can leave behind.
         while (inlines.Count > 0 && inlines[^1].IsLineBreak) inlines.RemoveAt(inlines.Count - 1);
         return inlines;
     }
 
-    private static void AddInlines(List<NoteInline> inlines, ContainerInline container, NoteStyle style)
+    private static void AddInlines(List<NoteInline> inlines, ContainerInline container, NoteStyle style, MapProvider maps)
     {
         foreach (var inline in container)
         {
@@ -153,7 +150,7 @@ public static partial class Notes
                 case TaskList:
                     break; // shown as the list item's marker
                 case LiteralInline literal:
-                    inlines.AddRange(Linkify(literal.Content.ToString(), style));
+                    inlines.AddRange(Linkify(literal.Content.ToString(), style, maps));
                     break;
                 case CodeInline code:
                     inlines.Add(new NoteInline(code.Content, style | NoteStyle.Code));
@@ -172,7 +169,7 @@ public static partial class Notes
                     var target = SafeLink(link.Url);
                     var kind = target is null ? NoteLinkKind.None : KindOf(target);
                     var before = inlines.Count;
-                    AddInlines(inlines, link, style);
+                    AddInlines(inlines, link, style, maps);
                     if (inlines.Count == before) inlines.Add(new NoteInline(link.Url ?? "", style));
                     for (var i = before; i < inlines.Count; i++)
                         if (!inlines[i].IsLineBreak) inlines[i] = inlines[i] with { Link = target, LinkKind = kind };
@@ -180,7 +177,7 @@ public static partial class Notes
                 case EmphasisInline emphasis:
                     var added = emphasis.DelimiterChar == '~' ? NoteStyle.Strikethrough
                         : emphasis.DelimiterCount >= 2 ? NoteStyle.Bold : NoteStyle.Italic;
-                    AddInlines(inlines, emphasis, style | added);
+                    AddInlines(inlines, emphasis, style | added, maps);
                     break;
                 case HtmlEntityInline entity:
                     inlines.Add(new NoteInline(entity.Transcoded.ToString(), style));
@@ -189,7 +186,7 @@ public static partial class Notes
                     inlines.Add(new NoteInline(html.Tag, style));
                     break;
                 case ContainerInline other:
-                    AddInlines(inlines, other, style);
+                    AddInlines(inlines, other, style, maps);
                     break;
                 default:
                     inlines.Add(new NoteInline(inline.ToString() ?? "", style));
@@ -225,14 +222,14 @@ public static partial class Notes
     // ---- Links in plain text ----
 
     /// <summary>Splits plain text into runs, with web, email, phone and street addresses as links.</summary>
-    public static IReadOnlyList<NoteInline> Linkify(string text, NoteStyle style = NoteStyle.None)
+    public static IReadOnlyList<NoteInline> Linkify(string text, NoteStyle style = NoteStyle.None, MapProvider maps = MapProvider.Google)
     {
         ArgumentNullException.ThrowIfNull(text);
         var result = new List<NoteInline>();
         var at = 0;
         foreach (Match match in LinkPattern().Matches(text))
         {
-            var (value, uri, kind) = Classify(match);
+            var (value, uri, kind) = Classify(match, maps);
             if (uri is null) continue;
             if (match.Index > at) result.Add(new NoteInline(text[at..match.Index], style));
             result.Add(new NoteInline(value, style, uri, kind));
@@ -242,7 +239,7 @@ public static partial class Notes
         return result;
     }
 
-    private static (string Value, Uri? Uri, NoteLinkKind Kind) Classify(Match match)
+    private static (string Value, Uri? Uri, NoteLinkKind Kind) Classify(Match match, MapProvider maps)
     {
         if (match.Groups["url"].Success)
         {
@@ -259,7 +256,7 @@ public static partial class Notes
             return digits.Length is >= 7 and <= 15 ? (match.Value, new Uri("tel:" + plus + digits), NoteLinkKind.Phone) : (match.Value, null, NoteLinkKind.None);
         }
         var address = match.Value.TrimEnd('.', ',');
-        return (address, MapsSearch(address), NoteLinkKind.Address);
+        return (address, MapLinks.Search(address, maps), NoteLinkKind.Address);
     }
 
     /// <summary>

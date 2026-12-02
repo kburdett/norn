@@ -33,6 +33,28 @@
         </ComboBox>
       </Grid>
 
+      <!-- Maps -->
+      <TextBlock Text="Maps" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,16,0,0" />
+      <Grid Padding="16" CornerRadius="8" ColumnSpacing="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <StackPanel Spacing="2" VerticalAlignment="Center">
+          <TextBlock Text="Open locations and addresses in" />
+          <TextBlock Text="A task's location, and street addresses in notes, open on this map's website." TextWrapping="Wrap"
+                     Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </StackPanel>
+        <ComboBox Grid.Column="1" MinWidth="160" VerticalAlignment="Center" AutomationProperties.Name="Open locations and addresses in"
+                  SelectedIndex="{x:Bind ViewModel.MapIndex, Mode=TwoWay}">
+          <!-- In MapProvider's order. -->
+          <ComboBoxItem Content="Google Maps" />
+          <ComboBoxItem Content="OpenStreetMap" />
+          <ComboBoxItem Content="Bing Maps" />
+          <ComboBoxItem Content="Apple Maps" />
+        </ComboBox>
+      </Grid>
+
       <!-- Accounts -->
       <TextBlock Text="Accounts" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,16,0,0" />
       <TextBlock Text="No accounts yet." Foreground="{ThemeResource TextFillColorSecondaryBrush}"

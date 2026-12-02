@@ -22,6 +22,10 @@ public sealed class AppSettings
     /// <summary>Also log each HTTP request (method, host, path, status, time). Off by default.</summary>
     public bool VerboseLogging { get; set; }
 
+    /// <summary>Which web map opens locations and street addresses in notes (Google by default).</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<Norn.Core.Tasks.MapProvider>))]
+    public Norn.Core.Tasks.MapProvider MapProvider { get; set; }
+
     /// <summary>Lists whose completed section is expanded (collapsed by default).</summary>
     public List<long> ExpandedCompletedLists { get; set; } = [];
 

@@ -10,10 +10,6 @@ public sealed record GeoPoint(double Latitude, double Longitude)
     public override string ToString() =>
         string.Create(CultureInfo.InvariantCulture, $"{Latitude:0.######}, {Longitude:0.######}");
 
-    /// <summary>Opens the point in Google Maps (the user's choice of map provider).</summary>
-    public Uri MapsLink => new(string.Create(CultureInfo.InvariantCulture,
-        $"https://www.google.com/maps/search/?api=1&query={Latitude:0.######},{Longitude:0.######}"));
-
     public static bool IsValid(double latitude, double longitude) =>
         latitude is >= -90 and <= 90 && longitude is >= -180 and <= 180 && !double.IsNaN(latitude) && !double.IsNaN(longitude);
 }

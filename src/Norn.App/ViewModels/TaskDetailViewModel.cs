@@ -77,10 +77,15 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     /// <summary>"38.897684, -77.036574", the place name if there are no coordinates, or "None".</summary>
     public string LocationText => Geo?.ToString() ?? (HasPlaceName ? PlaceName : "None");
 
-    /// <summary>Opens the location in Google Maps: the coordinates, or else a search for the place name.</summary>
-    public Uri? MapLink => Geo?.MapsLink ?? (HasPlaceName ? Notes.MapsSearch(PlaceName) : null);
+    /// <summary>Opens the location in the chosen map: the coordinates, or else a search for the place name.</summary>
+    public Uri? MapLink => Geo is { } geo ? MapLinks.Point(geo, Maps) : HasPlaceName ? MapLinks.Search(PlaceName, Maps) : null;
 
     public bool HasMapLink => MapLink is not null;
+
+    /// <summary>"Open in OpenStreetMap": the map button's tooltip and name.</summary>
+    public string MapLinkTip { get; } = "Open in " + MapLinks.Name(Maps);
+
+    private static MapProvider Maps => Services.AppSettings.Current.MapProvider;
 
     /// <summary>What the location box would save, as it's typed: the coordinates, or why it can't be read.</summary>
     public static (GeoPoint? Point, string Message) ReadLocation(string text)
@@ -298,7 +303,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     public bool CanStartEditingNotes => IsEditable && !IsEditingNotes;
 
     /// <summary>The notes, formatted (Markdown and links), for when they aren't being edited.</summary>
-    public IReadOnlyList<NoteBlock> NoteBlocks => Notes.Parse(Description);
+    public IReadOnlyList<NoteBlock> NoteBlocks => Notes.Parse(Description, Maps);
 
     /// <param name="keepEditing">Save, but leave the box open (focus went to another window, not elsewhere in Norn).</param>
     public async Task CommitDescriptionAsync(string text, bool keepEditing = false)

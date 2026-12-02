@@ -47,8 +47,16 @@ public class NotesTests
         var link = OnlyLink(text);
         Assert.Equal(address, link.Text);
         Assert.Equal(NoteLinkKind.Address, link.LinkKind);
-        Assert.Equal(Notes.MapsSearch(address), link.Link);
+        Assert.Equal(MapLinks.Search(address, MapProvider.Google), link.Link);
         Assert.StartsWith("https://www.google.com/maps/search/", link.Link!.AbsoluteUri, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StreetAddressesOpenInTheChosenMap()
+    {
+        var blocks = Notes.Parse("Drop off at 42 Main St, Springfield", MapProvider.OpenStreetMap);
+        var link = Assert.Single(blocks[0].Inlines, i => i.Link is not null);
+        Assert.Equal("https://www.openstreetmap.org/search?query=42%20Main%20St%2C%20Springfield", link.Link!.OriginalString);
     }
 
     [Theory]

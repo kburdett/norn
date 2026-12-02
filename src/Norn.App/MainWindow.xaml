@@ -434,7 +434,7 @@
                   </DropDownButton.Flyout>
                 </DropDownButton>
                 <Button Grid.Column="1" Padding="8,5" Click="OnOpenMapClick"
-                        ToolTipService.ToolTip="Open in Google Maps" AutomationProperties.Name="Open location in Google Maps"
+                        ToolTipService.ToolTip="{x:Bind ViewModel.Detail.MapLinkTip, Mode=OneWay}" AutomationProperties.Name="{x:Bind ViewModel.Detail.MapLinkTip, Mode=OneWay}"
                         Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasMapLink), Mode=OneWay, FallbackValue=Collapsed}">
                   <FontIcon Glyph="&#xE81D;" FontSize="16" />
                 </Button>
