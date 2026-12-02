@@ -110,7 +110,8 @@ Each task is stored twice: as the raw iCalendar text exactly as the server sent 
 
 - `local_state` is one of `clean`, `dirty`, `new`, `deleted` or `conflict`. The UI shows changes right away; Muninn reconciles them later.
 - Subtasks use `RELATED-TO` (parent UID), the same as Tasks.org. Categories are stored both as tags and in the raw text.
-- Locations are kept as `GEO`, unchanged. Tasks.org on Android syncs a location reminder as `GEO` only: its place name, radius and arrive/leave setting stay on the phone (confirmed in capture round 4). Norn can't show or change them, and its edits can't disturb them.
+- Locations are kept as `GEO`. Tasks.org on Android syncs a location reminder as `GEO` only: its place name, radius and arrive/leave setting stay on the phone (confirmed in capture round 4). Norn shows and edits the coordinates (see "Location" under the detail pane) but can't see or disturb the rest. A `LOCATION` place name from another app is shown and kept as written.
+- `tasks.geo_lat`, `geo_lon` and `location` (migration 6) are derived like the other columns; tasks stored earlier are re-parsed during the migration.
 - Store times as UTC instants, plus the original TZID and a floating/all-day flag. Never lose whether something was "date only" versus "date and time."
 - Schema migrations use a version number in SQLite's `PRAGMA user_version` and forward-only SQL scripts.
 - Use WAL mode, and a single writer connection behind a queue. UI reads use separate read connections.
@@ -311,12 +312,18 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
   - A start after the due date is refused with a message.
 - **Priority** is one row of numbered circles, `(1) (2) (3) (4)`: none, low, medium, high, colored gray, blue, yellow and red (Tasks.org's levels and colors). They're written as PRIORITY absent, 9, 5 and 1. Only a change of level is saved, so another app's PRIORITY:2 (high) isn't rewritten. The task list's checkbox (a rounded box, like Windows' own) takes the same color. Quick add's `p1`–`p4` use the same numbers.
 - **Categories** are one line ("Errands, Household"); clicking it opens a flyout with a checkbox for every category used on any task (the task's own first and checked), and a box to add a new one. The choice is saved when the flyout closes.
+- **Location** (decided Dec 1, 2026; implemented Dec 2; `GeoInput`, `GeoPoint`, `TaskEdits.SetGeo`). One row shows the coordinates ("38.897676, -77.03653"), or a place name another app wrote, or "None". A map button next to it opens Google Maps: the coordinates, or a search for the place name. Tasks with a location get a pin in the list.
+  - **Setting it:** the row opens a flyout with one box. Paste plain coordinates (comma, space or semicolon between them; hemispheres; degrees, minutes and seconds as Google Maps shows them), a `geo:` URI, or a link from Google Maps (the place's pin, `!3d…!4d…`, is used over the map's centre, `@lat,lon`), Apple Maps (`ll=`), OpenStreetMap (`mlat`/`mlon` or `#map=`) or Bing (`cp=`). A preview says what will be saved, or why it can't read the text. Enter or Save saves; "Remove location" removes GEO.
+  - **Offline:** nothing pasted is sent anywhere. Short links (`maps.app.goo.gl`) would need Google to expand them, so the preview asks for the full link instead.
+  - **Written** as GEO with six decimals (about 10 cm). A LOCATION place name is left as it is. Saving the same place again changes nothing.
+  - **Merges** treat GEO and LOCATION as one field, "Location".
+  - **Not built:** geofenced reminders, place search, a map picker. Maybe later.
 - **Notes** (DESCRIPTION) are shown formatted, and the pencil (or a double-click) opens the raw text for editing. The text is stored exactly as typed; formatting is only how it's shown (`Notes` in Norn.Core, using Markdig).
   - **Markdown:** headings, bold, italic, strikethrough, code, bullet, numbered and task lists, quotes and links. Single line breaks are kept, since notes written on a phone rely on them.
   - **Links found in plain text:** web addresses, email addresses (mailto), phone numbers (tel; North American or `+` international) and US-style street addresses, which open a Google Maps search. Clicking an address sends it to Google.
   - **Safety:** notes are untrusted (they come from the server and other apps). Only `http`, `https`, `mailto` and `tel` links are clickable, never `file:`, `javascript:` or custom protocols, and HTML is shown as text.
   - **Switching windows** while editing saves the notes but keeps the box open.
-- **Shown but not editable yet:** the list and the repeat rule, described in words ("Every month on the 2nd Tue · until 12/31/2026"). The recurrence editor and moving between lists are later slices. Reminders are M4.
+- **Shown but not editable yet:** the repeat rule, described in words ("Every month on the 2nd Tue · until 12/31/2026"). The recurrence editor is a later slice. Reminders are M4.
 
 ### Background, reminders and Windows integration
 

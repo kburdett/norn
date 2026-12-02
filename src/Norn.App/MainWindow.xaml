@@ -179,6 +179,8 @@
                                Style="{StaticResource CaptionTextBlockStyle}" />
                     <FontIcon Glyph="&#xE8EE;" FontSize="12" Visibility="{x:Bind IsRecurring}"
                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" ToolTipService.ToolTip="Repeats" />
+                    <FontIcon Glyph="&#xE81D;" FontSize="12" Visibility="{x:Bind HasLocation}"
+                              Foreground="{ThemeResource TextFillColorSecondaryBrush}" ToolTipService.ToolTip="Has a location" />
                     <TextBlock Text="{x:Bind Categories}" Visibility="{x:Bind HasCategories}"
                                Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <TextBlock Text="{x:Bind SyncNote}" Visibility="{x:Bind HasSyncNote}"
@@ -271,6 +273,7 @@
                 <ColumnDefinition Width="*" />
               </Grid.ColumnDefinitions>
               <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -368,6 +371,48 @@
                   </Flyout>
                 </DropDownButton.Flyout>
               </DropDownButton>
+
+              <!-- Location (design: "Location"): coordinates, set by pasting coordinates or a map
+                   link (read offline). The map button opens it in Google Maps. -->
+              <TextBlock Grid.Row="4" Text="Location" VerticalAlignment="Center" />
+              <Grid Grid.Row="4" Grid.Column="1" ColumnSpacing="4">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <DropDownButton x:Name="LocationButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                AutomationProperties.Name="{x:Bind local:Bind.Prefix('Location: ', ViewModel.Detail.LocationText), Mode=OneWay}"
+                                IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
+                  <TextBlock Text="{x:Bind ViewModel.Detail.LocationText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                  <DropDownButton.Flyout>
+                    <Flyout x:Name="LocationFlyout" Placement="BottomEdgeAlignedLeft" Opening="OnLocationOpening" Opened="OnLocationOpened">
+                      <StackPanel Width="300" Spacing="8">
+                        <TextBox x:Name="LocationBox" PlaceholderText="Paste coordinates or a map link"
+                                 PlaceholderForeground="{ThemeResource TextFillColorTertiaryBrush}"
+                                 TextChanged="OnLocationTextChanged" KeyDown="OnLocationKeyDown"
+                                 AutomationProperties.Name="Coordinates or map link" />
+                        <TextBlock x:Name="LocationPreview" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   AutomationProperties.LiveSetting="Polite" />
+                        <TextBlock TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Text="{x:Bind local:Bind.Prefix('Place name (from another app): ', ViewModel.Detail.PlaceName), Mode=OneWay}"
+                                   Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasPlaceName), Mode=OneWay, FallbackValue=Collapsed}" />
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                          <Button x:Name="LocationSave" Content="Save" Style="{StaticResource AccentButtonStyle}" Click="OnLocationSaveClick" />
+                          <HyperlinkButton Content="Remove location" Click="OnLocationRemoveClick"
+                                           IsEnabled="{x:Bind ViewModel.Detail.HasGeo, Mode=OneWay, FallbackValue=False}" />
+                        </StackPanel>
+                      </StackPanel>
+                    </Flyout>
+                  </DropDownButton.Flyout>
+                </DropDownButton>
+                <Button Grid.Column="1" Padding="8,5" Click="OnOpenMapClick"
+                        ToolTipService.ToolTip="Open in Google Maps" AutomationProperties.Name="Open location in Google Maps"
+                        Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasMapLink), Mode=OneWay, FallbackValue=Collapsed}">
+                  <FontIcon Glyph="&#xE81D;" FontSize="16" />
+                </Button>
+              </Grid>
             </Grid>
 
             <StackPanel Orientation="Horizontal" Spacing="8"

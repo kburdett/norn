@@ -38,6 +38,29 @@ public class TaskFieldEditsTests
     }
 
     [Fact]
+    public void CoordinatesAreSetRoundedAndRemovedLeavingThePlaceName()
+    {
+        var set = TaskEdits.SetGeo(Task("LOCATION:The office"), new Norn.Core.Tasks.GeoPoint(38.89767634, -77.0365298), Now);
+        Assert.Equal("GEO:38.897676;-77.036530", Line(set, "GEO"));
+        Assert.Equal(new Norn.Core.Tasks.GeoPoint(38.897676, -77.03653), Fields(set).Geo);
+        Assert.Equal("The office", Fields(set).Location);
+        Assert.Equal("SEQUENCE:2", Line(set, "SEQUENCE"));
+
+        var removed = TaskEdits.SetGeo(set, null, Now);
+        Assert.Null(Line(removed, "GEO"));
+        Assert.Equal("The office", Fields(removed).Location);
+        Assert.NotNull(Line(removed, "X-TASKS-ORG"));
+    }
+
+    [Fact]
+    public void CoordinatesFromAnotherAppAreRead()
+    {
+        Assert.Equal(new Norn.Core.Tasks.GeoPoint(-33.8568, 151.2153), Fields(Task("GEO:-33.8568;151.2153")).Geo);
+        Assert.Null(Fields(Task()).Geo);
+        Assert.Null(Fields(Task()).Location);
+    }
+
+    [Fact]
     public void CategoriesAreReplacedTrimmedAndDeduplicated()
     {
         var ics = TaskEdits.SetCategories(Task("CATEGORIES:Old", "CATEGORIES:Older"), [" Errands", "Household", "errands", ""], Now);

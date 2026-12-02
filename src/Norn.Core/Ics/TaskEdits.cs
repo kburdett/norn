@@ -98,6 +98,14 @@ public static class TaskEdits
         return IcsCodec.Serialize(calendar);
     }
 
+    /// <summary>Sets or removes the task's coordinates (GEO). A place name another app wrote (LOCATION) is left as it is.</summary>
+    public static string SetGeo(string rawIcs, Tasks.GeoPoint? point, DateTimeOffset now) =>
+        Edit(rawIcs, now, todo =>
+        {
+            if (point is null) RemoveAll(todo, "GEO");
+            else todo.GeographicLocation = new Ical.Net.DataTypes.GeographicLocation(Math.Round(point.Latitude, 6), Math.Round(point.Longitude, 6));
+        });
+
     /// <summary>Sets the task's title.</summary>
     public static string Rename(string rawIcs, string summary, DateTimeOffset now) =>
         Edit(rawIcs, now, todo => todo.Summary = summary);

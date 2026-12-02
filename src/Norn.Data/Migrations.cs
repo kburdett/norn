@@ -159,8 +159,19 @@ internal static class Migrations
             created_at TEXT NOT NULL
         );
         """,
+
+        // 6: location (design: "Location"): coordinates (GEO) and a place name (LOCATION). Existing
+        // rows are filled in by PimStore, which re-parses them.
+        """
+        ALTER TABLE tasks ADD COLUMN geo_lat REAL;
+        ALTER TABLE tasks ADD COLUMN geo_lon REAL;
+        ALTER TABLE tasks ADD COLUMN location TEXT;
+        """,
     ];
 
     /// <summary>The migration that added <c>tasks.completed_early</c>, which needs existing rows re-parsed.</summary>
     public const int CompletedEarly = 4;
+
+    /// <summary>The migration that added the location columns, which need existing rows re-parsed.</summary>
+    public const int Location = 6;
 }

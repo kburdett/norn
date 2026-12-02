@@ -51,6 +51,8 @@ public static class TaskMerge
         ["PRIORITY"] = "Priority",
         ["CATEGORIES"] = "Categories",
         ["RELATED-TO"] = "Parent task",
+        ["GEO"] = "Location",
+        ["LOCATION"] = "Location",
     };
 
     private const string Reminders = "Reminders";
@@ -94,6 +96,7 @@ public static class TaskMerge
             }.Where(p => p is not null))),
             Reminders => todo.Alarms.Count switch { 0 => "(none)", 1 => "1 reminder", var n => $"{n} reminders" },
             "Parent task" => OrNone(task.ParentUid),
+            "Location" => OrNone(string.Join(" · ", new[] { task.Geo?.ToString(), task.Location }.Where(p => p is not null))),
             _ => OrNone(string.Join(", ", todo.Properties.Where(p => FieldName(p.Name) == field).Select(p => p.Value?.ToString()))),
         };
     }

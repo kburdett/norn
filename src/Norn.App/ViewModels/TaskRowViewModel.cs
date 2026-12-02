@@ -36,7 +36,8 @@ public sealed partial class TaskRowViewModel
         IsRecurring = task.RecurrenceRule is not null;
         Categories = task.Categories.Length == 0 ? "" : "#" + task.Categories.Replace("\n", "  #", StringComparison.Ordinal);
         HasCategories = Categories.Length > 0;
-        HasDetails = HasDue || IsRecurring || HasCategories || HasListName || IsNotStarted;
+        HasLocation = task.HasLocation;
+        HasDetails = HasDue || IsRecurring || HasCategories || HasListName || IsNotStarted || HasLocation;
 
         // The checkbox's color: the priority level (none gray, low blue, medium yellow, high red).
         PriorityBrush = Resource(Priority.Level(task.Priority) switch
@@ -128,6 +129,9 @@ public sealed partial class TaskRowViewModel
     public Brush DueBrush { get; }
 
     public bool IsRecurring { get; }
+
+    /// <summary>The task has coordinates or a place name: a pin in the row.</summary>
+    public bool HasLocation { get; }
 
     public string Categories { get; }
 

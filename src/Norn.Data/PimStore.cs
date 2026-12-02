@@ -76,6 +76,9 @@ public sealed record StoredTask(
 
     /// <summary>The list's color from the server (<c>#RRGGBB</c> or <c>#RRGGBBAA</c>), if it has one.</summary>
     public string? ListColor { get; init; }
+
+    /// <summary>The task has coordinates (GEO) or a place name (LOCATION).</summary>
+    public bool HasLocation { get; init; }
 }
 
 /// <summary>A task list for the sidebar: its account, name, color and open-task count.</summary>
@@ -436,7 +439,8 @@ public sealed partial class PimStore : IDisposable
     private const string TaskColumns = """
         SELECT COALESCE(c.display_name, c.href), t.summary, t.status, t.priority, t.due, t.dtstart, t.rrule,
                t.parent_uid, i.uid, COALESCE(t.categories, ''), i.parse_error, i.local_state, t.due_utc, i.collection_id, t.dtstart_utc,
-               i.id, COALESCE(t.completed_early, 0), c.read_only, EXISTS (SELECT 1 FROM conflict_copies cc WHERE cc.item_id = i.id), c.color
+               i.id, COALESCE(t.completed_early, 0), c.read_only, EXISTS (SELECT 1 FROM conflict_copies cc WHERE cc.item_id = i.id), c.color,
+               t.geo_lat IS NOT NULL OR t.location IS NOT NULL
         """;
 
     private static List<StoredTask> ReadTasks(SqliteCommand command)
@@ -459,6 +463,7 @@ public sealed partial class PimStore : IDisposable
                 IsReadOnly = reader.GetInt64(17) != 0,
                 HasConflictCopy = reader.GetInt64(18) != 0,
                 ListColor = NullableString(reader, 19),
+                HasLocation = !reader.IsDBNull(20) && reader.GetInt64(20) != 0,
             });
         }
         return tasks;
@@ -481,17 +486,20 @@ public sealed partial class PimStore : IDisposable
         using var command = Command("""
             INSERT INTO tasks (item_id, summary, description, status, priority,
                 due, due_tzid, due_utc, dtstart, dtstart_tzid, dtstart_utc,
-                completed_utc, percent_complete, parent_uid, rrule, categories, sort_order, completed_early)
+                completed_utc, percent_complete, parent_uid, rrule, categories, sort_order, completed_early,
+                geo_lat, geo_lon, location)
             VALUES ($id, $summary, $description, $status, $priority,
                 $due, $dueTz, $dueUtc, $start, $startTz, $startUtc,
-                $completed, $percent, $parent, $rrule, $categories, $sort, $early)
+                $completed, $percent, $parent, $rrule, $categories, $sort, $early,
+                $lat, $lon, $location)
             ON CONFLICT (item_id) DO UPDATE SET
                 summary = excluded.summary, description = excluded.description, status = excluded.status,
                 priority = excluded.priority, due = excluded.due, due_tzid = excluded.due_tzid, due_utc = excluded.due_utc,
                 dtstart = excluded.dtstart, dtstart_tzid = excluded.dtstart_tzid, dtstart_utc = excluded.dtstart_utc,
                 completed_utc = excluded.completed_utc, percent_complete = excluded.percent_complete,
                 parent_uid = excluded.parent_uid, rrule = excluded.rrule, categories = excluded.categories,
-                sort_order = excluded.sort_order, completed_early = excluded.completed_early
+                sort_order = excluded.sort_order, completed_early = excluded.completed_early,
+                geo_lat = excluded.geo_lat, geo_lon = excluded.geo_lon, location = excluded.location
             """,
             ("$id", itemId), ("$summary", task.Summary), ("$description", task.Description),
             ("$status", task.Status), ("$priority", task.Priority),
@@ -500,7 +508,8 @@ public sealed partial class PimStore : IDisposable
             ("$completed", task.CompletedUtc), ("$percent", task.PercentComplete), ("$parent", task.ParentUid),
             ("$rrule", task.RecurrenceRule),
             ("$categories", task.Categories.Count == 0 ? null : string.Join('\n', task.Categories)),
-            ("$sort", task.SortOrder), ("$early", task.SeriesCompletedEarly ? 1 : 0));
+            ("$sort", task.SortOrder), ("$early", task.SeriesCompletedEarly ? 1 : 0),
+            ("$lat", task.Geo?.Latitude), ("$lon", task.Geo?.Longitude), ("$location", task.Location));
         command.Transaction = transaction;
         command.ExecuteNonQuery();
     }
@@ -525,7 +534,52 @@ public sealed partial class PimStore : IDisposable
             command.CommandText = Migrations.All[next - 1] + $"\nPRAGMA user_version = {next.ToString(CultureInfo.InvariantCulture)};";
             command.ExecuteNonQuery();
             if (next == Migrations.CompletedEarly) BackfillCompletedEarly(connection, transaction);
+            if (next == Migrations.Location) BackfillLocation(connection, transaction);
             transaction.Commit();
+        }
+    }
+
+    /// <summary>Fills in the location columns for tasks stored before migration 6.</summary>
+    private static void BackfillLocation(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        var found = new List<(long Id, TaskFields Task)>();
+        using (var select = connection.CreateCommand())
+        {
+            select.Transaction = transaction;
+            // Only items that mention GEO or LOCATION can have either: no need to parse the rest.
+            select.CommandText = """
+                SELECT i.id, i.raw_ics FROM items i JOIN tasks t ON t.item_id = i.id
+                WHERE i.raw_ics LIKE '%GEO%' OR i.raw_ics LIKE '%LOCATION%'
+                """;
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+            {
+                try
+                {
+                    if (IcsItemParser.Parse(reader.GetString(1)).Task is { } task && (task.Geo is not null || task.Location is not null))
+                        found.Add((reader.GetInt64(0), task));
+                }
+                catch (FormatException)
+                {
+                    // Unparseable now (it parsed when stored): leave it without a location.
+                }
+            }
+        }
+
+        using var update = connection.CreateCommand();
+        update.Transaction = transaction;
+        update.CommandText = "UPDATE tasks SET geo_lat = $lat, geo_lon = $lon, location = $location WHERE item_id = $id";
+        var id = update.Parameters.Add("$id", SqliteType.Integer);
+        var lat = update.Parameters.Add("$lat", SqliteType.Real);
+        var lon = update.Parameters.Add("$lon", SqliteType.Real);
+        var location = update.Parameters.Add("$location", SqliteType.Text);
+        foreach (var (itemId, task) in found)
+        {
+            id.Value = itemId;
+            lat.Value = (object?)task.Geo?.Latitude ?? DBNull.Value;
+            lon.Value = (object?)task.Geo?.Longitude ?? DBNull.Value;
+            location.Value = (object?)task.Location ?? DBNull.Value;
+            update.ExecuteNonQuery();
         }
     }
 

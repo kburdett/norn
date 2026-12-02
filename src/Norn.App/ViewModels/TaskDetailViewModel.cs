@@ -56,6 +56,62 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         (DueDate, DueTime) = ToPickers(_due);
         (StartDate, StartTime) = ToPickers(_start);
         RepeatText = RecurrenceText.Describe(task?.RecurrenceRule, culture);
+        Geo = task?.Geo;
+        PlaceName = task?.Location ?? "";
+    }
+
+    // ---- Location (design: "Location") ----
+
+    /// <summary>The task's coordinates (GEO).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LocationText), nameof(MapLink), nameof(HasMapLink), nameof(HasGeo))]
+    public partial GeoPoint? Geo { get; set; }
+
+    /// <summary>A place name or address (LOCATION) another app wrote; shown, not edited.</summary>
+    public string PlaceName { get; }
+
+    public bool HasPlaceName => PlaceName.Length > 0;
+
+    public bool HasGeo => Geo is not null;
+
+    /// <summary>"38.897684, -77.036574", the place name if there are no coordinates, or "None".</summary>
+    public string LocationText => Geo?.ToString() ?? (HasPlaceName ? PlaceName : "None");
+
+    /// <summary>Opens the location in Google Maps: the coordinates, or else a search for the place name.</summary>
+    public Uri? MapLink => Geo?.MapsLink ?? (HasPlaceName ? Notes.MapsSearch(PlaceName) : null);
+
+    public bool HasMapLink => MapLink is not null;
+
+    /// <summary>What the location box would save, as it's typed: the coordinates, or why it can't be read.</summary>
+    public static (GeoPoint? Point, string Message) ReadLocation(string text)
+    {
+        if (GeoInput.TryParse(text, out var point, out var problem)) return (point, point!.ToString());
+        return (null, problem switch
+        {
+            GeoInputProblem.Empty => "Paste coordinates or a link from a map.",
+            GeoInputProblem.ShortLink => "Short links need Google to read them. Open it in a browser and copy the full link instead.",
+            _ => "Couldn't find coordinates in that. Try “38.8977, -77.0365” or a link from Google Maps or OpenStreetMap.",
+        });
+    }
+
+    /// <summary>Saves the pasted location; false (nothing saved) if no coordinates could be read from it.</summary>
+    public async Task<bool> CommitLocationAsync(string text)
+    {
+        if (ReadLocation(text).Point is not { } point) return false;
+        await SetGeoAsync(point);
+        return true;
+    }
+
+    public Task RemoveLocationAsync() => SetGeoAsync(null);
+
+    private async Task SetGeoAsync(GeoPoint? point)
+    {
+        // Compared as saved (six decimals), so pasting the same place again changes nothing.
+        static GeoPoint? Rounded(GeoPoint? p) => p is null ? null : new GeoPoint(Math.Round(p.Latitude, 6), Math.Round(p.Longitude, 6));
+        var value = Rounded(point);
+        if (value == Rounded(Geo)) return;
+        Geo = value;
+        await _save(ItemId, (raw, now) => TaskEdits.SetGeo(raw, value, now));
     }
 
     public long ItemId { get; }

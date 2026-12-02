@@ -517,6 +517,55 @@ public sealed partial class MainWindow : Window
         await detail.CommitCategoryListAsync(chosen);
     }
 
+    // ---- Location ----
+
+    private void OnLocationOpening(object sender, object e)
+    {
+        LocationBox.Text = "";
+        ShowLocationPreview();
+    }
+
+    private void OnLocationOpened(object sender, object e) => LocationBox.Focus(FocusState.Programmatic);
+
+    private void OnLocationTextChanged(object sender, TextChangedEventArgs e) => ShowLocationPreview();
+
+    /// <summary>Shows, as it's typed, what Save would store (or why it can't).</summary>
+    private void ShowLocationPreview()
+    {
+        var (point, message) = TaskDetailViewModel.ReadLocation(LocationBox.Text);
+        LocationPreview.Text = point is null || LocationBox.Text.Trim().Length == 0 ? message : "Will save " + message;
+        LocationSave.IsEnabled = point is not null;
+    }
+
+    private async void OnLocationKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key != Windows.System.VirtualKey.Enter) return;
+        e.Handled = true;
+        await SaveLocationAsync();
+    }
+
+    private async void OnLocationSaveClick(object sender, RoutedEventArgs e) => await SaveLocationAsync();
+
+    private async Task SaveLocationAsync()
+    {
+        if (ViewModel.Detail is not { IsEditable: true } detail) return;
+        var text = LocationBox.Text;
+        if (TaskDetailViewModel.ReadLocation(text).Point is null) return;
+        LocationFlyout.Hide();
+        await detail.CommitLocationAsync(text);
+    }
+
+    private async void OnLocationRemoveClick(object sender, RoutedEventArgs e)
+    {
+        LocationFlyout.Hide();
+        if (ViewModel.Detail is { IsEditable: true } detail) await detail.RemoveLocationAsync();
+    }
+
+    private async void OnOpenMapClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.Detail?.MapLink is { } link) await Windows.System.Launcher.LaunchUriAsync(link);
+    }
+
     // ---- Notes ----
 
     private TaskDetailViewModel? _notesSource;

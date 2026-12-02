@@ -39,6 +39,12 @@ public sealed record TaskFields(
     /// (usually Thunderbird) leaves when it ends the whole series (see <see cref="TaskEdits.IsSeriesCompletedEarly"/>).
     /// </summary>
     public bool SeriesCompletedEarly { get; init; }
+
+    /// <summary>The task's coordinates (GEO), if it has them: Tasks.org syncs a location this way.</summary>
+    public Tasks.GeoPoint? Geo { get; init; }
+
+    /// <summary>A place name or address (LOCATION), if another app wrote one.</summary>
+    public string? Location { get; init; }
 }
 
 /// <summary>One CalDAV resource, parsed.</summary>
@@ -88,6 +94,10 @@ public static class IcsItemParser
             SortOrder: long.TryParse(sortOrderText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var order) ? order : null)
         {
             SeriesCompletedEarly = IsSeriesCompletedEarly(todo),
+            Geo = todo.GeographicLocation is { } geo && Tasks.GeoPoint.IsValid(geo.Latitude, geo.Longitude)
+                ? new Tasks.GeoPoint(geo.Latitude, geo.Longitude)
+                : null,
+            Location = string.IsNullOrWhiteSpace(todo.Location) ? null : todo.Location,
         };
     }
 
