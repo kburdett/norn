@@ -144,4 +144,7 @@ public sealed partial class TaskRowViewModel
     public bool HasSyncNote { get; }
 
     private static Brush Resource(string key) => (Brush)Application.Current.Resources[key];
+
+    /// <summary>The title: what screen readers announce for the row.</summary>
+    public override string ToString() => Title;
 }

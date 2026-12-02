@@ -1,0 +1,106 @@
+using Norn.Core.Ics;
+using Norn.Data;
+
+namespace Norn.Sync.Tests.Data;
+
+/// <summary>Putting things back: edits, deletes and moves (design: "Undo").</summary>
+public sealed class PimStoreUndoTests : IDisposable
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 2, 9, 0, 0, TimeSpan.FromHours(-5));
+
+    private readonly TempDatabase _db = new();
+    private readonly PimStore _store;
+    private readonly StoredCalendar _list;
+    private readonly StoredCalendar _other;
+
+    public PimStoreUndoTests()
+    {
+        _store = PimStore.Open(_db.Path);
+        var account = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn", null, null);
+        _list = _store.UpsertCollection(account.Id, "/cal/tasks/", "Tasks", null, true, false, false);
+        _other = _store.UpsertCollection(account.Id, "/cal/other/", "Other", null, true, false, false);
+        _store.ApplyPull(_list.Id, [
+            Item("parent", "STATUS:NEEDS-ACTION", "DUE;VALUE=DATE:20261202", "RRULE:FREQ=WEEKLY"),
+            Item("child", "STATUS:COMPLETED", "RELATED-TO;RELTYPE=PARENT:parent"),
+        ], [], new CollectionSyncState("t1", null));
+    }
+
+    public void Dispose()
+    {
+        _store.Dispose();
+        _db.Dispose();
+    }
+
+    private static ItemFromServer Item(string uid, params string[] extra) => new($"/cal/tasks/{uid}.ics", "\"1\"", TestIcs.Todo(uid, uid, extra));
+
+    private StoredItem Get(string uid) => _store.FindItemsByUid(uid).Single();
+
+    private TaskFields Fields(string uid) => IcsItemParser.Parse(Get(uid).RawIcs).Task!;
+
+    [Fact]
+    public void UndoingARecurringCompletionPutsBackTheDateAndTheSubtask()
+    {
+        var before = _store.Snapshot(Get("parent").Id, withSubtasks: true);
+        _store.CompleteTask(Get("parent").Id, Now); // moves on a week; reopens the child
+        Assert.Equal("2026-12-09", Fields("parent").Due!.Value);
+        Assert.Equal("NEEDS-ACTION", Fields("child").Status);
+
+        _store.RestoreEdits(before, Now);
+
+        Assert.Equal("2026-12-02", Fields("parent").Due!.Value);
+        Assert.Equal("COMPLETED", Fields("child").Status);
+        Assert.Equal("dirty", Get("parent").LocalState); // a normal edit, so it syncs
+        // A new revision, not the old one: SEQUENCE keeps going up (completing made it 1).
+        Assert.Contains("SEQUENCE:2", Get("parent").RawIcs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void UndoingAnUnpushedDeleteCancelsIt()
+    {
+        var before = _store.Snapshot(Get("parent").Id, withSubtasks: true);
+        _store.DeleteTask(Get("parent").Id);
+        Assert.Empty(_store.FindItemsByUid("parent"));
+
+        _store.RestoreDeleted(before, Now);
+
+        Assert.Equal("dirty", Get("parent").LocalState);
+        Assert.Equal("COMPLETED", Fields("child").Status);
+        Assert.All(_store.GetPendingChanges(_list.Id, Now), c => Assert.IsType<OutboxOperation.Update>(c.Operation));
+    }
+
+    [Fact]
+    public void UndoingADeleteAlreadyOnTheServerRecreatesTheTask()
+    {
+        var before = _store.Snapshot(Get("parent").Id, withSubtasks: false);
+        _store.DeleteTask(Get("parent").Id);
+        foreach (var change in _store.GetPendingChanges(_list.Id, Now)) _store.CompleteDelete(change); // pushed
+
+        _store.RestoreDeleted(before.Take(1), Now);
+
+        Assert.Equal("new", Get("parent").LocalState);
+        Assert.IsType<OutboxOperation.Create>(Assert.Single(_store.GetPendingChanges(_list.Id, Now), c => c.ItemId == Get("parent").Id).Operation);
+    }
+
+    [Fact]
+    public void UndoingAnUnpushedMoveCancelsIt()
+    {
+        var before = _store.Snapshot(Get("parent").Id, withSubtasks: true);
+        var oldHref = Get("parent").Href;
+        _store.MoveTask(Get("parent").Id, _other.Id);
+
+        _store.UndoMove(before);
+
+        Assert.Equal(_list.Id, Get("parent").CalendarId);
+        Assert.Equal(oldHref, Get("parent").Href);
+        Assert.Equal(_list.Id, Get("child").CalendarId);
+        Assert.DoesNotContain(_store.GetPendingChanges(_list.Id, Now), c => c.Operation is OutboxOperation.Move);
+    }
+
+    [Fact]
+    public void RestoringTheSameTextAgainDoesNothing()
+    {
+        var before = _store.Snapshot(Get("parent").Id, withSubtasks: false);
+        _store.RestoreEdits(before, Now);
+        Assert.Equal("clean", Get("parent").LocalState);
+    }
+}

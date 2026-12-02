@@ -263,21 +263,90 @@ public sealed partial class MainViewModel : ObservableObject
     /// unchecks a completed one, on the same date. For a series another app completed early,
     /// unchecking is what unticking it in Tasks.org does; Repair is the other option.
     /// </summary>
-    public Task ToggleCompletedAsync(TaskRowViewModel row)
+    public async Task ToggleCompletedAsync(TaskRowViewModel row)
     {
         ArgumentNullException.ThrowIfNull(row);
+        // Completing a repeating task can reopen its subtasks, so they're part of what undo restores.
+        var before = _store.Snapshot(row.ItemId, withSubtasks: true);
         if (row.IsCompleted)
-            return EditAsync(row.ItemId, "Couldn't uncheck the task", id => Accounts.ReopenTaskAsync(id));
-
-        return EditAsync(row.ItemId, "Couldn't complete the task", async id =>
         {
-            if (await Accounts.CompleteTaskAsync(id) == CompletionOutcome.Advanced)
-                _advancedTitle = row.Title;
-        });
+            if (await EditAsync(row.ItemId, "Couldn't uncheck the task", id => Accounts.ReopenTaskAsync(id)))
+                RecordEdit($"Unchecked “{row.Title}”", row.ItemId, before);
+            return;
+        }
+
+        var outcome = CompletionOutcome.Completed;
+        if (await EditAsync(row.ItemId, "Couldn't complete the task", async id => outcome = await Accounts.CompleteTaskAsync(id)))
+        {
+            // Where a repeating task went goes in the history, not a toast (design: "toasts only for major events").
+            var next = outcome == CompletionOutcome.Advanced && _store.GetTasks().FirstOrDefault(t => t.ItemId == row.ItemId) is { } moved
+                ? Norn.Core.Tasks.DueText.Describe(moved.Due, moved.DueUtc, _clock.GetLocalNow(), CultureInfo.CurrentCulture)?.Text
+                : null;
+            RecordEdit($"Completed “{row.Title}”" + (next is null ? "" : $" (next due {next})"), row.ItemId, before);
+        }
     }
 
-    /// <summary>The repeating task just completed, to say where it went once the list has reloaded.</summary>
-    private string? _advancedTitle;
+    // ---- Undo (design: "Undo") ----
+
+    /// <summary>This session's changes, newest first (behind the undo button in the status bar).</summary>
+    public ObservableCollection<UndoEntryViewModel> History { get; } = [];
+
+    private const int MaxHistory = 50;
+
+    /// <summary>The newest change not yet undone: what Undo and Ctrl+Z put back.</summary>
+    public UndoEntryViewModel? NextUndo => History.FirstOrDefault(e => !e.IsUndone);
+
+    public bool CanUndo => NextUndo is not null;
+
+    public bool HasHistory => History.Count > 0;
+
+    /// <summary>"Undo: Completed “Pay water bill”", for the button and its tooltip.</summary>
+    public string UndoLabel => NextUndo is { } next ? $"Undo: {next.Description}" : "Nothing to undo";
+
+    private void Record(string description, long? itemId, Func<Task> undo)
+    {
+        History.Insert(0, new UndoEntryViewModel(description, _clock.GetLocalNow(), itemId, undo));
+        while (History.Count > MaxHistory) History.RemoveAt(History.Count - 1);
+        OnUndoChanged();
+    }
+
+    private void RecordEdit(string description, long itemId, IReadOnlyList<ItemSnapshot> before) =>
+        Record(description, itemId, () => Accounts.RestoreEditsAsync(before));
+
+    private void OnUndoChanged()
+    {
+        OnPropertyChanged(nameof(NextUndo));
+        OnPropertyChanged(nameof(CanUndo));
+        OnPropertyChanged(nameof(HasHistory));
+        OnPropertyChanged(nameof(UndoLabel));
+    }
+
+    /// <summary>Undoes the newest change not yet undone (Ctrl+Z, or the history's Undo button).</summary>
+    public async Task UndoAsync()
+    {
+        if (NextUndo is not { } entry) return;
+        try
+        {
+            await entry.Undo();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or FormatException)
+        {
+            AppLog.For("Norn.Edits").EditFailed(entry.ItemId ?? 0, ex.Message);
+            ShowStatus(InfoBarSeverity.Error, "Couldn't undo that", ex.Message);
+            return;
+        }
+        entry.IsUndone = true;
+        OnUndoChanged();
+        if (_detached) return;
+        Load();
+        if (Detail is { } pane) // show the pane's task as it is now (or close it, if it's gone)
+        {
+            var id = pane.ItemId;
+            Detail = null;
+            OpenDetail(id);
+        }
+        _scheduler.Request(SyncTrigger.LocalChange);
+    }
 
     // ---- Quick add (design: "Quick add syntax") ----
 
@@ -338,8 +407,12 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        if (await EditAsync(0, "Couldn't add the task", _ => Accounts.AddTaskAsync(list.Id, fields, LocalTimeZone), fromList: false))
+        string? uid = null;
+        if (await EditAsync(0, "Couldn't add the task", async _ => uid = await Accounts.AddTaskAsync(list.Id, fields, LocalTimeZone), fromList: false))
+        {
             QuickAddText = ""; // only once it's saved, so a failure doesn't lose what was typed
+            if (uid is { } added) Record($"Added “{fields.Title}” to {list.Name}", null, () => Accounts.DeleteByUidAsync(added));
+        }
     }
 
     /// <summary>The detail pane's task, or null when the pane is closed.</summary>
@@ -433,10 +506,12 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Deletes a task and its subtasks; the pane closes if it was showing one of them.</summary>
     public async Task DeleteTaskAsync(long itemId, string title)
     {
+        var before = _store.Snapshot(itemId, withSubtasks: true);
         if (await EditAsync(itemId, "Couldn't delete the task", id => Accounts.DeleteTaskAsync(id), fromList: true))
         {
             if (Detail is { } pane && _store.GetTaskDetail(pane.ItemId) is null) Detail = null;
-            ShowStatus(InfoBarSeverity.Success, "Deleted", $"“{title}” was deleted.");
+            Record($"Deleted “{title}”" + (before.Count > 1 ? $" and {before.Count - 1} subtask(s)" : ""), itemId,
+                () => Accounts.RestoreDeletedAsync(before));
         }
     }
 
@@ -446,11 +521,12 @@ public sealed partial class MainViewModel : ObservableObject
         if (Detail is not { } pane) return;
         var itemId = pane.ItemId;
         var target = Lists.FirstOrDefault(l => l.Id == targetListId);
+        var before = _store.Snapshot(itemId, withSubtasks: true);
         if (await EditAsync(itemId, "Couldn't move the task", id => Accounts.MoveTaskAsync(id, targetListId), fromList: false))
         {
             Detail = null;
             OpenDetail(itemId);
-            if (target is not null) ShowStatus(InfoBarSeverity.Success, "Moved", $"“{pane.Title}” is now in {target.Name}.");
+            Record($"Moved “{pane.Title}” to {target?.Name ?? "another list"}", itemId, () => Accounts.UndoMoveAsync(before));
         }
     }
 
@@ -479,7 +555,10 @@ public sealed partial class MainViewModel : ObservableObject
 
     private async Task<bool> SaveFieldAsync(long itemId, Func<string, DateTimeOffset, string> edit)
     {
+        var before = _store.Snapshot(itemId, withSubtasks: false);
+        var title = Detail?.ItemId == itemId ? Detail.Title : "a task";
         var saved = await EditAsync(itemId, "Couldn't save the change", id => Accounts.EditTaskAsync(id, edit), fromList: false);
+        if (saved) RecordEdit($"Edited “{title}”", itemId, before);
         // The pane's own change isn't news: remember the text it now shows.
         if (saved && Detail is { } pane && pane.ItemId == itemId && _store.GetTaskDetail(itemId) is { } now) pane.SourceIcs = now.RawIcs;
         return saved;
@@ -502,12 +581,22 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>"Repair": a series another app completed early reopens at its next date.</summary>
-    public Task RepairEarlyCompletionAsync(TaskRowViewModel row) =>
-        EditAsync(row.ItemId, "Couldn't repair the task", id => Accounts.RepairEarlyCompletionAsync(id));
+    public async Task RepairEarlyCompletionAsync(TaskRowViewModel row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var before = _store.Snapshot(row.ItemId, withSubtasks: true);
+        if (await EditAsync(row.ItemId, "Couldn't repair the task", id => Accounts.RepairEarlyCompletionAsync(id)))
+            RecordEdit($"Repaired “{row.Title}”", row.ItemId, before);
+    }
 
     /// <summary>"Ended on purpose": the series stays completed and stops being flagged.</summary>
-    public Task ConfirmSeriesEndedAsync(TaskRowViewModel row) =>
-        EditAsync(row.ItemId, "Couldn't update the task", id => Accounts.ConfirmSeriesEndedAsync(id));
+    public async Task ConfirmSeriesEndedAsync(TaskRowViewModel row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var before = _store.Snapshot(row.ItemId, withSubtasks: false);
+        if (await EditAsync(row.ItemId, "Couldn't update the task", id => Accounts.ConfirmSeriesEndedAsync(id)))
+            RecordEdit($"Marked “{row.Title}” as ended on purpose", row.ItemId, before);
+    }
 
     /// <summary>Saves a local edit, shows it, and asks for a sync soon (debounced) to send it.</summary>
     private async Task<bool> EditAsync(long itemId, string failureTitle, Func<long, Task> edit, bool fromList = true)
@@ -528,17 +617,6 @@ public sealed partial class MainViewModel : ObservableObject
         }
         if (_detached) return true;
         Load(); // rebuilds the sidebar counts, which re-shows the current view
-
-        if (_advancedTitle is { } title)
-        {
-            // Say where it went, even when that takes it out of this view (e.g. Today).
-            _advancedTitle = null;
-            var now = _clock.GetLocalNow();
-            var moved = _store.GetTasks().FirstOrDefault(t => t.ItemId == itemId);
-            var due = moved is null ? null : Norn.Core.Tasks.DueText.Describe(moved.Due, moved.DueUtc, now, CultureInfo.CurrentCulture);
-            ShowStatus(InfoBarSeverity.Informational, "Next occurrence",
-                due is null ? $"“{title}” moved on to its next date." : $"“{title}” is next due {due.Text}.");
-        }
         if (fromList) Edited?.Invoke(this, itemId); // from the pane, focus stays where the user moved it
         _scheduler.Request(SyncTrigger.LocalChange);
         return true;

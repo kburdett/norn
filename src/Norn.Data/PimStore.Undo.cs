@@ -1,0 +1,110 @@
+namespace Norn.Data;
+
+/// <summary>An item as it was before a change: enough to put it back (design: "Undo").</summary>
+public sealed record ItemSnapshot(long ItemId, long CalendarId, string? Uid, string RawIcs);
+
+public sealed partial class PimStore
+{
+    /// <summary>The item (and, if asked, its subtasks at any depth) as they are now, parents first.</summary>
+    public IReadOnlyList<ItemSnapshot> Snapshot(long itemId, bool withSubtasks)
+    {
+        var item = GetItem(itemId);
+        var snapshots = new List<ItemSnapshot> { new(item.Id, item.CalendarId, item.Uid, item.RawIcs) };
+        if (withSubtasks && item.Uid is not null)
+            snapshots.AddRange(Descendants(item.CalendarId, item.Uid, completedOnly: false).Select(s => new ItemSnapshot(s.Id, s.CalendarId, s.Uid, s.RawIcs)));
+        return snapshots;
+    }
+
+    /// <summary>
+    /// Undoes edits: writes each snapshot's text back, as a normal local edit (so it syncs, and
+    /// merges like any other edit if the server changed the task meanwhile). Items that are gone,
+    /// or already back to that text, are skipped.
+    /// </summary>
+    public void RestoreEdits(IEnumerable<ItemSnapshot> snapshots, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(snapshots);
+        var edits = new List<(long, string)>();
+        foreach (var snapshot in snapshots)
+        {
+            if (!ItemExists(snapshot.ItemId)) continue;
+            var item = GetItem(snapshot.ItemId);
+            if (item.LocalState is "deleted" or "conflict" || item.RawIcs == snapshot.RawIcs) continue;
+            edits.Add((item.Id, Norn.Core.Ics.TaskEdits.AsNewRevision(snapshot.RawIcs, item.RawIcs, now)));
+        }
+        if (edits.Count > 0) RecordLocalEdits(edits);
+    }
+
+    /// <summary>
+    /// Undoes a delete, parents first. A delete that hasn't been pushed is cancelled: the task
+    /// becomes a pending edit again (or, if it was never on the server, it's simply re-added). One
+    /// already deleted on the server is re-created there from the snapshot.
+    /// </summary>
+    public void RestoreDeleted(IEnumerable<ItemSnapshot> snapshots, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(snapshots);
+        foreach (var snapshot in snapshots)
+        {
+            if (ItemExists(snapshot.ItemId) && GetItem(snapshot.ItemId) is { LocalState: "deleted" })
+            {
+                // Still waiting to be pushed: turn the delete back into an edit of the old text.
+                var restored = Norn.Core.Ics.TaskEdits.AsNewRevision(snapshot.RawIcs, GetItem(snapshot.ItemId).RawIcs, now);
+                using var transaction = _connection.BeginTransaction();
+                Execute(transaction, "UPDATE outbox SET op = 'update', last_error = NULL, attempts = 0, next_attempt_at = NULL WHERE item_id = $id",
+                    ("$id", snapshot.ItemId));
+                Execute(transaction, "UPDATE items SET raw_ics = $raw, local_state = 'dirty' WHERE id = $id",
+                    ("$raw", restored), ("$id", snapshot.ItemId));
+                WriteTask(transaction, snapshot.ItemId, Norn.Core.Ics.IcsItemParser.Parse(restored).Task);
+                transaction.Commit();
+            }
+            else if (!ItemExists(snapshot.ItemId) && snapshot.Uid is { } uid && FindItemsByUid(uid).Count == 0)
+            {
+                RecordLocalCreate(snapshot.CalendarId, uid, snapshot.RawIcs);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Undoes a move: each item goes back to the list it was in. A move that hasn't been pushed is
+    /// cancelled outright (back to its old address, as a pending edit); otherwise it's moved back.
+    /// </summary>
+    public void UndoMove(IEnumerable<ItemSnapshot> before)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        foreach (var snapshot in before)
+        {
+            if (!ItemExists(snapshot.ItemId)) continue;
+            var item = GetItem(snapshot.ItemId);
+            if (item.CalendarId == snapshot.CalendarId) continue;
+
+            (long? source, string? sourceHref, bool uploaded) pending = (null, null, false);
+            using (var command = Command("SELECT source_collection_id, source_href, uploaded FROM outbox WHERE item_id = $id AND op = 'move'",
+                ("$id", snapshot.ItemId)))
+            using (var reader = command.ExecuteReader())
+            {
+                if (reader.Read())
+                    pending = (reader.IsDBNull(0) ? null : reader.GetInt64(0), NullableString(reader, 1), reader.GetBoolean(2));
+            }
+
+            if (pending.source == snapshot.CalendarId && !pending.uploaded && pending.sourceHref is { } oldHref)
+            {
+                using var transaction = _connection.BeginTransaction();
+                Execute(transaction, """
+                    UPDATE outbox SET op = 'update', source_collection_id = NULL, source_href = NULL, uploaded = 0 WHERE item_id = $id
+                    """, ("$id", snapshot.ItemId));
+                Execute(transaction, "UPDATE items SET collection_id = $list, href = $href WHERE id = $id",
+                    ("$list", snapshot.CalendarId), ("$href", oldHref), ("$id", snapshot.ItemId));
+                transaction.Commit();
+            }
+            else
+            {
+                RecordLocalMove(snapshot.ItemId, snapshot.CalendarId);
+            }
+        }
+    }
+
+    private bool ItemExists(long itemId)
+    {
+        using var command = Command("SELECT COUNT(*) FROM items WHERE id = $id", ("$id", itemId));
+        return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) > 0;
+    }
+}

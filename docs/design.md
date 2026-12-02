@@ -286,7 +286,15 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 - **A status bar** (VS Code style) shows the sync state and when it last finished; clicking it syncs now, or after a failure lists what went wrong with a Try again button. Its right side counts changes not yet synced.
 - **Notices are toasts** in the window's bottom-right corner, newest at the bottom, at most five at a time. They cover conflicts, failed edits, where a repeating task moved to, and a new account. Information and success fade after about 6 seconds; warnings and errors stay until closed.
 - **A bell** at the right end of the status bar lists this session's notices, newest first, with a count of unseen ones and a Clear button. Nothing is kept between sessions.
-- **Planned (decided Dec 1, 2026): toasts only for major events.** Events get a severity, and only major ones toast: accounts added or removed, sync errors, conflicts that need a decision. Routine edits (completing, moving, deleting, where a repeating task moved to) don't toast. They go into a session-only **undo history**, behind its own status bar button, and Ctrl+Z undoes the latest. Undoing writes the task's previous text back as a normal edit, so it syncs and merges like any other change. An unsynced delete is simply cancelled; a synced one re-creates the task.
+- **Toasts only for major events** (decided Dec 1, 2026; implemented Dec 2). Toasts cover accounts added, rebuilt or removed, sync errors, conflicts that need a decision, and failed edits. Routine edits (completing, unchecking, editing, deleting, moving, quick add, where a repeating task moved to) don't toast; they go into the undo history.
+- **Undo** (`UndoEntryViewModel`; `PimStore.Snapshot`, `RestoreEdits`, `RestoreDeleted`, `UndoMove`; `TaskEdits.AsNewRevision`):
+  - **History.** A session-only history (50 entries) behind the undo button in the status bar, newest first, with each entry's time and an "Undone" mark. **Undo** in its flyout, or **Ctrl+Z**, puts back the newest change not yet undone. In a text box, Ctrl+Z undoes the typing instead.
+  - **Snapshots.** Before each change Norn snapshots the task, and its subtasks where a change can affect them (completing a repeating task, deleting, moving).
+  - **Edits and completions** are undone by writing the snapshot back as a normal edit, restamped as a new revision: SEQUENCE above both versions, fresh DTSTAMP and LAST-MODIFIED. So it syncs, and merges like any edit if the server changed the task meanwhile.
+  - **Deletes:** one not yet pushed is turned back into an edit; one already pushed re-creates the task (If-None-Match).
+  - **Moves:** one not yet pushed is cancelled (back to its old address); otherwise the task moves back.
+  - **Quick add:** undoing deletes the added task.
+  - **Not undoable:** conflict resolutions and account changes, which have their own confirmations.
 - **List names** in mixed views (smart lists, search, categories) are shown in their list's color, adjusted just enough to meet WCAG AA contrast (4.5:1) on the theme's background (`ListColor.ReadableOn`).
 - **Settings** the window remembers, such as the detail pane's width, are kept in `settings.json` next to the database (`AppSettings`, source-generated JSON for Native AOT). The settings page will edit the same file.
 

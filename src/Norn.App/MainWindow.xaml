@@ -14,6 +14,7 @@
     <Grid.KeyboardAccelerators>
       <KeyboardAccelerator Modifiers="Control" Key="F" Invoked="OnFindInvoked" />
       <KeyboardAccelerator Modifiers="Control" Key="N" Invoked="OnNewTaskInvoked" />
+      <KeyboardAccelerator Modifiers="Control" Key="Z" Invoked="OnUndoInvoked" />
     </Grid.KeyboardAccelerators>
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
@@ -466,6 +467,7 @@
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
 
       <Button x:Name="SyncStatusButton" Click="OnSyncStatusClick" Padding="6,0" MinHeight="0" Height="22"
@@ -499,8 +501,56 @@
       <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.PendingChangesText, Mode=OneWay}" FontSize="12" VerticalAlignment="Center"
                  Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
+      <!-- Undo history (design: "Undo"): this session's changes, newest first. Undo (or Ctrl+Z)
+           puts back the newest one not yet undone. -->
+      <Button x:Name="UndoButton" Grid.Column="3" Padding="6,0" MinHeight="0" Height="22"
+              Background="Transparent" BorderThickness="0"
+              ToolTipService.ToolTip="{x:Bind local:Bind.Prefix('Undo history · ', ViewModel.UndoLabel), Mode=OneWay}"
+              AutomationProperties.Name="Undo history">
+        <FontIcon Glyph="&#xE7A7;" FontSize="13" />
+        <Button.Flyout>
+          <Flyout x:Name="UndoFlyout" Placement="TopEdgeAlignedRight">
+            <StackPanel Width="380" Spacing="8">
+              <Grid>
+                <TextBlock Text="Undo history" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+                <Button HorizontalAlignment="Right" Click="OnUndoClick" IsEnabled="{x:Bind ViewModel.CanUndo, Mode=OneWay}"
+                        ToolTipService.ToolTip="{x:Bind ViewModel.UndoLabel, Mode=OneWay}" AutomationProperties.Name="{x:Bind ViewModel.UndoLabel, Mode=OneWay}">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE7A7;" FontSize="12" />
+                    <TextBlock Text="Undo (Ctrl+Z)" />
+                  </StackPanel>
+                </Button>
+              </Grid>
+              <TextBlock Text="Changes you make this session appear here." Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                         Visibility="{x:Bind local:Bind.CollapsedIf(ViewModel.HasHistory), Mode=OneWay}" />
+              <ScrollViewer MaxHeight="400" Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasHistory), Mode=OneWay}">
+                <ItemsControl ItemsSource="{x:Bind ViewModel.History}" Margin="0,0,16,0">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:UndoEntryViewModel">
+                      <Grid ColumnSpacing="10" Padding="0,5" AutomationProperties.Name="{x:Bind}">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="1">
+                          <TextBlock Text="{x:Bind Description}" TextWrapping="Wrap" />
+                          <TextBlock Text="{x:Bind StateText, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}"
+                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" Text="{x:Bind TimeText}" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </StackPanel>
+          </Flyout>
+        </Button.Flyout>
+      </Button>
+
       <!-- The bell: this session's notices, newest first, with a count of unseen ones. -->
-      <Button x:Name="NotificationsButton" Grid.Column="3" Padding="6,0" MinHeight="0" Height="22"
+      <Button x:Name="NotificationsButton" Grid.Column="4" Padding="6,0" MinHeight="0" Height="22"
               Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Notifications"
               AutomationProperties.Name="{x:Bind local:Bind.Unread(ViewModel.UnreadCount), Mode=OneWay}">
         <StackPanel Orientation="Horizontal" Spacing="4">

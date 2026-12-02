@@ -340,6 +340,22 @@ public sealed partial class MainWindow : Window
 
     private async void OnResolveUseServerClick(object sender, RoutedEventArgs e) => await ViewModel.ResolveConflictAsync(keepMine: false);
 
+    // ---- Undo ----
+
+    private async void OnUndoClick(object sender, RoutedEventArgs e) => await ViewModel.UndoAsync();
+
+    /// <summary>
+    /// Ctrl+Z undoes the latest change, except while typing in a text box, where it undoes the
+    /// typing, as usual.
+    /// </summary>
+    private async void OnUndoInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        var focused = Content?.XamlRoot is { } root ? Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root) : null;
+        if (focused is TextBox or PasswordBox or RichEditBox) return;
+        args.Handled = true;
+        await ViewModel.UndoAsync();
+    }
+
     private void OnToastClosed(InfoBar sender, object args)
     {
         if (sender.DataContext is NotificationViewModel notice) ViewModel.DismissToast(notice);

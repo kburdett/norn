@@ -67,11 +67,34 @@ public sealed partial class AccountsService : IDisposable
     }
 
     /// <summary>Adds a task from quick add to a list (saved locally; the next sync uploads it).</summary>
-    public Task AddTaskAsync(long listId, Norn.Core.Tasks.QuickAddResult fields, string localTimeZone) =>
-        RunAsync(() => Edit(() =>
+    /// <returns>The new task's UID (for undo).</returns>
+    public Task<string> AddTaskAsync(long listId, Norn.Core.Tasks.QuickAddResult fields, string localTimeZone) =>
+        RunAsync(() =>
         {
             var uid = Guid.NewGuid().ToString("D");
             _writer.RecordLocalCreate(listId, uid, TaskEdits.NewTask(uid, fields, localTimeZone, DateTimeOffset.Now));
+            return Task.FromResult(uid);
+        });
+
+    // ---- Undo (design: "Undo") ----
+
+    /// <summary>Writes earlier versions back, as normal edits.</summary>
+    public Task RestoreEditsAsync(IReadOnlyList<ItemSnapshot> snapshots) =>
+        RunAsync(() => Edit(() => _writer.RestoreEdits(snapshots, DateTimeOffset.Now)));
+
+    /// <summary>Brings deleted tasks back (cancelling unpushed deletes, re-creating pushed ones).</summary>
+    public Task RestoreDeletedAsync(IReadOnlyList<ItemSnapshot> snapshots) =>
+        RunAsync(() => Edit(() => _writer.RestoreDeleted(snapshots, DateTimeOffset.Now)));
+
+    /// <summary>Moves tasks back to the lists they were in.</summary>
+    public Task UndoMoveAsync(IReadOnlyList<ItemSnapshot> snapshots) =>
+        RunAsync(() => Edit(() => _writer.UndoMove(snapshots)));
+
+    /// <summary>Deletes a task by UID (undoing a quick add).</summary>
+    public Task DeleteByUidAsync(string uid) =>
+        RunAsync(() => Edit(() =>
+        {
+            foreach (var item in _writer.FindItemsByUid(uid)) _writer.DeleteTask(item.Id);
         }));
 
     /// <summary>Completes a task: a repeating one moves on to its next date (saved locally; the next sync sends it).</summary>

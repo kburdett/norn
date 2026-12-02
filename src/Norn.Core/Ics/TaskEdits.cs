@@ -83,6 +83,21 @@ public static class TaskEdits
         return new CalDateTime(value.Day.ToDateTime(new TimeOnly(time.Hour, time.Minute, seconds)), zone);
     }
 
+    /// <summary>
+    /// An earlier version of a task (<paramref name="earlierIcs"/>) brought back as a new
+    /// revision: its content, with a SEQUENCE above both versions' and a fresh DTSTAMP and
+    /// LAST-MODIFIED, so other clients see it as newer, not stale (undo).
+    /// </summary>
+    public static string AsNewRevision(string earlierIcs, string currentIcs, DateTimeOffset now)
+    {
+        var current = MainTodo(IcsCodec.Parse(currentIcs));
+        var calendar = IcsCodec.Parse(earlierIcs);
+        var todo = MainTodo(calendar);
+        todo.Sequence = Math.Max(todo.Sequence, current.Sequence);
+        Stamp(todo, now);
+        return IcsCodec.Serialize(calendar);
+    }
+
     /// <summary>Sets the task's title.</summary>
     public static string Rename(string rawIcs, string summary, DateTimeOffset now) =>
         Edit(rawIcs, now, todo => todo.Summary = summary);
