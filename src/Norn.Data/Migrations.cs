@@ -167,6 +167,21 @@ internal static class Migrations
         ALTER TABLE tasks ADD COLUMN geo_lon REAL;
         ALTER TABLE tasks ADD COLUMN location TEXT;
         """,
+
+        // 7: reminders (design: "Reminders"): each task's display and audio VALARMs, as written
+        // (relative to start or due, or a fixed time). When they fire is worked out at run time.
+        // Existing rows are filled in by PimStore, which re-parses them.
+        """
+        CREATE TABLE alarms (
+            item_id        INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+            position       INTEGER NOT NULL,
+            related        TEXT,     -- START or END; NULL for a fixed time
+            offset_seconds INTEGER,
+            absolute_utc   TEXT,
+            action         TEXT NOT NULL,
+            PRIMARY KEY (item_id, position)
+        );
+        """,
     ];
 
     /// <summary>The migration that added <c>tasks.completed_early</c>, which needs existing rows re-parsed.</summary>
@@ -174,4 +189,7 @@ internal static class Migrations
 
     /// <summary>The migration that added the location columns, which need existing rows re-parsed.</summary>
     public const int Location = 6;
+
+    /// <summary>The migration that added the alarms table, which needs existing rows re-parsed.</summary>
+    public const int Alarms = 7;
 }

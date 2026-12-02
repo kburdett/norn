@@ -132,7 +132,7 @@ public sealed class PimStoreSearchTests : IDisposable
                 DROP TABLE conflict_copies;
                 ALTER TABLE tasks DROP COLUMN completed_early;
                 ALTER TABLE tasks DROP COLUMN geo_lat; ALTER TABLE tasks DROP COLUMN geo_lon; ALTER TABLE tasks DROP COLUMN location;
-                PRAGMA user_version = 2;
+                DROP TABLE alarms; PRAGMA user_version = 2;
                 """;
             command.ExecuteNonQuery();
         }

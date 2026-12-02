@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Norn.Core.Ics;
+using TaskAlarm = Norn.Core.Tasks.TaskAlarm;
 
 namespace Norn.Data;
 
@@ -482,8 +483,10 @@ public sealed partial class PimStore : IDisposable
             using var delete = Command("DELETE FROM tasks WHERE item_id = $id", ("$id", itemId));
             delete.Transaction = transaction;
             delete.ExecuteNonQuery();
+            WriteAlarms(_connection, transaction, itemId, []);
             return;
         }
+        WriteAlarms(_connection, transaction, itemId, task.Alarms);
 
         // An upsert, not INSERT OR REPLACE: REPLACE deletes without firing DELETE triggers, which
         // would leave stale entries in the full-text index (tasks_fts).
@@ -539,8 +542,69 @@ public sealed partial class PimStore : IDisposable
             command.ExecuteNonQuery();
             if (next == Migrations.CompletedEarly) BackfillCompletedEarly(connection, transaction);
             if (next == Migrations.Location) BackfillLocation(connection, transaction);
+            if (next == Migrations.Alarms) BackfillAlarms(connection, transaction);
             transaction.Commit();
         }
+    }
+
+    /// <summary>Replaces an item's stored reminders.</summary>
+    private static void WriteAlarms(SqliteConnection connection, SqliteTransaction transaction, long itemId, IReadOnlyList<TaskAlarm> alarms)
+    {
+        using (var delete = connection.CreateCommand())
+        {
+            delete.Transaction = transaction;
+            delete.CommandText = "DELETE FROM alarms WHERE item_id = $id";
+            delete.Parameters.AddWithValue("$id", itemId);
+            delete.ExecuteNonQuery();
+        }
+        if (alarms.Count == 0) return;
+
+        using var insert = connection.CreateCommand();
+        insert.Transaction = transaction;
+        insert.CommandText = """
+            INSERT INTO alarms (item_id, position, related, offset_seconds, absolute_utc, action)
+            VALUES ($id, $position, $related, $offset, $absolute, $action)
+            """;
+        insert.Parameters.AddWithValue("$id", itemId);
+        var position = insert.Parameters.Add("$position", SqliteType.Integer);
+        var related = insert.Parameters.Add("$related", SqliteType.Text);
+        var offset = insert.Parameters.Add("$offset", SqliteType.Integer);
+        var absolute = insert.Parameters.Add("$absolute", SqliteType.Text);
+        var action = insert.Parameters.Add("$action", SqliteType.Text);
+        for (var i = 0; i < alarms.Count; i++)
+        {
+            position.Value = i;
+            related.Value = (object?)alarms[i].Related ?? DBNull.Value;
+            offset.Value = (object?)alarms[i].OffsetSeconds ?? DBNull.Value;
+            absolute.Value = (object?)alarms[i].AbsoluteUtc ?? DBNull.Value;
+            action.Value = alarms[i].Action;
+            insert.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>Fills in the alarms table for tasks stored before migration 7.</summary>
+    private static void BackfillAlarms(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        var found = new List<(long Id, IReadOnlyList<TaskAlarm> Alarms)>();
+        using (var select = connection.CreateCommand())
+        {
+            select.Transaction = transaction;
+            // Only items with a VALARM can have one: no need to parse the rest.
+            select.CommandText = "SELECT i.id, i.raw_ics FROM items i JOIN tasks t ON t.item_id = i.id WHERE i.raw_ics LIKE '%BEGIN:VALARM%'";
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+            {
+                try
+                {
+                    if (IcsItemParser.Parse(reader.GetString(1)).Task is { Alarms.Count: > 0 } task) found.Add((reader.GetInt64(0), task.Alarms));
+                }
+                catch (FormatException)
+                {
+                    // Unparseable now (it parsed when stored): leave it without reminders.
+                }
+            }
+        }
+        foreach (var (itemId, alarms) in found) WriteAlarms(connection, transaction, itemId, alarms);
     }
 
     /// <summary>Fills in the location columns for tasks stored before migration 6.</summary>

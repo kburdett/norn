@@ -302,6 +302,26 @@ public sealed partial class MainViewModel : ObservableObject
     /// unchecks a completed one, on the same date. For a series another app completed early,
     /// unchecking is what unticking it in Tasks.org does; Repair is the other option.
     /// </summary>
+    /// <summary>A task by UID, for a reminder's buttons: its item, list and title; null if it's gone.</summary>
+    public (long ItemId, long ListId, string Title)? FindTask(string uid)
+    {
+        var item = _store.FindItemsByUid(uid).FirstOrDefault(i => i.LocalState != "deleted");
+        return item is null || _store.GetTaskDetail(item.Id) is not { } detail
+            ? null
+            : (item.Id, item.CalendarId, detail.Task?.Summary ?? "(no title)");
+    }
+
+    /// <summary>"Complete" on a reminder: like ticking the task (a repeating one moves on), with undo.</summary>
+    public async Task<bool> CompleteFromReminderAsync(string uid)
+    {
+        if (FindTask(uid) is not { } task || _store.GetTaskDetail(task.ItemId) is not { IsEditable: true } detail) return false;
+        if (detail.Task?.Status is "COMPLETED" or "CANCELLED") return true; // already done elsewhere
+        var before = _store.Snapshot(task.ItemId, withSubtasks: true);
+        if (!await EditAsync(task.ItemId, "Couldn't complete the task", id => Accounts.CompleteTaskAsync(id), fromList: false)) return false;
+        RecordEdit($"Completed “{task.Title}” from its reminder", task.ItemId, before);
+        return true;
+    }
+
     public async Task ToggleCompletedAsync(TaskRowViewModel row)
     {
         ArgumentNullException.ThrowIfNull(row);

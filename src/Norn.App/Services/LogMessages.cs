@@ -23,6 +23,12 @@ internal static partial class LogMessages
     [LoggerMessage(Level = LogLevel.Information, Message = "Removed account {Account}")]
     public static partial void AccountRemoved(this ILogger logger, long account);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Notifications are unavailable, so reminders won't show: {Reason}")]
+    public static partial void NotificationsUnavailable(this ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Showing {Count} reminder(s){Grouped}")]
+    public static partial void ShowingReminders(this ILogger logger, int count, string grouped);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Updated account {Account} (user name changed: {UserNameChanged}, password changed: {PasswordChanged})")]
     public static partial void AccountUpdated(this ILogger logger, long account, bool userNameChanged, bool passwordChanged);
 

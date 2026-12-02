@@ -46,12 +46,24 @@ public partial class App : Application
         };
         NetworkChange.NetworkAvailabilityChanged += onNetwork;
 
+        // Reminders (design: "Reminders"): register for notifications before anything else reads
+        // how Norn was launched, since clicking a reminder can be what launched it.
+        var notifier = new ReminderNotifier();
+        notifier.Register();
+        var launchedBy = ReminderNotifier.FromLaunch();
+
         var viewModel = new MainViewModel(store, accounts, scheduler, TimeProvider.System);
         _window = new MainWindow(viewModel);
+        var window = _window;
+        var reminders = new ReminderService(store, window.DispatcherQueue, TimeProvider.System, notifier);
+        viewModel.ListsChanged += (_, _) => reminders.Refresh(); // tasks changed: reschedule
+        notifier.Invoked += (_, action) => window.DispatcherQueue.TryEnqueue(() => _ = HandleReminderAsync(action, window, viewModel, reminders, notifier));
         _window.Closed += (_, _) =>
         {
             // Order matters: stop UI updates first, then the scheduler, then the connections.
             viewModel.Detach();
+            reminders.Dispose();
+            notifier.Dispose();
             NetworkChange.NetworkAvailabilityChanged -= onNetwork;
             // Cancel a sync in progress and wait (briefly) for it to stop before closing the
             // database it writes to.
@@ -61,8 +73,27 @@ public partial class App : Application
             AppLog.For("Norn").Closing();
             AppLog.Stop();
         };
+        // The first reminder check waits for the startup sync (or a minute, offline): a reminder
+        // set on another device while Norn was closed only arrives with it, and checking first
+        // would mark its time as already checked.
+        var remindersStarted = false;
+        var fallback = window.DispatcherQueue.CreateTimer();
+        void StartReminders()
+        {
+            if (remindersStarted) return;
+            remindersStarted = true;
+            fallback.Stop();
+            reminders.Start();
+        }
+        scheduler.Completed += (_, _) => window.DispatcherQueue.TryEnqueue(StartReminders);
+        fallback.Interval = TimeSpan.FromMinutes(1);
+        fallback.IsRepeating = false;
+        fallback.Tick += (_, _) => StartReminders();
+        fallback.Start();
+
         _window.Activate();
         scheduler.Start();
+        if (launchedBy is not null) _ = HandleReminderAsync(launchedBy, window, viewModel, reminders, notifier);
 
         // CI smoke test (NORN_SMOKE_TEST=1): render, then exit 0. A crash on the way exits
         // non-zero, which is what catches Native AOT problems a clean build doesn't.
@@ -76,6 +107,28 @@ public partial class App : Application
                 _window.Close();
             };
             timer.Start();
+        }
+    }
+
+    /// <summary>A reminder's body or button was clicked (on the UI thread).</summary>
+    private static async Task HandleReminderAsync(
+        ReminderAction action, MainWindow window, MainViewModel viewModel, ReminderService reminders, ReminderNotifier notifier)
+    {
+        switch (action.Action)
+        {
+            case "open" when action.Uid is { } uid:
+                window.ShowTask(uid);
+                break;
+            case "today":
+                window.ShowToday();
+                break;
+            case "complete" when action.Uid is { } uid:
+                if (await viewModel.CompleteFromReminderAsync(uid)) await notifier.RemoveAsync(uid);
+                break;
+            case "snooze" when action.Uid is { } uid:
+                reminders.Snooze(uid, action.SnoozeMinutes);
+                break;
+            // "dismiss": nothing to do; the reminder has fired and won't again.
         }
     }
 }

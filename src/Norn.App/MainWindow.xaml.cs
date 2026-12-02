@@ -198,6 +198,36 @@ public sealed partial class MainWindow : Window
 
     private void OnSettingsClick(object sender, RoutedEventArgs e) => ShowSettings();
 
+    // ---- Reminders ----
+
+    /// <summary>Brings the window to the front (a reminder was clicked), restoring it if minimized.</summary>
+    public void BringToFront()
+    {
+        if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } presenter)
+            presenter.Restore();
+        AppWindow.Show();
+        Activate();
+    }
+
+    /// <summary>Opens a task from its reminder: its list, with the task selected in the detail pane.</summary>
+    public void ShowTask(string uid)
+    {
+        BringToFront();
+        if (ViewModel.FindTask(uid) is not { } task) return;
+        SearchBox.Text = "";
+        Display(new TaskView.List(task.ListId));
+        ViewModel.OpenDetail(task.ItemId);
+        ReselectDetailRow();
+    }
+
+    /// <summary>The grouped "missed while closed" reminder opens Today.</summary>
+    public void ShowToday()
+    {
+        BringToFront();
+        SearchBox.Text = "";
+        Display(new TaskView.Smart(SmartList.Today));
+    }
+
     /// <summary>The Settings button's selected look, like a sidebar item's: a highlight and the accent bar.</summary>
     private void ShowSettingsSelected(bool selected)
     {

@@ -334,6 +334,21 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 
 - Closing the window keeps Norn in the system tray. An optional startup task launches it minimized.
 - Reminders use Windows App SDK app notifications, with Complete and Snooze actions.
+
+**Reminders** (slice 1, Dec 2, 2026: showing them; editing comes next). Code: `Reminders`, `TaskAlarm`, `PimStore.GetReminders`, `ReminderService`, `ReminderNotifier`, `ReminderState`.
+
+- **What counts.** DISPLAY and AUDIO VALARMs of open tasks, both shown as a notification. A trigger can be relative to the start (the default) or due date (`RELATED=END`, which is what Tasks.org writes), or a fixed time. EMAIL and PROCEDURE alarms aren't Norn's to send. Apple's location alarms are kept but never fire. REPEAT and DURATION are ignored, since snoozing does that job.
+- **When.** Stored as written (`alarms` table, migration 7; backfilled by re-parsing) and worked out at run time in the local zone, so floating times and daylight saving come out right. A date-only start or due date counts as 9:00 (`Reminders.DateOnlyTime`), so "30 minutes before" a task due Friday fires at 8:30 on Friday. A reminder relative to a date the task doesn't have never fires.
+- **Each fires once.** Norn remembers when it last checked (`reminders.json` next to the database). Each check shows what came due since then, and sets a timer for the next one, or for at most 5 minutes, so sleep and clock changes catch up. On a first run it starts from now, so a new install doesn't replay old reminders.
+- **Missed while closed** (decided Dec 2, 2026): shown at start. The first check waits for the startup sync, or for a minute when offline, so a reminder set on another device meanwhile isn't skipped. More than 3 are grouped into one notification ("4 reminders while Norn was closed") that opens Today.
+- **The notification:**
+  - The title, then "Due today, 5:00 PM · List".
+  - A snooze choice: 5 minutes, 15 minutes (the default), 1 hour or 1 day.
+  - **Complete**, **Snooze** and **Dismiss** buttons, in the Reminder scenario, so it stays on screen until acted on.
+  - Clicking the body opens the task in its list. Complete is recorded in undo like ticking the task, and takes the notification away.
+- **Kept in Norn only** (decided Dec 2, 2026). Dismissing or snoozing never edits the task: no ACKNOWLEDGED or X-MOZ-LASTACK, no sync traffic, no conflicts. Snoozes live in `reminders.json`. A snooze for a task completed or deleted since is dropped.
+- **No package needed.** App notifications work unpackaged: Norn registers its own activator, and clicking a notification launches Norn if it isn't running. That corrects ADR 0005's assumption; MSIX is still needed for the startup task and an icon. Until then notifications show Windows' generic app icon.
+- **Not yet:** adding or editing reminders (the detail pane, and quick add's `!`), and removing a reminder's notification when the task is completed in Norn itself.
 - Apple Reminders' location alarms (`X-APPLE-PROXIMITY`) carry a placeholder trigger, `19760401T005545Z`. Norn keeps these alarms but never schedules them, so they never show up as a reminder from 1976. Known issue: when Norn saves such a task, Ical.Net escapes the comma in the alarm's `geo:` URI, which may break the location for Apple Reminders. It's accepted and tracked in `tests/Norn.Sync.Tests/Fidelity/KnownLosses.cs`.
 - Optional later: a taskbar jump list ("New task"), a Windows widget, and a global hotkey for quick add.
 - Light, dark and high-contrast themes follow the system.

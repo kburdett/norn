@@ -45,6 +45,9 @@ public sealed record TaskFields(
 
     /// <summary>A place name or address (LOCATION), if another app wrote one.</summary>
     public string? Location { get; init; }
+
+    /// <summary>The reminders Norn can show (display and audio VALARMs with a usable trigger).</summary>
+    public IReadOnlyList<Tasks.TaskAlarm> Alarms { get; init; } = [];
 }
 
 /// <summary>One CalDAV resource, parsed.</summary>
@@ -98,7 +101,41 @@ public static class IcsItemParser
                 ? new Tasks.GeoPoint(geo.Latitude, geo.Longitude)
                 : null,
             Location = string.IsNullOrWhiteSpace(todo.Location) ? null : todo.Location,
+            Alarms = ReadAlarms(todo),
         };
+    }
+
+    /// <summary>
+    /// The task's reminders. Email and procedure alarms aren't Norn's to send, and Apple's location
+    /// alarms (X-APPLE-PROXIMITY, with a placeholder trigger in 1976) never fire by time. REPEAT and
+    /// DURATION (repeat the alarm) aren't used: a snooze does that job.
+    /// </summary>
+    private static List<Tasks.TaskAlarm> ReadAlarms(Todo todo)
+    {
+        var alarms = new List<Tasks.TaskAlarm>();
+        foreach (var alarm in todo.Alarms)
+        {
+            var action = string.IsNullOrEmpty(alarm.Action) ? "DISPLAY" : alarm.Action.ToUpperInvariant();
+            if (action is not ("DISPLAY" or "AUDIO") || alarm.Trigger is not { } trigger) continue;
+            if (alarm.Properties.ContainsKey("X-APPLE-PROXIMITY")) continue;
+            try
+            {
+                if (trigger.IsRelative && trigger.Duration is { } duration)
+                {
+                    var related = string.Equals(trigger.Related, "END", StringComparison.OrdinalIgnoreCase) ? "END" : "START";
+                    alarms.Add(new Tasks.TaskAlarm(related, (long)duration.ToTimeSpanUnspecified().TotalSeconds, null, action));
+                }
+                else if (trigger.DateTime is { } at && ToUtc(at) is { } utc && at.Value.Year >= 1980)
+                {
+                    alarms.Add(new Tasks.TaskAlarm(null, null, utc, action));
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or FormatException or OverflowException)
+            {
+                // A trigger Ical.Net can't turn into a time: skip that reminder, keep the task.
+            }
+        }
+        return alarms;
     }
 
     private static bool IsSeriesCompletedEarly(Todo todo)
