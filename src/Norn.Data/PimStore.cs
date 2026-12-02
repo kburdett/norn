@@ -79,6 +79,9 @@ public sealed record StoredTask(
 
     /// <summary>The task has coordinates (GEO) or a place name (LOCATION).</summary>
     public bool HasLocation { get; init; }
+
+    /// <summary>When the task was completed (ISO 8601 UTC), if it is.</summary>
+    public string? CompletedUtc { get; init; }
 }
 
 /// <summary>A task list for the sidebar: its account, name, color and open-task count.</summary>
@@ -440,7 +443,7 @@ public sealed partial class PimStore : IDisposable
         SELECT COALESCE(c.display_name, c.href), t.summary, t.status, t.priority, t.due, t.dtstart, t.rrule,
                t.parent_uid, i.uid, COALESCE(t.categories, ''), i.parse_error, i.local_state, t.due_utc, i.collection_id, t.dtstart_utc,
                i.id, COALESCE(t.completed_early, 0), c.read_only, EXISTS (SELECT 1 FROM conflict_copies cc WHERE cc.item_id = i.id), c.color,
-               t.geo_lat IS NOT NULL OR t.location IS NOT NULL
+               t.geo_lat IS NOT NULL OR t.location IS NOT NULL, t.completed_utc
         """;
 
     private static List<StoredTask> ReadTasks(SqliteCommand command)
@@ -464,6 +467,7 @@ public sealed partial class PimStore : IDisposable
                 HasConflictCopy = reader.GetInt64(18) != 0,
                 ListColor = NullableString(reader, 19),
                 HasLocation = !reader.IsDBNull(20) && reader.GetInt64(20) != 0,
+                CompletedUtc = NullableString(reader, 21),
             });
         }
         return tasks;

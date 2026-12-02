@@ -113,6 +113,13 @@ public sealed partial class AccountsService : IDisposable
     public Task DeleteTaskAsync(long itemId) =>
         RunAsync(() => Edit(() => _writer.DeleteTask(itemId)));
 
+    /// <summary>Deletes several tasks (each with its subtasks), as "Delete completed" does.</summary>
+    public Task DeleteTasksAsync(IReadOnlyList<long> itemIds) =>
+        RunAsync(() => Edit(() =>
+        {
+            foreach (var itemId in itemIds) _writer.DeleteTask(itemId);
+        }));
+
     /// <summary>Moves a task and its subtasks to another list of the same account.</summary>
     public Task MoveTaskAsync(long itemId, long targetListId) =>
         RunAsync(() => Edit(() => _writer.MoveTask(itemId, targetListId)));

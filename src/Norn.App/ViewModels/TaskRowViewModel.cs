@@ -7,7 +7,7 @@ using Norn.Data;
 namespace Norn.App.ViewModels;
 
 /// <summary>One row in the task list (read-only in M2).</summary>
-public sealed partial class TaskRowViewModel
+public sealed partial class TaskRowViewModel : TaskListRow
 {
     private const double IndentPerLevel = 28;
 

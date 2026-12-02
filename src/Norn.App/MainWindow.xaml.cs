@@ -294,6 +294,21 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async void OnTaskListKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
     {
+        if (TaskList.SelectedItem is CompletedHeaderRow header)
+        {
+            switch (e.Key)
+            {
+                case Windows.System.VirtualKey.Space or Windows.System.VirtualKey.Enter:
+                    e.Handled = true;
+                    ToggleCompletedSection();
+                    break;
+                case Windows.System.VirtualKey.Delete when header.CanDelete:
+                    e.Handled = true;
+                    await ConfirmAndDeleteCompletedAsync(header);
+                    break;
+            }
+            return;
+        }
         if (TaskList.SelectedItem is not TaskRowViewModel row) return;
         switch (e.Key)
         {
@@ -311,6 +326,44 @@ public sealed partial class MainWindow : Window
                 DetailTitle.Focus(FocusState.Keyboard);
                 break;
         }
+    }
+
+    // ---- Completed section ----
+
+    private void OnCompletedToggleClick(object sender, RoutedEventArgs e) => ToggleCompletedSection();
+
+    /// <summary>Expands or collapses the section, keeping keyboard focus on its header.</summary>
+    private void ToggleCompletedSection()
+    {
+        ViewModel.ToggleCompletedSection();
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            var header = ViewModel.Tasks.OfType<CompletedHeaderRow>().FirstOrDefault();
+            if (header is not null && TaskList.ContainerFromItem(header) is Control container) container.Focus(FocusState.Keyboard);
+        });
+    }
+
+    private async void OnDeleteCompletedClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is CompletedHeaderRow header) await ConfirmAndDeleteCompletedAsync(header);
+    }
+
+    /// <summary>Asks first, with the count: the deletes reach the server (undo puts them back).</summary>
+    private async Task ConfirmAndDeleteCompletedAsync(CompletedHeaderRow header)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot,
+            Title = "Delete completed tasks?",
+            Content = (header.Deletable == 1 ? "1 completed task" : $"{header.Deletable} completed tasks")
+                + $" in “{ViewModel.Heading}” will be deleted here and on the server. Open tasks aren't touched.",
+            PrimaryButtonText = "Delete",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        await ViewModel.DeleteCompletedAsync();
+        TaskList.Focus(FocusState.Keyboard);
     }
 
     /// <summary>Ctrl+1 … Ctrl+9: the sidebar's first nine entries (smart lists, then lists, then categories).</summary>
@@ -433,7 +486,7 @@ public sealed partial class MainWindow : Window
         try
         {
             TaskList.SelectedItem = ViewModel.Detail is { } detail
-                ? ViewModel.Tasks.FirstOrDefault(t => t.ItemId == detail.ItemId)
+                ? ViewModel.Tasks.OfType<TaskRowViewModel>().FirstOrDefault(t => t.ItemId == detail.ItemId)
                 : null;
         }
         finally
@@ -760,7 +813,7 @@ public sealed partial class MainWindow : Window
     private void OnEdited(object? sender, long itemId)
     {
         var tasks = ViewModel.Tasks;
-        var row = tasks.FirstOrDefault(t => t.ItemId == itemId)
+        var row = tasks.OfType<TaskRowViewModel>().FirstOrDefault(t => t.ItemId == itemId)
             ?? (tasks.Count == 0 ? null : tasks[Math.Min(_editedIndex, tasks.Count - 1)]);
         if (row is null) return;
 

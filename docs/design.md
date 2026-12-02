@@ -262,6 +262,11 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 
 *Delete, move and keyboard, implemented in M3:*
 
+- **Completed tasks** (implemented Dec 2, 2026; `CompletedSection`, `CompletedHeaderRow`) go to a "Completed (n)" section at the bottom of each list, newest completion first. It's collapsed by default; its chevron, or Space or Enter on its header, expands it, and the state is remembered for each list (`settings.json`).
+  - **Whole trees move.** A tree moves to the section only when every task in it is done, so an open subtask is never hidden, and a done subtask stays under its open parent until the parent is done.
+  - **Series ended early** by another app stay with the open tasks: they need a decision.
+  - **Smart lists, categories and search** are unchanged: the first two show open tasks only, and search finds completed ones too (dimmed).
+  - **Delete completed** in the header (or Delete on it) deletes the list's done tasks, after a dialog with the count (Cancel is the default). That applies only to the list shown (decided Dec 2, 2026). It removes every done task whose subtasks are all done, including done subtasks of open tasks, so it never takes an open task with it. One undo entry puts them all back.
 - **Delete** from the detail pane ("Delete task") or with the Delete key on a selected task. A dialog asks first (Cancel is the default), since the delete reaches the server. Subtasks at any depth are deleted too, as Tasks.org does; the dialog says how many. Focus moves to the task now in its place.
 - **Move** with the pane's List picker, to another list of the same account (CalDAV moves between accounts aren't supported). Subtasks move along, because RELATED-TO only links tasks within one list.
 - **Keys:**
@@ -429,6 +434,12 @@ Finish milestones M1 through M4 for tasks before starting any other module. Each
 | **Mail** | IMAP/SMTP via MailKit. Separate `mail.db`. |
 
 M4 is the target: once it's met, Norn replaces Thunderbird for tasks on Windows. Calendar, contacts and mail follow in that order.
+
+### Backlog (added Dec 2, 2026)
+
+- ~~**Completed tasks**~~: done; see "Task views".
+- **Map provider setting:** OpenStreetMap, Google Maps, Bing Maps or Apple Maps, for the location map button and for street addresses in notes. Google is the current default.
+- **Edit account details** from the settings page, with a "Test connection" button.
 
 ### Decisions (Nov 27, 2026)
 

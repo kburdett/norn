@@ -1,0 +1,50 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace Norn.App.ViewModels;
+
+/// <summary>A row in the task list: a task, or the header of the completed section.</summary>
+public abstract class TaskListRow;
+
+/// <summary>
+/// The completed section's header at the bottom of a list (design: "Completed tasks"): shows how
+/// many, expands or collapses the section, and deletes the list's completed tasks.
+/// </summary>
+public sealed class CompletedHeaderRow(int count, int deletable, bool isExpanded, bool canDelete) : TaskListRow
+{
+    /// <summary>Completed trees shown in the section (tasks, subtasks included).</summary>
+    public int Count { get; } = count;
+
+    /// <summary>How many tasks "Delete completed" removes (subtasks included).</summary>
+    public int Deletable { get; } = deletable;
+
+    public bool IsExpanded { get; } = isExpanded;
+
+    public bool CanDelete { get; } = canDelete && deletable > 0;
+
+    public string Title => $"Completed ({Count})";
+
+    /// <summary>Chevron: down when expanded, right when collapsed.</summary>
+    public string Glyph => IsExpanded ? "" : "";
+
+    public string ToggleName => (IsExpanded ? "Hide " : "Show ") + Title;
+
+    public string ToggleTip => IsExpanded ? "Hide completed tasks" : "Show completed tasks";
+
+    public string DeleteTip => CanDelete ? "Delete this list's completed tasks" : "This list is read-only";
+
+    /// <summary>What screen readers announce for the row.</summary>
+    public override string ToString() => $"{Title}, {(IsExpanded ? "expanded" : "collapsed")}";
+}
+
+/// <summary>Picks the task row or the completed header template.</summary>
+public sealed partial class TaskRowTemplateSelector : DataTemplateSelector
+{
+    public DataTemplate? TaskTemplate { get; set; }
+
+    public DataTemplate? HeaderTemplate { get; set; }
+
+    protected override DataTemplate? SelectTemplateCore(object item) => item is CompletedHeaderRow ? HeaderTemplate : TaskTemplate;
+
+    protected override DataTemplate? SelectTemplateCore(object item, DependencyObject container) => SelectTemplateCore(item);
+}

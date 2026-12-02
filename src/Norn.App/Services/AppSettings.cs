@@ -22,6 +22,9 @@ public sealed class AppSettings
     /// <summary>Also log each HTTP request (method, host, path, status, time). Off by default.</summary>
     public bool VerboseLogging { get; set; }
 
+    /// <summary>Lists whose completed section is expanded (collapsed by default).</summary>
+    public List<long> ExpandedCompletedLists { get; set; } = [];
+
     private static string FilePath => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(AppPaths.Database)) ?? ".", "settings.json");
 
     /// <summary>The saved settings, or defaults if there are none (or the file can't be read).</summary>

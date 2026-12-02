@@ -78,7 +78,7 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<TaskListViewModel> Lists { get; } = [];
 
     /// <summary>The selected list's tasks, subtasks under their parents.</summary>
-    public ObservableCollection<TaskRowViewModel> Tasks { get; } = [];
+    public ObservableCollection<TaskListRow> Tasks { get; } = [];
 
     public AccountsService Accounts { get; }
 
@@ -154,16 +154,26 @@ public sealed partial class MainViewModel : ObservableObject
         if (view is not TaskView.Search) _viewBeforeSearch = view;
         var now = _clock.GetLocalNow();
         var culture = CultureInfo.CurrentCulture;
-        var rows = new List<TaskRowViewModel>();
+        var rows = new List<TaskListRow>();
+        _deletableCompleted = [];
 
         switch (view)
         {
             case TaskView.List(var listId):
             {
+                // Finished trees go to a collapsible section at the bottom (design: "Completed tasks").
                 var list = Lists.FirstOrDefault(l => l.Id == listId);
                 var tasks = _store.GetTasks(listId);
-                foreach (var (task, depth) in TaskTree.Flatten(tasks, t => t.Uid, t => t.ParentUid))
-                    rows.Add(new TaskRowViewModel(task, depth, now, culture));
+                var split = CompletedSection.Split(tasks, t => t.Uid, t => t.ParentUid, t => !NeedsDoing(t), t => t.CompletedUtc);
+                foreach (var (task, depth) in split.Open) rows.Add(new TaskRowViewModel(task, depth, now, culture));
+                if (split.Completed.Count > 0 || split.Deletable.Count > 0)
+                {
+                    var expanded = AppSettings.Current.ExpandedCompletedLists.Contains(listId);
+                    _deletableCompleted = split.Deletable;
+                    var removed = split.Deletable.Sum(t => 1 + _store.CountSubtasks(t.ItemId));
+                    rows.Add(new CompletedHeaderRow(split.Completed.Count(r => r.Depth == 0), removed, expanded, list is { IsReadOnly: false }));
+                    if (expanded) foreach (var (task, depth) in split.Completed) rows.Add(new TaskRowViewModel(task, depth, now, culture));
+                }
                 var openCount = tasks.Count(IsOpen);
                 Heading = list?.Name ?? "Tasks";
                 Subheading = $"{openCount} open" + (tasks.Count > openCount ? $", {tasks.Count - openCount} completed" : "")
@@ -232,16 +242,45 @@ public sealed partial class MainViewModel : ObservableObject
         else if (CurrentView is TaskView.Search && _viewBeforeSearch is { } previous) Show(previous);
     }
 
-    private static void ShowMixed(List<TaskRowViewModel> rows, IEnumerable<StoredTask> tasks, DateTimeOffset now, CultureInfo culture)
+    private static void ShowMixed(List<TaskListRow> rows, IEnumerable<StoredTask> tasks, DateTimeOffset now, CultureInfo culture)
     {
         foreach (var task in tasks) rows.Add(new TaskRowViewModel(task, 0, now, culture, showList: true));
+    }
+
+    // ---- Completed section (design: "Completed tasks") ----
+
+    /// <summary>What "Delete completed" removes from the list shown (each with its subtasks, all done).</summary>
+    private IReadOnlyList<StoredTask> _deletableCompleted = [];
+
+    /// <summary>Expands or collapses the list's completed section; remembered per list.</summary>
+    public void ToggleCompletedSection()
+    {
+        if (CurrentView is not TaskView.List(var listId)) return;
+        var expanded = AppSettings.Current.ExpandedCompletedLists;
+        if (!expanded.Remove(listId)) expanded.Add(listId);
+        AppSettings.Current.Save();
+        Show(CurrentView);
+    }
+
+    /// <summary>Deletes the shown list's completed tasks (one undo entry puts them all back).</summary>
+    public async Task DeleteCompletedAsync()
+    {
+        if (CurrentView is not TaskView.List || _deletableCompleted.Count == 0) return;
+        var tops = _deletableCompleted.Select(t => t.ItemId).ToList();
+        var before = tops.SelectMany(id => _store.Snapshot(id, withSubtasks: true)).ToList();
+        if (await EditAsync(tops[0], "Couldn't delete the completed tasks", _ => Accounts.DeleteTasksAsync(tops), fromList: false))
+        {
+            if (Detail is { } pane && _store.GetTaskDetail(pane.ItemId) is null) Detail = null;
+            var listName = Heading;
+            Record($"Deleted {Count(before.Count, "completed task")} from “{listName}”", tops[0], () => Accounts.RestoreDeletedAsync(before));
+        }
     }
 
     /// <summary>
     /// Puts <paramref name="rows"/> in <see cref="Tasks"/> by replacing items in place rather
     /// than clearing it, so the list keeps its scroll position when it refreshes after an edit.
     /// </summary>
-    private void ReplaceRows(List<TaskRowViewModel> rows)
+    private void ReplaceRows(List<TaskListRow> rows)
     {
         for (var i = 0; i < rows.Count; i++)
         {

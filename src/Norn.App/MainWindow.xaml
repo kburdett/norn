@@ -149,7 +149,31 @@
         <ListView x:Name="TaskList" Grid.Row="3" Grid.ColumnSpan="2" Margin="-12,12,-12,0" SelectionMode="Single"
                   PreviewKeyDown="OnTaskListKeyDown"
                   SelectionChanged="OnTaskSelectionChanged" ItemsSource="{x:Bind ViewModel.Tasks}" AutomationProperties.Name="Tasks">
-          <ListView.ItemTemplate>
+          <ListView.ItemTemplateSelector>
+            <vm:TaskRowTemplateSelector>
+              <!-- The completed section's header (design: "Completed tasks"): Space or Enter on the
+                   row, or its chevron, expands it; "Delete completed" clears the list's done tasks. -->
+              <vm:TaskRowTemplateSelector.HeaderTemplate>
+                <DataTemplate x:DataType="vm:CompletedHeaderRow">
+                  <Grid MinHeight="44" Margin="0,8,0,0" ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button Click="OnCompletedToggleClick" Background="Transparent" BorderThickness="0" Padding="4,6"
+                            HorizontalAlignment="Left" ToolTipService.ToolTip="{x:Bind ToggleTip}"
+                            AutomationProperties.Name="{x:Bind ToggleName}">
+                      <StackPanel Orientation="Horizontal" Spacing="10">
+                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="12" />
+                        <TextBlock Text="{x:Bind Title}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                      </StackPanel>
+                    </Button>
+                    <HyperlinkButton Grid.Column="1" Content="Delete completed" Click="OnDeleteCompletedClick"
+                                     IsEnabled="{x:Bind CanDelete}" ToolTipService.ToolTip="{x:Bind DeleteTip}" />
+                  </Grid>
+                </DataTemplate>
+              </vm:TaskRowTemplateSelector.HeaderTemplate>
+              <vm:TaskRowTemplateSelector.TaskTemplate>
             <DataTemplate x:DataType="vm:TaskRowViewModel">
               <Grid Padding="{x:Bind Indent}" MinHeight="48" ColumnSpacing="8" Opacity="{x:Bind Opacity}">
                 <Grid.ColumnDefinitions>
@@ -202,7 +226,9 @@
                 </StackPanel>
               </Grid>
             </DataTemplate>
-          </ListView.ItemTemplate>
+              </vm:TaskRowTemplateSelector.TaskTemplate>
+            </vm:TaskRowTemplateSelector>
+          </ListView.ItemTemplateSelector>
         </ListView>
       </Grid>
 
