@@ -33,6 +33,33 @@
         </ComboBox>
       </Grid>
 
+      <!-- Windows -->
+      <TextBlock Text="Windows" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,16,0,0" />
+      <Grid Padding="16" CornerRadius="8" ColumnSpacing="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <StackPanel Spacing="2" VerticalAlignment="Center">
+          <TextBlock Text="Keep running in the notification area when closed" />
+          <TextBlock Text="Reminders and sync carry on with the window closed. Quit from the icon's menu." TextWrapping="Wrap"
+                     Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </StackPanel>
+        <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.CloseToTray, Mode=TwoWay}" AutomationProperties.Name="Keep running in the notification area when closed" />
+      </Grid>
+      <Grid Padding="16" CornerRadius="8" ColumnSpacing="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <StackPanel Spacing="2" VerticalAlignment="Center">
+          <TextBlock Text="Start Norn when you sign in" />
+          <TextBlock Text="Starts in the notification area, without opening the window, so reminders arrive from the start of the day." TextWrapping="Wrap"
+                     Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </StackPanel>
+        <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.StartWithWindows, Mode=TwoWay}" AutomationProperties.Name="Start Norn when you sign in" />
+      </Grid>
+
       <!-- Maps -->
       <TextBlock Text="Maps" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,16,0,0" />
       <Grid Padding="16" CornerRadius="8" ColumnSpacing="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">

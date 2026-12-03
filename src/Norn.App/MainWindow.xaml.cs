@@ -24,6 +24,7 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
         AppWindow.Resize(new SizeInt32(1200, 780));
+        AppWindow.SetIcon(AppPaths.Icon); // the taskbar's and Alt+Tab's
 
         // Search as you type, a moment after the typing stops.
         _searchDelay = DispatcherQueue.CreateTimer();
@@ -218,6 +219,13 @@ public sealed partial class MainWindow : Window
         Display(new TaskView.List(task.ListId));
         ViewModel.OpenDetail(task.ItemId);
         ReselectDetailRow();
+    }
+
+    /// <summary>The tray menu's "Add a task…": the window, with quick add open (once it's laid out).</summary>
+    public void ShowQuickAddFromTray()
+    {
+        BringToFront();
+        if (ViewModel.CanQuickAdd) DispatcherQueue.Run(DispatcherQueuePriority.Low, ShowQuickAdd);
     }
 
     /// <summary>The grouped "missed while closed" reminder opens Today.</summary>

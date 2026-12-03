@@ -1,5 +1,6 @@
 using System.Net.NetworkInformation;
 using Microsoft.UI.Xaml;
+using Microsoft.Windows.AppLifecycle;
 using Norn.App.Services;
 using Norn.App.ViewModels;
 using Norn.Data;
@@ -79,11 +80,53 @@ public partial class App : Application
             if (!closed) HandleReminderAsync(action, window, viewModel, reminders, notifier).Forget();
         });
         var fallback = window.DispatcherQueue.CreateTimer();
+
+        // The tray (design: "Background, reminders and Windows integration"): closing the window
+        // hides it, and Norn carries on until quit from the icon's menu (or --quit).
+        var tray = new TrayIcon(window.DispatcherQueue, AppPaths.Icon, "Norn");
+        var quitting = false;
+        void Quit()
+        {
+            if (closed) return;
+            quitting = true;
+            window.Close();
+        }
+        window.AppWindow.Closing += (_, e) =>
+        {
+            if (quitting || !settings.CloseToTray) return;
+            e.Cancel = true;
+            window.AppWindow.Hide();
+            if (settings.TrayTipShown) return;
+            settings.TrayTipShown = true;
+            settings.Save();
+            tray.ShowTip("Norn is still running", "Reminders and sync carry on. To quit, right-click Norn's icon here.");
+        };
+        tray.Invoked += (_, command) =>
+        {
+            switch (command)
+            {
+                case TrayCommand.Open: window.BringToFront(); break;
+                case TrayCommand.AddTask: window.ShowQuickAddFromTray(); break;
+                case TrayCommand.Sync: scheduler.SyncNowAsync().Forget(); break;
+                case TrayCommand.Quit: Quit(); break;
+            }
+        };
+        tray.SessionEnding += (_, _) => Quit();
+        // Launching Norn again lands here (see Program): show the window, or quit.
+        AppInstance.GetCurrent().Activated += (_, e) => window.DispatcherQueue.Run(() =>
+        {
+            if (closed) return;
+            var arguments = e.Data is Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs launch ? launch.Arguments : null;
+            if (Program.HasArgument(arguments, Program.Quit)) Quit();
+            else if (!Program.HasArgument(arguments, Program.Background)) window.BringToFront();
+        });
+
         _window.Closed += (_, _) =>
         {
             // Order matters: stop UI updates first, then the scheduler, then the connections.
             closed = true;
             fallback.Stop();
+            tray.Dispose();
             viewModel.Detach();
             reminders.Dispose();
             notifier.Dispose();
@@ -113,7 +156,8 @@ public partial class App : Application
         fallback.OnTick(StartReminders);
         fallback.Start();
 
-        _window.Activate();
+        // Started at sign-in (--background): just the tray icon, unless a reminder launched Norn.
+        if (!Program.HasArgument(Environment.CommandLine, Program.Background) || launchedBy is not null) _window.Activate();
         scheduler.Start();
         if (launchedBy is not null) HandleReminderAsync(launchedBy, window, viewModel, reminders, notifier).Forget();
 
@@ -128,7 +172,7 @@ public partial class App : Application
             timer.OnTick(() =>
             {
                 timer.Stop();
-                _window.Close();
+                Quit(); // closing would only hide it to the tray
             });
             timer.Start();
         }

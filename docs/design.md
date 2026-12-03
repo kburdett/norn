@@ -335,6 +335,20 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 - Closing the window keeps Norn in the system tray. An optional startup task launches it minimized.
 - Reminders use Windows App SDK app notifications, with Complete and Snooze actions.
 
+**The tray** (Dec 2, 2026). Code: `Program`, `TrayIcon`, `StartupRegistration`, and the wiring in `App.OnLaunched`.
+
+- **One Norn per database.** `Program.Main` replaces WinUI's generated Main (`DISABLE_XAML_GENERATED_MAIN`). It registers with `AppInstance.FindOrRegisterForKey`, keyed by a hash of the database's full path, so a test database (`NORN_DB`) runs beside the real one.
+  - **A second launch** passes the launch to the running Norn (`RedirectActivationToAsync`, waited on from another thread so the STA thread isn't blocked), lets it take the foreground, and exits.
+  - **The running Norn** shows its window. It quits for `--quit`, and does nothing for `--background`.
+  - **`--quit` with nothing running** starts nothing. Scripts and UI tests end Norn this way, since closing the window only hides it.
+- **The icon.** `Shell_NotifyIcon`, version 4, with a hidden window of its own for the icon's messages. It's a top-level window, since a message-only window doesn't hear Explorer's `TaskbarCreated`; the icon is put back after Explorer restarts. Not WinUI's window subclassed: that needs comctl32 v6, which Norn's manifest doesn't load.
+  - A click (or Enter on the focused icon) opens Norn.
+  - A right-click opens a menu: **Open Norn** (the default), **Add a task…** (the window with quick add open), **Sync now**, and **Quit Norn**. Commands run queued on the UI thread, never inside the menu's own message loop.
+  - The menu is Win32's, so it's light even in dark mode. Dark menus need undocumented uxtheme calls; not done.
+- **Closing** (`AppWindow.Closing`) hides the window when **Keep running in the notification area** is on (the default; `CloseToTray`). The first time, a tip explains that Norn is still running and how to quit (`TrayTipShown`). Quit Norn closes the window for real, which runs the usual shutdown and removes the icon. So does Windows signing out (`WM_ENDSESSION`), since nothing queued would run then.
+- **Start Norn when you sign in** (off by default): a `Norn` value under `HKCU\…\CurrentVersion\Run`, `"<exe>" --background`. Norn then starts with only the tray icon, unless a reminder launched it. The registry is the record, not `settings.json`: the switch reads it, and counts the entry as off if Windows' Startup apps page turned it off (`StartupApproved\Run`). Turning it on in Norn clears that. With an MSIX package (M4), this becomes the package's startup task.
+- **Icon** (placeholder): a teal rounded square with the rune ᚾ (*naudiz*, "N"), drawn as two strokes so it reads at 16 px. `Assets\Norn.ico` holds PNGs at 16–256 px. It's built into the exe (`ApplicationIcon`, for Explorer) and also copied beside it, since the tray and `AppWindow.SetIcon` load it by path.
+
 **Reminders** (Dec 2, 2026: showing them, then editing them). Code: `Reminders`, `TaskAlarm`, `ReminderText`, `TaskEdits.SetReminders`, `PimStore.GetReminders`, `ReminderService`, `ReminderNotifier`, `ReminderState`.
 
 - **What counts.** DISPLAY and AUDIO VALARMs of open tasks, both shown as a notification. A trigger can be relative to the start (the default) or due date (`RELATED=END`, which is what Tasks.org writes), or a fixed time. EMAIL and PROCEDURE alarms aren't Norn's to send. Apple's location alarms are kept but never fire. REPEAT and DURATION are ignored, since snoozing does that job.
@@ -397,6 +411,7 @@ Todoist's sections (`/`) and assignees (`+`) have no CalDAV equivalent and aren'
 *Implemented (Dec 2, 2026):* the Settings button at the bottom of the sidebar opens a settings page in the task view's place (`SettingsPage`, `SettingsViewModel`). Changes apply and save at once to `settings.json` next to the database (`AppSettings`).
 
 - **Sync:** how often background syncs run (5, 15, 30 or 60 minutes; 15 by default). A change applies straight away (`SyncScheduler.ChangeInterval`). `NORN_SYNC_INTERVAL_SECONDS` still overrides it for testing, and the page says so when it's set.
+- **Windows** (Dec 2, 2026): **Keep running in the notification area when closed** (on by default) and **Start Norn when you sign in** (off). See "The tray".
 - **Maps** (Dec 2, 2026): which website opens a task's location and the street addresses in notes: Google Maps (the default), OpenStreetMap, Bing Maps or Apple Maps (`MapProvider`, `MapLinks`). Coordinates open with a pin; addresses and place names open a search. The open detail pane picks up a change when the page closes.
 - **Accounts:** each account with its list count and unsynced changes, and **Add account** in the section's header. Edit and Remove are icon buttons (pencil, bin), named for the account for screen readers.
   - **Edit…** (Dec 2, 2026; `EditAccountDialog`, `AccountsService.UpdateAccountAsync`) changes the display name, user name and password; a blank password keeps the saved one. The server is shown but can't change: a different server is a different account.

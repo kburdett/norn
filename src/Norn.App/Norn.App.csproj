@@ -29,7 +29,16 @@
     <!-- Native AOT turns EventSource off by default; Norn's logs also go to an EventSource, so a
          trace tool (PerfView, dotnet-trace) can watch live. Costs size, not speed, when unwatched. -->
     <EventSourceSupport>true</EventSourceSupport>
+    <!-- Program.cs is the entry point: it keeps Norn to one instance per database first. -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <!-- A placeholder until Norn has a designed icon. -->
+    <ApplicationIcon>Assets\Norn.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Also loose beside the exe: the tray icon and the window load it by path. -->
+    <Content Include="Assets\Norn.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" />

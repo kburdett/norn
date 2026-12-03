@@ -15,6 +15,9 @@ internal static class AppPaths
     public static string Database =>
         Environment.GetEnvironmentVariable("NORN_DB") is { Length: > 0 } path ? path : Path.Combine(Root, "pim.db");
 
+    /// <summary>Norn's icon, beside the executable (also built into it, for Explorer).</summary>
+    public static string Icon => Path.Combine(AppContext.BaseDirectory, "Assets", "Norn.ico");
+
     /// <summary>
     /// The sync interval: the settings page's choice (15 minutes by default), unless
     /// <c>NORN_SYNC_INTERVAL_SECONDS</c> overrides it (for testing).

@@ -26,6 +26,12 @@ public sealed class AppSettings
     [JsonConverter(typeof(JsonStringEnumConverter<Norn.Core.Tasks.MapProvider>))]
     public Norn.Core.Tasks.MapProvider MapProvider { get; set; }
 
+    /// <summary>Closing the window leaves Norn running in the notification area (on by default), so reminders and sync carry on.</summary>
+    public bool CloseToTray { get; set; } = true;
+
+    /// <summary>Whether the "Norn is still running" tip has been shown (it's shown the first time the window is closed to the tray).</summary>
+    public bool TrayTipShown { get; set; }
+
     /// <summary>Lists whose completed section is expanded (collapsed by default).</summary>
     public List<long> ExpandedCompletedLists { get; set; } = [];
 

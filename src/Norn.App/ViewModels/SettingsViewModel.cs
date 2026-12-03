@@ -80,7 +80,29 @@ public sealed partial class SettingsViewModel : ObservableObject
         IntervalIndex = chosen >= 0 ? chosen : 1; // 15 minutes if the file holds something else
         VerboseLogging = settings.VerboseLogging;
         MapIndex = (int)settings.MapProvider;
+        CloseToTray = settings.CloseToTray;
+        StartWithWindows = StartupRegistration.IsEnabled;
         Refresh();
+    }
+
+    /// <summary>Closing the window leaves Norn running in the notification area.</summary>
+    [ObservableProperty]
+    public partial bool CloseToTray { get; set; }
+
+    partial void OnCloseToTrayChanged(bool value)
+    {
+        if (value == _settings.CloseToTray) return;
+        _settings.CloseToTray = value;
+        _settings.Save();
+    }
+
+    /// <summary>Windows starts Norn (in the background) at sign-in. Read from, and written to, the registry.</summary>
+    [ObservableProperty]
+    public partial bool StartWithWindows { get; set; }
+
+    partial void OnStartWithWindowsChanged(bool value)
+    {
+        if (value != StartupRegistration.IsEnabled) StartupRegistration.Set(value);
     }
 
     /// <summary>The map provider, as an index in <see cref="Norn.Core.Tasks.MapProvider"/>'s order.</summary>
