@@ -511,6 +511,7 @@ M4 is the target: once it's met, Norn replaces Thunderbird for tasks on Windows.
 - ~~**Completed tasks**~~: done; see "Task views".
 - ~~**Map provider setting**~~: done; see "Settings and diagnostics".
 - ~~**Edit account details**~~: done; see "Settings and diagnostics".
+- **CalDAV server compatibility** (parked): diagnostics, quirk profiles in the unit tests, and an on-demand live matrix against Nextcloud, Baïkal, Radicale, Stalwart and Cyrus. See [Proposal 1](proposals/0001-caldav-server-compatibility.md).
 
 ### Decisions (Nov 27, 2026)
 
