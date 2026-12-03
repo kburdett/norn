@@ -68,9 +68,25 @@
                            Text="{x:Bind ViewModel.QuickAddText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                            KeyDown="OnQuickAddKeyDown" AutomationProperties.Name="Add a task"
                            AutomationProperties.HelpText="{x:Bind ViewModel.QuickAddPreview, Mode=OneWay}" />
-                  <TextBlock Text="{x:Bind local:Bind.Or(ViewModel.QuickAddPreview, 'Dates (fri 5pm), repeats (every mon), #List, %Category, p1–p4, {start}, reminders (!30m)'), Mode=OneWay}"
-                             TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
-                             Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+                  <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{x:Bind local:Bind.Or(ViewModel.QuickAddPreview, 'Dates (fri 5pm), repeats (every mon), #List, %Category, p1–p4, {start}, reminders (!30m)'), Mode=OneWay}"
+                               TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+                    <!-- Syntax help: stays open between uses (AppSettings.QuickAddHelpOpen); F1 in the box too. -->
+                    <ToggleButton x:Name="QuickAddHelpButton" Grid.Column="1" Padding="6,2" MinHeight="0" VerticalAlignment="Center"
+                                  Background="Transparent" BorderThickness="0" IsTabStop="False"
+                                  Checked="OnQuickAddHelpToggled" Unchecked="OnQuickAddHelpToggled"
+                                  ToolTipService.ToolTip="Syntax help (F1)" AutomationProperties.Name="Syntax help">
+                      <FontIcon Glyph="&#xE897;" FontSize="14" />
+                    </ToggleButton>
+                  </Grid>
+                  <Grid x:Name="QuickAddHelp" Visibility="Collapsed" Margin="0,4,0,0" Padding="0,8,0,0"
+                        ColumnSpacing="16" RowSpacing="4" BorderThickness="0,1,0,0"
+                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" />
                 </StackPanel>
               </Flyout>
             </FlyoutBase.AttachedFlyout>

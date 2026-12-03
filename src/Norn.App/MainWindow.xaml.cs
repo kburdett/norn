@@ -504,11 +504,96 @@ public sealed partial class MainWindow : Window
     private void OnQuickAddOpening(object sender, object e)
     {
         if (Content is FrameworkElement root) QuickAddPanel.Width = Math.Max(320, root.ActualWidth - 32 - 34);
+        if (_settings.QuickAddHelpOpen && QuickAddHelp.Visibility != Visibility.Visible)
+        {
+            BuildQuickAddHelp();
+            QuickAddHelp.Visibility = Visibility.Visible;
+            QuickAddHelpButton.IsChecked = true;
+        }
+    }
+
+    /// <summary>
+    /// Quick add's syntax help (design: "Quick add syntax"): one row per kind of token, its
+    /// examples in a monospace font, and a short note where the examples need one.
+    /// </summary>
+    private static readonly (string Kind, string[] Examples, string? Note)[] QuickAddSyntax =
+    [
+        ("Due", ["today", "tmr", "fri", "next week", "in 3 days", "dec 5", "2026-12-05"], null),
+        ("Time", ["5pm", "5:30pm", "at 17:00"], "after a date; alone, it's today"),
+        ("Repeat", ["daily", "every 3 days", "every mon, wed", "every weekday"], "every! repeats from when it's done"),
+        ("List", ["#Homelab"], null),
+        ("Category", ["%Errands"], null),
+        ("Priority", ["p1", "p2", "p3", "p4"], "none, low, medium, high"),
+        ("Start", ["{mon}", "{dec 10}"], null),
+        ("Reminder", ["!", "!30m", "!2h", "!1d", "!5pm"], "at the due time, that long before, or at a time"),
+    ];
+
+    /// <summary>Fills in the help the first time it's shown.</summary>
+    private void BuildQuickAddHelp()
+    {
+        if (QuickAddHelp.Children.Count > 0) return;
+        QuickAddHelp.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        QuickAddHelp.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var secondary = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        var mono = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas");
+        var caption = (Style)Application.Current.Resources["CaptionTextBlockStyle"];
+        var row = 0;
+        void Add(string kind, TextBlock content)
+        {
+            QuickAddHelp.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var label = new TextBlock { Text = kind, Style = caption, Foreground = secondary };
+            Grid.SetRow(label, row);
+            Grid.SetRow(content, row);
+            Grid.SetColumn(content, 1);
+            QuickAddHelp.Children.Add(label);
+            QuickAddHelp.Children.Add(content);
+            row++;
+        }
+        foreach (var (kind, examples, note) in QuickAddSyntax)
+        {
+            var text = new TextBlock { Style = caption, TextWrapping = TextWrapping.Wrap };
+            for (var i = 0; i < examples.Length; i++)
+            {
+                if (i > 0) text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "  ·  ", Foreground = secondary });
+                text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = examples[i], FontFamily = mono });
+            }
+            if (note is not null) text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = $"     {note}", Foreground = secondary });
+            // Read as one line by screen readers: "Due: today, tmr, …".
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(text,
+                $"{kind}: {string.Join(", ", examples)}{(note is null ? "" : $"; {note}")}");
+            Add(kind, text);
+        }
+        Add("Text", new TextBlock
+        {
+            Style = caption, Foreground = secondary, TextWrapping = TextWrapping.Wrap,
+            Text = "Only the first date counts. Put words in \"quotes\" to keep them in the title.",
+        });
+    }
+
+    private void OnQuickAddHelpToggled(object sender, RoutedEventArgs e) =>
+        ShowQuickAddHelp(QuickAddHelpButton.IsChecked == true);
+
+    private void ShowQuickAddHelp(bool show)
+    {
+        if (show) BuildQuickAddHelp();
+        QuickAddHelp.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (QuickAddHelpButton.IsChecked != show) QuickAddHelpButton.IsChecked = show;
+        if (_settings.QuickAddHelpOpen != show)
+        {
+            _settings.QuickAddHelpOpen = show;
+            _settings.Save();
+        }
+        QuickAddBox.Focus(FocusState.Programmatic); // keep typing where you were
     }
 
     private async void OnQuickAddKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
     {
-        if (e.Key == Windows.System.VirtualKey.Enter)
+        if (e.Key == Windows.System.VirtualKey.F1)
+        {
+            e.Handled = true;
+            ShowQuickAddHelp(QuickAddHelp.Visibility != Visibility.Visible);
+        }
+        else if (e.Key == Windows.System.VirtualKey.Enter)
         {
             e.Handled = true;
             await ViewModel.QuickAddAsync(); // focus stays in the box, ready for the next task
