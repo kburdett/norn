@@ -25,7 +25,8 @@ public sealed partial class TaskRowViewModel : TaskListRow
         var due = Norn.Core.Tasks.DueText.Describe(task.Due, task.DueUtc, now, culture);
         DueText = due?.Text ?? "";
         HasDue = due is not null;
-        DueBrush = Resource(due is { IsOverdue: true } && !IsCompleted ? "SystemFillColorCriticalBrush" : "TextFillColorSecondaryBrush");
+        var dueBrush = due is { IsOverdue: true } && !IsCompleted ? "SystemFillColorCriticalBrush" : "TextFillColorSecondaryBrush";
+        DueBrush = Resource(dueBrush);
 
         // Not started yet (start date in the future): dimmed, with "Starts …" saying when. The
         // caption is what a screen reader announces; dimming alone wouldn't be.
@@ -40,13 +41,14 @@ public sealed partial class TaskRowViewModel : TaskListRow
         HasDetails = HasDue || IsRecurring || HasCategories || HasListName || IsNotStarted || HasLocation;
 
         // The checkbox's color: the priority level (none gray, low blue, medium yellow, high red).
-        PriorityBrush = Resource(Priority.Level(task.Priority) switch
+        var priorityBrush = Priority.Level(task.Priority) switch
         {
             Priority.High => "PriorityHighBrush",
             Priority.Medium => "PriorityMediumBrush",
             Priority.Low => "PriorityLowBrush",
             _ => "PriorityNoneBrush",
-        });
+        };
+        PriorityBrush = Resource(priorityBrush);
         // Another app ended this repeating series with dates still left: not dimmed like other
         // completed tasks, since it needs a decision (Repair, or Ended on purpose).
         ItemId = task.ItemId;
@@ -71,7 +73,21 @@ public sealed partial class TaskRowViewModel : TaskListRow
             _ => "Not synced yet",
         };
         HasSyncNote = SyncNote.Length > 0;
+        _look = new Look(Title, IsCompleted, depth, DueText, dueBrush, IsNotStarted, StartText, IsRecurring, Categories,
+            HasLocation, ListName, task.ListColor, priorityBrush, IsCompletedEarly, CanToggle, CheckBoxTip, SyncNote);
     }
+
+    /// <summary>Everything the row shows; brushes by their resource name, the list's color as stored.</summary>
+    private readonly record struct Look(
+        string Title, bool IsCompleted, int Depth, string DueText, string DueBrush, bool IsNotStarted, string StartText,
+        bool IsRecurring, string Categories, bool HasLocation, string ListName, string? ListColor, string PriorityBrush,
+        bool IsCompletedEarly, bool CanToggle, string CheckBoxTip, string SyncNote);
+
+    private readonly Look _look;
+
+    public override long Key => ItemId;
+
+    public override bool LooksLike(TaskListRow other) => other is TaskRowViewModel row && row._look == _look;
 
     public string Title { get; }
 

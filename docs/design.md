@@ -282,7 +282,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 - **Repeating tasks** move on to their next date (see "Recurrence"). A note says when the task is next due, even when that takes it out of the current view, and the note closes on the next edit.
 - **Unticking** reopens a task on the same date, as Tasks.org does.
 - **Disabled checkboxes.** The checkbox is disabled, with a tooltip saying why, for read-only lists, conflicts, and tasks Norn couldn't read.
-- **Scroll and focus.** The list refreshes in place, so it keeps its scroll position. Keyboard focus returns to the task's checkbox, or to the task now in its place, so Tab and Space carry on.
+- **Scroll and focus.** The list refreshes in place, so it keeps its scroll position. Refreshing the same view (after a sync or an edit) touches only the rows that changed (Dec 2, 2026; `MainViewModel.UpdateRows`): a row that would look the same keeps its element (`TaskListRow.Key`, `LooksLike`), new tasks are inserted and gone ones removed. Before, every row was replaced and redrawn, and the list visibly stuttered after each sync. Changing view still replaces rows in place, since clearing the list would animate every row out and in. Keyboard focus returns to the task's checkbox, or to the task now in its place, so Tab and Space carry on.
 
 *Window layout, implemented in M3:*
 

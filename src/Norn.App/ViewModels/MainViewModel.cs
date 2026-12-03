@@ -282,19 +282,55 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>The view <see cref="Tasks"/> shows, to tell a refresh of it from a change of view.</summary>
+    private TaskView? _rowsView;
+
     /// <summary>
-    /// Puts <paramref name="rows"/> in <see cref="Tasks"/> by replacing items in place rather
-    /// than clearing it, so the list keeps its scroll position when it refreshes after an edit.
+    /// Puts <paramref name="rows"/> in <see cref="Tasks"/>. Refreshing the same view (after a
+    /// sync or an edit) touches only what changed: a row that looks the same stays as it is, so
+    /// the list doesn't redraw every row. Another view replaces the rows in place rather than
+    /// clearing the list, which would animate every row out and in.
     /// </summary>
     private void ReplaceRows(List<TaskListRow> rows)
     {
+        if (Equals(_rowsView, CurrentView)) UpdateRows(rows);
+        else
+        {
+            for (var i = 0; i < rows.Count; i++)
+            {
+                if (i < Tasks.Count) Tasks[i] = rows[i];
+                else Tasks.Add(rows[i]);
+            }
+            while (Tasks.Count > rows.Count) Tasks.RemoveAt(Tasks.Count - 1);
+        }
+        _rowsView = CurrentView;
+        RowsReplaced?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Removes rows that are gone, moves and inserts the rest into place, and replaces only rows that changed.</summary>
+    private void UpdateRows(List<TaskListRow> rows)
+    {
+        var keys = rows.Select(r => r.Key).ToHashSet();
+        for (var i = Tasks.Count - 1; i >= 0; i--)
+            if (!keys.Contains(Tasks[i].Key)) Tasks.RemoveAt(i);
         for (var i = 0; i < rows.Count; i++)
         {
-            if (i < Tasks.Count) Tasks[i] = rows[i];
-            else Tasks.Add(rows[i]);
+            var row = rows[i];
+            if (i >= Tasks.Count || Tasks[i].Key != row.Key)
+            {
+                var from = -1;
+                for (var j = i + 1; j < Tasks.Count && from < 0; j++)
+                    if (Tasks[j].Key == row.Key) from = j;
+                if (from < 0)
+                {
+                    Tasks.Insert(i, row);
+                    continue;
+                }
+                Tasks.Move(from, i);
+            }
+            if (!Tasks[i].LooksLike(row)) Tasks[i] = row;
         }
         while (Tasks.Count > rows.Count) Tasks.RemoveAt(Tasks.Count - 1);
-        RowsReplaced?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Raised after the rows are rebuilt (the window reselects the detail pane's task).</summary>

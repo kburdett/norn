@@ -4,7 +4,14 @@ using Microsoft.UI.Xaml.Controls;
 namespace Norn.App.ViewModels;
 
 /// <summary>A row in the task list: a task, or the header of the completed section.</summary>
-public abstract class TaskListRow;
+public abstract class TaskListRow
+{
+    /// <summary>Which row this is across refreshes: the task's item id (the header has its own).</summary>
+    public abstract long Key { get; }
+
+    /// <summary>Whether <paramref name="other"/> would show exactly the same, so this row can stay as it is.</summary>
+    public abstract bool LooksLike(TaskListRow other);
+}
 
 /// <summary>
 /// The completed section's header at the bottom of a list (design: "Completed tasks"): shows how
@@ -32,6 +39,12 @@ public sealed class CompletedHeaderRow(int count, int deletable, bool isExpanded
     public string ToggleTip => IsExpanded ? "Hide completed tasks" : "Show completed tasks";
 
     public string DeleteTip => CanDelete ? "Delete this list's completed tasks" : "This list is read-only";
+
+    /// <summary>One header per list, and item ids are positive.</summary>
+    public override long Key => -1;
+
+    public override bool LooksLike(TaskListRow other) =>
+        other is CompletedHeaderRow h && h.Count == Count && h.Deletable == Deletable && h.IsExpanded == IsExpanded && h.CanDelete == CanDelete;
 
     /// <summary>What screen readers announce for the row.</summary>
     public override string ToString() => $"{Title}, {(IsExpanded ? "expanded" : "collapsed")}";
