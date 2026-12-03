@@ -123,8 +123,35 @@ internal sealed unsafe partial class TrayIcon : IDisposable
         destination[length] = '\0';
     }
 
+    /// <summary>
+    /// Win32 menus are light unless told otherwise, and only undocumented uxtheme exports can:
+    /// SetPreferredAppMode (ordinal 135) and FlushMenuThemes (136), as Notepad++ and Windows
+    /// Terminal use. The menu follows the taskbar's theme ("Windows mode"), since it opens from
+    /// there; read each time, so a theme change applies. If the exports are missing, it stays light.
+    /// </summary>
+    private static void MatchMenuToTaskbar()
+    {
+        if (s_uxTheme == 0)
+        {
+            s_uxTheme = LoadLibraryExW("uxtheme.dll", 0, 0x800 /* LOAD_LIBRARY_SEARCH_SYSTEM32 */);
+            if (s_uxTheme == 0) return;
+            s_setPreferredAppMode = GetProcAddress(s_uxTheme, 135);
+            s_flushMenuThemes = GetProcAddress(s_uxTheme, 136);
+        }
+        if (s_setPreferredAppMode == 0 || s_flushMenuThemes == 0) return;
+        var light = Microsoft.Win32.Registry.GetValue(
+            @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 1) is 1;
+        _ = ((delegate* unmanaged<int, int>)s_setPreferredAppMode)(light ? 3 /* ForceLight */ : 2 /* ForceDark */);
+        ((delegate* unmanaged<void>)s_flushMenuThemes)();
+    }
+
+    private static nint s_uxTheme;
+    private static nint s_setPreferredAppMode;
+    private static nint s_flushMenuThemes;
+
     private void ShowMenu(int x, int y)
     {
+        MatchMenuToTaskbar();
         var menu = CreatePopupMenu();
         try
         {
@@ -293,4 +320,11 @@ internal sealed unsafe partial class TrayIcon : IDisposable
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool PostMessageW(nint window, uint message, nint wParam, nint lParam);
+
+    [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint LoadLibraryExW(string name, nint file, uint flags);
+
+    /// <summary>By ordinal: <paramref name="ordinal"/> stands in for the name pointer, as Win32 allows.</summary>
+    [LibraryImport("kernel32.dll")]
+    private static partial nint GetProcAddress(nint module, nint ordinal);
 }

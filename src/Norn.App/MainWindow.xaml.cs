@@ -72,36 +72,41 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void BuildSidebar()
     {
+        var items = new List<object>();
+        if (ViewModel.HasAccounts)
+        {
+            foreach (var (kind, count) in ViewModel.SmartListCounts)
+                items.Add(Item(new TaskView.Smart(kind), kind.ToString(), Glyph(kind), count,
+                    critical: kind == SmartList.Overdue && count > 0));
+        }
+
+        string? account = null;
+        foreach (var list in ViewModel.Lists)
+        {
+            if (list.AccountName != account)
+            {
+                account = list.AccountName;
+                items.Add(new NavigationViewItemHeader { Content = account });
+            }
+            items.Add(ListItem(list));
+        }
+
+        if (ViewModel.Categories.Count > 0)
+        {
+            items.Add(new NavigationViewItemHeader { Content = "Categories" });
+            foreach (var (name, count) in ViewModel.Categories)
+                items.Add(Item(new TaskView.Category(name), name, "", count, critical: false));
+        }
+
         _building = true;
         try
         {
-            Navigation.MenuItems.Clear();
-            if (ViewModel.HasAccounts)
+            // The same entries as before (the usual case after a sync): update them in place, so
+            // the sidebar doesn't redraw. Lists or categories came or went: rebuild it.
+            if (!UpdateSidebarInPlace(items))
             {
-                foreach (var (kind, count) in ViewModel.SmartListCounts)
-                {
-                    var item = Item(new TaskView.Smart(kind), kind.ToString(), Glyph(kind), count,
-                        critical: kind == SmartList.Overdue && count > 0);
-                    Navigation.MenuItems.Add(item);
-                }
-            }
-
-            string? account = null;
-            foreach (var list in ViewModel.Lists)
-            {
-                if (list.AccountName != account)
-                {
-                    account = list.AccountName;
-                    Navigation.MenuItems.Add(new NavigationViewItemHeader { Content = account });
-                }
-                Navigation.MenuItems.Add(ListItem(list));
-            }
-
-            if (ViewModel.Categories.Count > 0)
-            {
-                Navigation.MenuItems.Add(new NavigationViewItemHeader { Content = "Categories" });
-                foreach (var (name, count) in ViewModel.Categories)
-                    Navigation.MenuItems.Add(Item(new TaskView.Category(name), name, "", count, critical: false));
+                Navigation.MenuItems.Clear();
+                foreach (var item in items) Navigation.MenuItems.Add(item);
             }
         }
         finally
@@ -122,6 +127,58 @@ public sealed partial class MainWindow : Window
         var view = ViewModel.CurrentView
             ?? (ViewModel.HasAccounts && ViewModel.Lists.Count > 0 ? new TaskView.Smart(SmartList.Today) : null);
         if (view is not null) Display(view);
+    }
+
+    /// <summary>What identifies a sidebar entry across rebuilds: its view, or a header's text.</summary>
+    private static object? SidebarKey(object item) => item switch
+    {
+        NavigationViewItem { Tag: TaskView view } => view,
+        NavigationViewItemHeader header => "header:" + header.Content,
+        _ => null,
+    };
+
+    /// <summary>
+    /// Copies what can change (name, count, badge style, tooltip, accessible name, a list's color)
+    /// from freshly built entries onto the shown ones, if both have the same entries in the same
+    /// order; false otherwise. Each property is set only when it differs, so nothing redraws needlessly.
+    /// </summary>
+    private bool UpdateSidebarInPlace(List<object> items)
+    {
+        var shown = Navigation.MenuItems;
+        if (shown.Count != items.Count) return false;
+        for (var i = 0; i < items.Count; i++)
+            if (!Equals(SidebarKey(shown[i]), SidebarKey(items[i]))) return false;
+
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (shown[i] is not NavigationViewItem old || items[i] is not NavigationViewItem fresh) continue;
+            if (!Equals(old.Content, fresh.Content)) old.Content = fresh.Content;
+            var name = Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(fresh);
+            if (Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(old) != name)
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(old, name);
+            var tip = ToolTipService.GetToolTip(fresh);
+            if (!Equals(ToolTipService.GetToolTip(old), tip)) ToolTipService.SetToolTip(old, tip);
+
+            // The count badge: none, a plain one, or (Overdue) a critical one.
+            switch (old.InfoBadge, fresh.InfoBadge)
+            {
+                case (null, null):
+                    break;
+                case ({ } badge, { } wanted):
+                    if (badge.Value != wanted.Value) badge.Value = wanted.Value;
+                    if (badge.Style != wanted.Style) badge.Style = wanted.Style;
+                    break;
+                default:
+                    old.InfoBadge = fresh.InfoBadge;
+                    break;
+            }
+
+            // A list's dot takes the list's color, which another app can change.
+            if (old.Icon is FontIcon { Foreground: Microsoft.UI.Xaml.Media.SolidColorBrush oldColor } dot
+                && fresh.Icon is FontIcon { Foreground: Microsoft.UI.Xaml.Media.SolidColorBrush newColor } && oldColor.Color != newColor.Color)
+                dot.Foreground = newColor;
+        }
+        return true;
     }
 
     private static NavigationViewItem Item(TaskView view, string name, string glyph, int count, bool critical)
