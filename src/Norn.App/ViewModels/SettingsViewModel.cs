@@ -27,6 +27,8 @@ public sealed partial class AccountRowViewModel(StoredAccount account, int lists
 
     public string RemoveName { get; } = $"Remove {account.DisplayName}";
 
+    public string RebuildName { get; } = $"Rebuild {account.DisplayName} from server";
+
     public int Pending { get; } = pending;
 
     /// <summary>"3 lists · 2 changes not synced".</summary>

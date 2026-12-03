@@ -414,13 +414,13 @@ Todoist's sections (`/`) and assignees (`+`) have no CalDAV equivalent and aren'
 - **Sync:** how often background syncs run (5, 15, 30 or 60 minutes; 15 by default). A change applies straight away (`SyncScheduler.ChangeInterval`). `NORN_SYNC_INTERVAL_SECONDS` still overrides it for testing, and the page says so when it's set.
 - **Windows** (Dec 2, 2026): **Keep running in the notification area when closed** (on by default) and **Start Norn when you sign in** (off). See "The tray".
 - **Maps** (Dec 2, 2026): which website opens a task's location and the street addresses in notes: Google Maps (the default), OpenStreetMap, Bing Maps or Apple Maps (`MapProvider`, `MapLinks`). Coordinates open with a pin; addresses and place names open a search. The open detail pane picks up a change when the page closes.
-- **Accounts:** each account with its list count and unsynced changes, and **Add account** in the section's header. Edit and Remove are icon buttons (pencil, bin), named for the account for screen readers.
+- **Accounts:** each account with its list count and unsynced changes, and **Add account** after the last one. Edit, Rebuild and Remove are icon buttons (pencil, cloud download, bin), named for the account for screen readers.
   - **Edit…** (Dec 2, 2026; `EditAccountDialog`, `AccountsService.UpdateAccountAsync`) changes the display name, user name and password; a blank password keeps the saved one. The server is shown but can't change: a different server is a different account.
     - **Test connection** signs in with the details as typed (`CalDavAccounts.TestAsync`) and says how many task lists it found, or why it failed. Nothing is saved.
     - **Saving** a new user name or password checks it with the server first; a failure keeps the dialog open with the reason. A display name alone needs no network.
     - **A new user name** is accepted only if the server reports the same principal Norn stored (a login alias, such as an email address for the same user). Another user is refused, with a pointer to Add account, since that user's lists would be different.
     - **The password** moves to the new user name's entry in Credential Manager, and the old entry is removed. A toast confirms, and a sync follows.
-  - **Rebuild from server…** throws away Norn's copy (tasks, pending changes, conflict copies, sync tokens) and downloads everything again (`PimStore.RebuildAccount`). The confirmation counts the unsynced changes that would be lost and suggests syncing first.
+  - **Rebuild from server…** (an icon button since Dec 2, 2026: a cloud with a down arrow, since it downloads everything again; refresh arrows would look like Sync) throws away Norn's copy (tasks, pending changes, conflict copies, sync tokens) and downloads everything again (`PimStore.RebuildAccount`). The confirmation counts the unsynced changes that would be lost and suggests syncing first.
   - **Remove…** deletes the account, its lists and tasks from Norn and its password from Credential Manager (`PimStore.DeleteAccount`). Nothing on the server changes. Both actions toast, since they're major events.
 - **Diagnostics:**
   - a verbose logging switch;
