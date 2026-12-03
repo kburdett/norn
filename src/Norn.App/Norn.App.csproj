@@ -31,7 +31,7 @@
     <EventSourceSupport>true</EventSourceSupport>
     <!-- Program.cs is the entry point: it keeps Norn to one instance per database first. -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
-    <!-- A placeholder until Norn has a designed icon. -->
+    <!-- Drawn by tools\make-icon.ps1 (design doc: "The tray"). -->
     <ApplicationIcon>Assets\Norn.ico</ApplicationIcon>
   </PropertyGroup>
 
