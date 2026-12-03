@@ -10,7 +10,9 @@
     <MicaBackdrop />
   </Window.SystemBackdrop>
 
-  <Grid>
+  <!-- Hidden: the window-wide shortcuts live here, and WinUI would otherwise show the first
+       ("Ctrl+F") as a tooltip whenever the pointer rests on an empty part of the window. -->
+  <Grid KeyboardAcceleratorPlacementMode="Hidden">
     <Grid.KeyboardAccelerators>
       <KeyboardAccelerator Modifiers="Control" Key="F" Invoked="OnFindInvoked" />
       <KeyboardAccelerator Modifiers="Control" Key="N" Invoked="OnNewTaskInvoked" />
@@ -38,7 +40,7 @@
           </Grid.ColumnDefinitions>
           <AutoSuggestBox x:Name="SearchBox" HorizontalAlignment="Stretch"
                           PlaceholderText="Search tasks (Ctrl+F)" QueryIcon="Find"
-                          AutomationProperties.Name="Search tasks"
+                          AutomationProperties.Name="Search tasks" KeyboardAcceleratorPlacementMode="Hidden"
                           TextChanged="OnSearchTextChanged" QuerySubmitted="OnSearchSubmitted">
             <AutoSuggestBox.KeyboardAccelerators>
               <KeyboardAccelerator Key="Escape" Invoked="OnSearchEscape" />
@@ -242,7 +244,7 @@
       <!-- Drag (or focus and use the arrow keys) to resize the pane; the width is remembered. -->
       <local:PaneSizer x:Name="DetailSizer" Grid.Column="1" HorizontalAlignment="Left" Canvas.ZIndex="1" Margin="-4,0,0,0"
                        Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasDetail), Mode=OneWay}" />
-      <Border x:Name="DetailPane" Grid.Column="1" Width="380" BorderThickness="1,0,0,0"
+      <Border x:Name="DetailPane" Grid.Column="1" Width="380" BorderThickness="1,0,0,0" KeyboardAcceleratorPlacementMode="Hidden"
               Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
               Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasDetail), Mode=OneWay}">
         <Border.KeyboardAccelerators>
