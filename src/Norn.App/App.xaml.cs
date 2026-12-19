@@ -1,6 +1,7 @@
 using System.Net.NetworkInformation;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
+using Norn.Agent;
 using Norn.App.Services;
 using Norn.App.ViewModels;
 using Norn.Data;
@@ -67,7 +68,12 @@ public partial class App : Application
         notifier.Register();
         var launchedBy = ReminderNotifier.FromLaunch();
 
-        var viewModel = new MainViewModel(store, accounts, scheduler, TimeProvider.System);
+        // Huginn (design: "Huginn"): the MCP server agents reach through norn-mcp. Its own
+        // connection, so agents never wait on the UI thread. Off until the user turns it on.
+        var huginn = new Huginn(AppPaths.Database, HuginnPipe.NameFor(AppPaths.Database), TimeProvider.System, AppLog.For("Huginn"));
+        if (settings.AgentAccess) huginn.Start();
+
+        var viewModel = new MainViewModel(store, accounts, scheduler, TimeProvider.System, huginn);
         _window = new MainWindow(viewModel);
         var window = _window;
         var reminders = new ReminderService(store, window.DispatcherQueue, TimeProvider.System, notifier);
@@ -127,6 +133,7 @@ public partial class App : Application
             closed = true;
             fallback.Stop();
             tray.Dispose();
+            huginn.Dispose(); // ends agent sessions and closes its connection
             viewModel.Detach();
             reminders.Dispose();
             notifier.Dispose();

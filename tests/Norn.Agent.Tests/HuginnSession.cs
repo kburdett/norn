@@ -1,0 +1,147 @@
+using System.IO.Pipes;
+using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+using Norn.Data;
+
+namespace Norn.Agent.Tests;
+
+/// <summary>
+/// A database of made-up tasks, Huginn serving it on a pipe of its own, and a real MCP client
+/// connected over that pipe: the path an agent's requests take, minus norn-mcp's byte copying.
+/// </summary>
+internal sealed class HuginnSession : IAsyncDisposable
+{
+    /// <summary>Saturday, Dec 19, 2026, 10:00, in a UTC+1 zone.</summary>
+    public static readonly DateTimeOffset Now = new(2026, 12, 19, 10, 0, 0, TimeSpan.FromHours(1));
+
+    private readonly string _database;
+
+    private HuginnSession(string database, string pipeName, Huginn huginn, McpClient client)
+    {
+        _database = database;
+        PipeName = pipeName;
+        Huginn = huginn;
+        Client = client;
+    }
+
+    public string PipeName { get; }
+
+    public Huginn Huginn { get; }
+
+    public McpClient Client { get; private set; }
+
+    public long PersonalId { get; private set; }
+
+    public long WorkId { get; private set; }
+
+    public long HomePersonalId { get; private set; }
+
+    public static async Task<HuginnSession> StartAsync()
+    {
+        var database = Path.Combine(Path.GetTempPath(), "norn-tests", Guid.NewGuid().ToString("N") + ".db");
+        var ids = Seed(database);
+        var clock = new FakeTimeProvider(Now.ToUniversalTime());
+        clock.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("Test+1", TimeSpan.FromHours(1), "Test+1", "Test+1"));
+        var pipeName = "norn-test-" + Guid.NewGuid().ToString("N");
+        var huginn = new Huginn(database, pipeName, clock);
+        huginn.Start();
+        var client = await ConnectAsync(pipeName);
+        return new HuginnSession(database, pipeName, huginn, client)
+        {
+            PersonalId = ids.Personal,
+            WorkId = ids.Work,
+            HomePersonalId = ids.HomePersonal,
+        };
+    }
+
+    public static async Task<McpClient> ConnectAsync(string pipeName, int timeoutMs = 5000)
+    {
+        var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        await pipe.ConnectAsync(timeoutMs, TestContext.Current.CancellationToken);
+        var transport = new StreamClientTransport(pipe, pipe, NullLoggerFactory.Instance);
+        return await McpClient.CreateAsync(transport, new McpClientOptions(), NullLoggerFactory.Instance, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Calls a tool with arguments written as JSON, so nothing needs reflection.</summary>
+    public async Task<CallToolResult> CallAsync(string tool, string arguments = "{}")
+    {
+        using var json = JsonDocument.Parse(arguments);
+        var args = json.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.Clone());
+        return await Client.CallToolAsync(new CallToolRequestParams { Name = tool, Arguments = args }, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>A successful call's JSON result.</summary>
+    public async Task<JsonElement> ResultAsync(string tool, string arguments = "{}")
+    {
+        var result = await CallAsync(tool, arguments);
+        Assert.True(result.IsError is not true, Text(result));
+        using var json = JsonDocument.Parse(Text(result));
+        return json.RootElement.Clone();
+    }
+
+    /// <summary>A refused call's message.</summary>
+    public async Task<string> ErrorAsync(string tool, string arguments)
+    {
+        var result = await CallAsync(tool, arguments);
+        Assert.True(result.IsError, "Expected an error, got: " + Text(result));
+        return Text(result);
+    }
+
+    public static string Text(CallToolResult result) => Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+
+    public static List<string> Uids(JsonElement results) =>
+        [.. results.GetProperty("tasks").EnumerateArray().Select(t => t.GetProperty("uid").GetString()!)];
+
+    public async ValueTask DisposeAsync()
+    {
+        await Client.DisposeAsync();
+        Huginn.Dispose();
+        SqliteCleanup();
+    }
+
+    private void SqliteCleanup()
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        foreach (var suffix in new[] { "", "-wal", "-shm" })
+        {
+            try { File.Delete(_database + suffix); }
+            catch (IOException) { /* best effort */ }
+        }
+    }
+
+    private static (long Personal, long Work, long HomePersonal) Seed(string database)
+    {
+        using var store = PimStore.Open(database);
+        var cloud = store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn", null, null);
+        var home = store.UpsertAccount(new Uri("https://home.example.com/"), "norn", null, null);
+        var personal = store.UpsertCollection(cloud.Id, "/cal/personal/", "Personal", "#B52A2A", true, false, false);
+        var work = store.UpsertCollection(cloud.Id, "/cal/work/", "Work", null, true, false, false);
+        var homePersonal = store.UpsertCollection(home.Id, "/cal/personal/", "Personal", null, true, false, true);
+
+        Pull(store, personal,
+            Todo("milk", "Buy milk", "DUE;VALUE=DATE:20261219", "PRIORITY:9", "CATEGORIES:Errand"),
+            Todo("taxes", "File taxes", "DUE;VALUE=DATE:20261215", "PRIORITY:1", "DESCRIPTION:Use last year's folder"),
+            Todo("mom", "Call Mom"),
+            Todo("old", "Return library books", "STATUS:COMPLETED", "COMPLETED:20261201T100000Z"),
+            Todo("receipts", "Gather receipts for taxes", "DUE;VALUE=DATE:20261230", "RELATED-TO:taxes"),
+            Todo("review", "Weekly review", "DTSTART;VALUE=DATE:20261221", "DUE;VALUE=DATE:20261221", "RRULE:FREQ=WEEKLY;BYDAY=MO",
+                "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Review", "TRIGGER:-PT15M", "END:VALARM"));
+        // 14:00 UTC is 15:00 in the test zone: due today, later than now, so not overdue yet.
+        Pull(store, work, Todo("ship", "Ship the release", "DUE:20261219T140000Z", "PRIORITY:5"));
+        Pull(store, homePersonal, Todo("plants", "Water plants"));
+        return (personal.Id, work.Id, homePersonal.Id);
+    }
+
+    private static void Pull(PimStore store, StoredCalendar list, params (string Uid, string Ics)[] items) =>
+        store.ApplyPull(list.Id, [.. items.Select(i => new ItemFromServer($"{list.Href}{i.Uid}.ics", "\"1\"", i.Ics))], [],
+            new CollectionSyncState("t", null));
+
+    private static (string, string) Todo(string uid, string summary, params string[] extra) =>
+        (uid, string.Join("\r\n", [
+            "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//test//EN",
+            "BEGIN:VTODO", $"UID:{uid}", "DTSTAMP:20261127T200000Z", $"SUMMARY:{summary}", .. extra, "END:VTODO",
+            "END:VCALENDAR", ""]));
+}

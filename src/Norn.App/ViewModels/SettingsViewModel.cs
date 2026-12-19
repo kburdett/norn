@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Norn.Agent;
 using Norn.App.Services;
 using Norn.Data;
 using Norn.Sync;
@@ -72,12 +73,15 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly PimStore _store;
     private readonly SyncScheduler<SyncSummary> _scheduler;
     private readonly AppSettings _settings;
+    private readonly Huginn _huginn;
 
-    public SettingsViewModel(PimStore store, SyncScheduler<SyncSummary> scheduler, AppSettings settings)
+    public SettingsViewModel(PimStore store, SyncScheduler<SyncSummary> scheduler, AppSettings settings, Huginn huginn)
     {
         _store = store;
         _scheduler = scheduler;
         _settings = settings;
+        _huginn = huginn;
+        AgentAccess = settings.AgentAccess;
         var chosen = IntervalChoices.ToList().IndexOf(settings.SyncIntervalMinutes);
         IntervalIndex = chosen >= 0 ? chosen : 1; // 15 minutes if the file holds something else
         VerboseLogging = settings.VerboseLogging;
@@ -106,6 +110,22 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         if (value != StartupRegistration.IsEnabled) StartupRegistration.Set(value);
     }
+
+    /// <summary>AI agents can read tasks through Norn's MCP server; switching it starts or stops the server.</summary>
+    [ObservableProperty]
+    public partial bool AgentAccess { get; set; }
+
+    partial void OnAgentAccessChanged(bool value)
+    {
+        if (value == _settings.AgentAccess) return;
+        _settings.AgentAccess = value;
+        _settings.Save();
+        if (value) _huginn.Start();
+        else _huginn.Stop();
+    }
+
+    /// <summary>What an agent runs to reach Norn: norn-mcp, beside Norn.exe.</summary>
+    public static string McpCommand => Path.Combine(AppContext.BaseDirectory, "norn-mcp.exe");
 
     /// <summary>The map provider, as an index in <see cref="Norn.Core.Tasks.MapProvider"/>'s order.</summary>
     [ObservableProperty]
@@ -186,6 +206,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         report.AppendLine(CultureInfo.InvariantCulture, $".NET {Environment.Version}, {System.Runtime.InteropServices.RuntimeInformation.OSDescription}, {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
         report.AppendLine(CultureInfo.InvariantCulture, $"Database schema {_store.SchemaVersion}; logs in {AppLog.Folder}; verbose logging {(AppLog.Verbose ? "on" : "off")}");
         report.AppendLine(CultureInfo.InvariantCulture, $"Sync every {(AppPaths.IntervalOverride?.ToString() ?? $"{_settings.SyncIntervalMinutes} min")}");
+        report.AppendLine(CultureInfo.InvariantCulture, $"AI agent access {(_huginn.IsRunning ? "on" : "off")}; norn-mcp {(File.Exists(McpCommand) ? "present" : "missing")}");
         report.AppendLine();
         foreach (var account in Accounts)
             report.AppendLine(CultureInfo.InvariantCulture, $"Account {account.Id} on {account.Server}: {account.Summary}");

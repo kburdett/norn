@@ -1,7 +1,21 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- Huginn: Norn's MCP server (design: "Huginn"). Native AOT-clean; see spikes/McpAot. -->
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
   <ItemGroup>
-    <ProjectReference Include="..\Norn.Core\Norn.Core.csproj" />
+    <PackageReference Include="ModelContextProtocol.Core" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Norn.Data\Norn.Data.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Norn.Agent.Tests" />
+    <InternalsVisibleTo Include="Norn.Tests.Aot" />
   </ItemGroup>
 
 </Project>

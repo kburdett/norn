@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Controls;
+using Norn.Agent;
 using Norn.App.Services;
 using Norn.Core.Ics;
 using Norn.Core.Tasks;
@@ -22,6 +23,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly PimStore _store;
     private readonly SyncScheduler<SyncSummary> _scheduler;
     private readonly TimeProvider _clock;
+    private readonly Huginn _huginn;
     private readonly DispatcherQueue _ui;
     private readonly EventHandler<SyncTrigger> _onStarted;
     private readonly EventHandler<SyncRun<SyncSummary>> _onCompleted;
@@ -29,12 +31,13 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly EventHandler<Exception> _onError;
     private bool _detached;
 
-    public MainViewModel(PimStore store, AccountsService accounts, SyncScheduler<SyncSummary> scheduler, TimeProvider clock)
+    public MainViewModel(PimStore store, AccountsService accounts, SyncScheduler<SyncSummary> scheduler, TimeProvider clock, Huginn huginn)
     {
         _store = store;
         Accounts = accounts;
         _scheduler = scheduler;
         _clock = clock;
+        _huginn = huginn;
         _ui = DispatcherQueue.GetForCurrentThread();
 
         // The scheduler raises these on the thread pool; the UI is updated on its own thread.
@@ -559,7 +562,7 @@ public sealed partial class MainViewModel : ObservableObject
     public void OpenSettings()
     {
         Detail = null;
-        Settings = new SettingsViewModel(_store, _scheduler, AppSettings.Current);
+        Settings = new SettingsViewModel(_store, _scheduler, AppSettings.Current, _huginn);
     }
 
     public void CloseSettings() => Settings = null;
@@ -731,17 +734,13 @@ public sealed partial class MainViewModel : ObservableObject
         return true;
     }
 
-    private static bool IsOpen(StoredTask task) => task.Status is not ("COMPLETED" or "CANCELLED");
+    private static bool IsOpen(StoredTask task) => task.IsOpen;
 
-    /// <summary>
-    /// Open, or completed early by another app: smart lists, categories and counts show both, so
-    /// a series ended by mistake doesn't silently disappear from Today.
-    /// </summary>
-    private static bool NeedsDoing(StoredTask task) => IsOpen(task) || task.SeriesCompletedEarly;
+    private static bool NeedsDoing(StoredTask task) => task.NeedsDoing;
 
-    private static TaskMoment? Due(StoredTask task, DateTimeOffset now) => TaskMoment.Parse(task.Due, task.DueUtc, now.Offset);
+    private static TaskMoment? Due(StoredTask task, DateTimeOffset now) => task.DueAt(now.Offset);
 
-    private static TaskMoment? Start(StoredTask task, DateTimeOffset now) => TaskMoment.Parse(task.Start, task.StartUtc, now.Offset);
+    private static TaskMoment? Start(StoredTask task, DateTimeOffset now) => task.StartAt(now.Offset);
 
     private static string Count(int n, string noun) => n == 1 ? $"1 {noun}" : $"{n} {noun}s";
     /// <summary>A new account was added (and synced once): show it.</summary>

@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Every test in Norn.Core.Tests and Norn.Sync.Tests, compiled and run as a Native AOT app
-    (xunit.v3.aot discovers tests with a source generator instead of reflection). This is how
-    Norn ships, so it's where trimming and AOT problems show up: Ical.Net (ADR 0003), SQLite,
-    XML and HTTP.
+    Every test in Norn.Core.Tests, Norn.Sync.Tests and Norn.Agent.Tests, compiled and run as a
+    Native AOT app (xunit.v3.aot discovers tests with a source generator instead of reflection).
+    This is how Norn ships, so it's where trimming and AOT problems show up: Ical.Net (ADR 0003),
+    SQLite, XML, HTTP and MCP.
 
       dotnet publish tests/Norn.Tests.Aot -c Release -r win-x64 -o out/tests-aot
       out/tests-aot/Norn.Tests.Aot.exe
@@ -34,6 +34,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Norn.Core\Norn.Core.csproj" />
     <ProjectReference Include="..\..\src\Norn.Sync.CalDav\Norn.Sync.CalDav.csproj" />
+    <ProjectReference Include="..\..\src\Norn.Agent\Norn.Agent.csproj" />
     <!-- ADR 0003: Ical.Net creates types by reflection and breaks when trimmed. -->
     <TrimmerRootAssembly Include="Ical.Net" />
   </ItemGroup>
@@ -41,6 +42,7 @@
   <ItemGroup>
     <Compile Include="..\Norn.Core.Tests\**\*.cs" Exclude="..\Norn.Core.Tests\obj\**;..\Norn.Core.Tests\bin\**" LinkBase="Norn.Core.Tests" />
     <Compile Include="..\Norn.Sync.Tests\**\*.cs" Exclude="..\Norn.Sync.Tests\obj\**;..\Norn.Sync.Tests\bin\**" LinkBase="Norn.Sync.Tests" />
+    <Compile Include="..\Norn.Agent.Tests\**\*.cs" Exclude="..\Norn.Agent.Tests\obj\**;..\Norn.Agent.Tests\bin\**" LinkBase="Norn.Agent.Tests" />
     <None Include="..\corpus\**\*.ics" LinkBase="corpus" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\fixtures\**\*.ics" LinkBase="fixtures" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

@@ -1,0 +1,239 @@
+using System.ComponentModel;
+using System.Globalization;
+using ModelContextProtocol;
+using ModelContextProtocol.Server;
+using Norn.Core.Tasks;
+using Norn.Data;
+
+namespace Norn.Agent;
+
+/// <summary>
+/// The Tasks module's read tools and resources (design: "Huginn"). Read tools run freely; they
+/// change nothing. Inputs a model can get wrong (list names, views) are strings checked here, so
+/// a mistake comes back as a sentence the model can act on, not the SDK's bare "An error
+/// occurred" (spikes/McpAot).
+/// </summary>
+internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
+{
+    private const int MaxResults = 200;
+
+    public IEnumerable<McpServerTool> Tools()
+    {
+        var json = HuginnJson.Options;
+        yield return McpServerTool.Create(ListTaskLists, new() { Name = "list_task_lists", Title = "List task lists", ReadOnly = true, SerializerOptions = json });
+        yield return McpServerTool.Create(SearchTasks, new() { Name = "search_tasks", Title = "Find tasks", ReadOnly = true, SerializerOptions = json });
+        yield return McpServerTool.Create(GetTask, new() { Name = "get_task", Title = "Get a task", ReadOnly = true, SerializerOptions = json });
+    }
+
+    public IEnumerable<McpServerResource> Resources()
+    {
+        var json = HuginnJson.Options;
+        yield return McpServerResource.Create(ListsResource, new() { UriTemplate = "norn://lists", Name = "lists", Title = "Task lists", MimeType = "application/json", SerializerOptions = json });
+        yield return McpServerResource.Create(TodayResource, new() { UriTemplate = "norn://today", Name = "today", Title = "Today", MimeType = "application/json", SerializerOptions = json });
+        yield return McpServerResource.Create(OverdueResource, new() { UriTemplate = "norn://overdue", Name = "overdue", Title = "Overdue", MimeType = "application/json", SerializerOptions = json });
+        yield return McpServerResource.Create(TaskResource, new() { UriTemplate = "norn://tasks/{uid}", Name = "task", Title = "A task", MimeType = "application/json", SerializerOptions = json });
+    }
+
+    [Description("Lists the user's task lists, by account, with how many open tasks each has.")]
+    private TaskListInfo[] ListTaskLists() => store.Read("list_task_lists", Lists);
+
+    [Description("Finds tasks. With no arguments, returns open tasks from every list, earliest due first. The filters combine. Each result's uid can be passed to get_task.")]
+    private TaskResults SearchTasks(
+        [Description("Words to find in the title, notes or categories. Every word must match, as a word or the start of one. Best matches come first.")]
+        string? query = null,
+        [Description("Only this list: its name or id, from list_task_lists.")]
+        string? list = null,
+        [Description("Only open tasks in this view: today (due today or earlier), upcoming (due in the next 7 days, from tomorrow), overdue, current (started, or no start date) or all.")]
+        string? view = null,
+        [Description("Only tasks with this category.")]
+        string? category = null,
+        [Description("Include completed and cancelled tasks. Ignored with a view, which only shows open tasks.")]
+        bool includeCompleted = false,
+        [Description("The most tasks to return, 1 to 200.")]
+        int limit = 50) =>
+        store.Read("search_tasks", s => Search(s, query, list, view, category, includeCompleted, limit));
+
+    [Description("Gets everything about one task: notes, repeat rule, reminders, location, parent and subtasks.")]
+    private TaskDetails GetTask([Description("The task's uid, from search_tasks.")] string uid) =>
+        store.Read("get_task", s => Details(s, uid));
+
+    [Description("Every task list, with its account and open-task count.")]
+    private string ListsResource() => HuginnJson.Serialize(store.Read("norn://lists", Lists));
+
+    [Description("Open tasks due today or earlier, earliest first.")]
+    private string TodayResource() =>
+        HuginnJson.Serialize(store.Read("norn://today", s => Search(s, null, null, "today", null, false, MaxResults)));
+
+    [Description("Open tasks past their due date or time, earliest first.")]
+    private string OverdueResource() =>
+        HuginnJson.Serialize(store.Read("norn://overdue", s => Search(s, null, null, "overdue", null, false, MaxResults)));
+
+    [Description("One task, by uid: everything get_task returns.")]
+    private string TaskResource(string uid) => HuginnJson.Serialize(store.Read("norn://tasks", s => Details(s, Uri.UnescapeDataString(uid))));
+
+    private static TaskListInfo[] Lists(PimStore s) =>
+        [.. s.GetTaskLists().Select(l => new TaskListInfo(l.Id, l.Name, l.AccountName, l.Color, l.IsReadOnly, l.OpenTasks))];
+
+    private TaskResults Search(PimStore s, string? query, string? list, string? view, string? category, bool includeCompleted, int limit)
+    {
+        if (limit is < 1 or > MaxResults) throw new McpException($"limit must be from 1 to {MaxResults}.");
+        var kind = ParseView(view);
+        var listId = list is null ? (long?)null : ResolveList(s, list);
+        category = string.IsNullOrWhiteSpace(category) ? null : category.Trim();
+        var now = clock.GetLocalNow();
+
+        IEnumerable<StoredTask> tasks;
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            tasks = s.SearchTasks(query, limit: 1000).Where(t => listId is null || t.CalendarId == listId); // best match first
+        }
+        else
+        {
+            var all = s.GetTasks(listId);
+            tasks = all.Where(t => t.NeedsDoing).OrderBy(t => t.DueAt(now.Offset) is null)
+                .ThenBy(t => t.DueAt(now.Offset)?.SortKey ?? DateTime.MaxValue)
+                .ThenBy(t => t.Summary, StringComparer.CurrentCultureIgnoreCase)
+                .Concat(all.Where(t => !t.NeedsDoing).OrderByDescending(t => t.CompletedUtc, StringComparer.Ordinal));
+        }
+
+        var matches = tasks
+            .Where(t => t.Uid is not null)
+            .Where(t => kind is { } k
+                ? SmartLists.Includes(k, t.NeedsDoing, t.DueAt(now.Offset), t.StartAt(now.Offset), now)
+                : includeCompleted || t.NeedsDoing)
+            .Where(t => category is null || SplitCategories(t.Categories).Contains(category, StringComparer.CurrentCultureIgnoreCase))
+            .ToList();
+        var shown = matches.Take(limit).Select(t => Summary(t, now)).ToList();
+        return new TaskResults(Iso(DateOnly.FromDateTime(now.DateTime)), shown.Count, matches.Count > shown.Count, shown);
+    }
+
+    private TaskDetails Details(PimStore s, string uid)
+    {
+        if (string.IsNullOrWhiteSpace(uid)) throw new McpException("uid is required: use one from search_tasks.");
+        if (s.FindItemsByUid(uid) is not [var item, ..])
+            throw new McpException($"There's no task with uid \"{uid}\". It may have been deleted; search_tasks finds current ones.");
+        var detail = s.GetTaskDetail(item.Id);
+        if (detail?.Task is not { } task)
+            throw new McpException($"Norn can't read the task with uid \"{uid}\": its text on the server isn't valid iCalendar.");
+
+        var now = clock.GetLocalNow();
+        var today = DateOnly.FromDateTime(now.DateTime);
+        var due = TaskMoment.Parse(task.Due?.Value, task.Due?.Utc, now.Offset);
+        var open = task.Status is not ("COMPLETED" or "CANCELLED") || task.SeriesCompletedEarly;
+
+        TaskLink? parent = null;
+        if (task.ParentUid is { } parentUid && s.FindItemsByUid(parentUid) is [var parentItem, ..]
+            && s.GetTaskDetail(parentItem.Id)?.Task is { } parentTask)
+        {
+            parent = new TaskLink(parentUid, Title(parentTask.Summary), StatusName(parentTask.Status));
+        }
+        var subtasks = s.GetTasks(detail.CalendarId)
+            .Where(t => t.ParentUid == uid && t.Uid is not null)
+            .Select(t => new TaskLink(t.Uid!, Title(t.Summary), StatusName(t.Status)))
+            .ToList();
+
+        return new TaskDetails(
+            uid,
+            Title(task.Summary),
+            detail.ListName,
+            detail.CalendarId,
+            Moment(due),
+            Moment(TaskMoment.Parse(task.Start?.Value, task.Start?.Utc, now.Offset)),
+            PriorityName(task.Priority),
+            StatusName(task.Status),
+            open && due is not null && due.IsOverdue(now),
+            string.IsNullOrEmpty(task.RecurrenceRule) ? null : RecurrenceText.Describe(task.RecurrenceRule, CultureInfo.CurrentCulture),
+            task.Categories,
+            string.IsNullOrEmpty(task.Description) ? null : task.Description,
+            [.. task.Alarms.Select(a => Reminder(a, clock.LocalTimeZone))],
+            task.Location,
+            task.Geo is { } geo ? string.Create(CultureInfo.InvariantCulture, $"{geo.Latitude},{geo.Longitude}") : null,
+            task.PercentComplete,
+            task.CompletedUtc,
+            parent,
+            subtasks,
+            detail.LocalState != "clean",
+            detail.IsReadOnly);
+    }
+
+    private static TaskSummary Summary(StoredTask t, DateTimeOffset now)
+    {
+        var due = t.DueAt(now.Offset);
+        return new TaskSummary(
+            t.Uid!,
+            Title(t.Summary),
+            t.ListName,
+            Moment(due),
+            Moment(t.StartAt(now.Offset)),
+            PriorityName(t.Priority),
+            StatusName(t.Status),
+            t.NeedsDoing && due is not null && due.IsOverdue(now),
+            t.RecurrenceRule is not null,
+            SplitCategories(t.Categories),
+            t.ParentUid);
+    }
+
+    private static SmartList? ParseView(string? view)
+    {
+        if (string.IsNullOrWhiteSpace(view)) return null;
+        var name = view.Trim();
+        return name.All(char.IsLetter) && Enum.TryParse<SmartList>(name, ignoreCase: true, out var kind)
+            ? kind
+            : throw new McpException($"\"{view}\" isn't a view. Use today, upcoming, overdue, current or all.");
+    }
+
+    /// <summary>A list by id, or by name when only one list has it.</summary>
+    private static long ResolveList(PimStore s, string list)
+    {
+        var lists = s.GetTaskLists();
+        var text = list.Trim();
+        if (long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && lists.Any(l => l.Id == id)) return id;
+
+        var named = lists.Where(l => string.Equals(l.Name, text, StringComparison.OrdinalIgnoreCase)).ToList();
+        return named.Count switch
+        {
+            1 => named[0].Id,
+            0 => throw new McpException($"There's no list called \"{text}\". The lists are: {string.Join(", ", lists.Select(l => l.Name).Distinct())}."),
+            _ => throw new McpException($"Several lists are called \"{text}\": "
+                + string.Join("; ", named.Select(l => $"id {l.Id.ToString(CultureInfo.InvariantCulture)} in {l.AccountName}"))
+                + ". Pass the id instead."),
+        };
+    }
+
+    private static string Reminder(TaskAlarm alarm, TimeZoneInfo zone)
+    {
+        if (alarm.AbsoluteUtc is null) return ReminderText.Relative(alarm.OffsetSeconds ?? 0, alarm.Related == "END" ? "due" : "start");
+        return DateTimeOffset.TryParse(alarm.AbsoluteUtc, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
+            ? "At " + TimeZoneInfo.ConvertTime(at, zone).ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture)
+            : "At " + alarm.AbsoluteUtc;
+    }
+
+    private static string[] SplitCategories(string categories) => categories.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+    private static string Title(string? summary) => string.IsNullOrWhiteSpace(summary) ? "(no title)" : summary;
+
+    private static string? Moment(TaskMoment? moment) => moment switch
+    {
+        null => null,
+        { LocalTime: { } time } => time.ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture),
+        _ => Iso(moment.Day),
+    };
+
+    private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private static string PriorityName(int? rfc) => Priority.Level(rfc) switch
+    {
+        Priority.High => "high",
+        Priority.Medium => "medium",
+        Priority.Low => "low",
+        _ => "none",
+    };
+
+    private static string StatusName(string? status) => status?.ToUpperInvariant() switch
+    {
+        "COMPLETED" => "completed",
+        "CANCELLED" => "cancelled",
+        "IN-PROCESS" => "in-process",
+        _ => "open",
+    };
+}

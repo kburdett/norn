@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    norn-mcp: what an agent runs to reach Norn's MCP server (design: "Huginn"). It copies bytes
+    between its stdio and Norn's pipe and knows nothing about MCP, so it never changes when the
+    tools do. Ships beside Norn.exe (Norn.App publishes it there). About 1.7 MB as Native AOT.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>norn-mcp</AssemblyName>
+    <RootNamespace>Norn.Mcp</RootNamespace>
+    <!-- Windows only, like the app it starts; the RID also lets Norn.App publish it as Native AOT. -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <ApplicationIcon>..\Norn.App\Assets\Norn.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The pipe's name, shared with the server; nothing else from Norn.Agent. -->
+    <Compile Include="..\Norn.Agent\HuginnPipe.cs" Link="HuginnPipe.cs" />
+  </ItemGroup>
+
+</Project>

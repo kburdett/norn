@@ -53,8 +53,40 @@
   <ItemGroup>
     <ProjectReference Include="..\Norn.Data\Norn.Data.csproj" />
     <ProjectReference Include="..\Norn.Sync.CalDav\Norn.Sync.CalDav.csproj" />
+    <ProjectReference Include="..\Norn.Agent\Norn.Agent.csproj" />
     <!-- ADR 0003: Ical.Net creates types by reflection and breaks when trimmed. -->
     <TrimmerRootAssembly Include="Ical.Net" />
   </ItemGroup>
+
+  <!--
+    norn-mcp ships beside Norn.exe (design: "Huginn"). The reference only orders the builds; the
+    targets below copy its build output in, and publish it as Native AOT with the app.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\Norn.Mcp\Norn.Mcp.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <!-- norn-mcp is a separate program, not part of this one: its self-containment needn't match. -->
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
+  </PropertyGroup>
+
+  <Target Name="CopyNornMcp" AfterTargets="Build" Condition="'$(_IsPublishing)' != 'true'">
+    <MSBuild Projects="..\Norn.Mcp\Norn.Mcp.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_NornMcpTarget" />
+    </MSBuild>
+    <PropertyGroup>
+      <_NornMcpDir>@(_NornMcpTarget->'%(RootDir)%(Directory)')</_NornMcpDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_NornMcpFiles Include="$(_NornMcpDir)norn-mcp.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_NornMcpFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="PublishNornMcp" AfterTargets="Publish">
+    <MSBuild Projects="..\Norn.Mcp\Norn.Mcp.csproj" Targets="Publish"
+             Properties="Configuration=$(Configuration);PublishDir=$([System.IO.Path]::GetFullPath('$(PublishDir)'))" />
+  </Target>
 
 </Project>

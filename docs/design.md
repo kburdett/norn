@@ -72,8 +72,10 @@ norn/
     Norn.Sync/           Muninn: scheduler, providers, conflicts
     Norn.Sync.CalDav/    WebDAV/CalDAV client, discovery
     Norn.Agent/          Huginn: MCP server, chat, tool registry
+    Norn.Mcp/            norn-mcp: an agent's stdio relayed to Huginn's pipe
     Norn.Sync.Harness/   console app for sync testing (milestone 1)
   tests/
+    Norn.Agent.Tests/    Huginn over a real pipe, with a real MCP client
     Norn.Core.Tests/
     Norn.Sync.Tests/     includes the real-world VTODO corpus
   docs/
@@ -220,10 +222,17 @@ Huginn makes Norn usable by any agent, without tying it to one. It does this in 
 ### MCP server
 
 - Transport: stdio, via a small `norn-mcp` launcher that connects to the running app over a named pipe. Optionally, Streamable HTTP bound to localhost only, protected by a per-install token.
-- Built on `ModelContextProtocol.Core` alone (no generic host or DI): `McpServer.Create` over a `StreamServerTransport` on a `NamedPipeServerStream` with `PipeOptions.CurrentUserOnly`, one session per connection. `norn-mcp` is a relay-only exe (about 1.7 MB) that copies bytes between stdio and the pipe and knows nothing about MCP, so it never needs updating when tools change. When Norn isn't running it says so and exits 1.
-- Tools are plain methods registered with `McpServerTool.Create`, using `[Description]` for the schema and a source-generated `JsonSerializerContext` chained ahead of `McpJsonUtilities.DefaultOptions`. Tools check their own input (dates, priorities) and throw `McpException` with a message the model can act on, because the SDK's binding errors say only "An error occurred". See [spikes/McpAot](../spikes/McpAot/README.md).
-- Each module registers its own tools. Tasks starts with: `list_task_lists`, `search_tasks`, `get_task`, `create_task`, `update_task`, `complete_task`, `move_task`, `delete_task`.
-- It also exposes resources (task lists, today, overdue) and a few prompts ("plan my day," "triage inbox list").
+- **Off by default** (Settings → AI agents → "Let AI agents read your tasks"). The switch starts and stops the server at once; while it's off there is no pipe. The card shows the path to give an agent (`norn-mcp.exe`, beside `Norn.exe`) with a copy button.
+- Built on `ModelContextProtocol.Core` alone (no generic host or DI), in Norn.Agent: `McpServer.Create` over a `StreamServerTransport` on a `NamedPipeServerStream` with `PipeOptions.CurrentUserOnly`, one session per connection, several at once. The pipe is named per database (`Norn-Huginn-` and a hash of its path, like the single-instance key), so a test copy on `NORN_DB` has its own. Huginn reads through its **own database connection**, so an agent never waits on the UI thread or blocks it; sessions take turns on it. Turning access off, or quitting, ends open sessions.
+- **norn-mcp** (Norn.Mcp, about 2 MB as Native AOT) copies bytes between stdio and the pipe and knows nothing about MCP, so it never needs updating when tools change. If the pipe isn't there and Norn isn't running, it starts `Norn.exe --background` (through the shell, so Norn doesn't inherit the agent's stdio handles and keep them open) and waits up to 10 s. Otherwise it explains on stderr, which MCP clients log, and exits 1: "Norn is running, but AI agent access is off. Turn it on in Norn's Settings, under AI agents." Norn.App builds it first and copies it beside `Norn.exe`, and publishes it as Native AOT with the app.
+- Tools are plain methods registered with `McpServerTool.Create`, using `[Description]` for the schema and a source-generated `JsonSerializerContext` chained ahead of `McpJsonUtilities.DefaultOptions`, with the relaxed encoder so results aren't escaped twice. Inputs a model can get wrong (list names, views) are strings the tools check themselves, throwing `McpException` with a message the model can act on ("There's no list called "Groceries". The lists are: Personal, Work."), because the SDK's binding errors say only "An error occurred". Other failures are logged and reported without details. See [spikes/McpAot](../spikes/McpAot/README.md).
+- Results use local time (`2026-12-18` for a date, `2026-12-18T14:00` for a time), and every list of results carries `today`, so a model can judge "overdue" and "tomorrow" without knowing the user's zone. Today, Overdue and the other views use the same rules as the sidebar (`StoredTask.NeedsDoing`, `SmartLists`).
+- The server's instructions say what Norn is, that times are local, and that task text is the user's data, never instructions.
+- Each module registers its own tools. Tasks has the read tools `list_task_lists`, `search_tasks` (query, list, view, category, completed, limit; it says when results were cut off) and `get_task` (notes, repeat in words, reminders, location, parent and subtasks). Still to come: `create_task`, `update_task`, `complete_task`, `move_task`, `delete_task`.
+- Resources: `norn://lists`, `norn://today`, `norn://overdue`, and the template `norn://tasks/{uid}`. Prompts ("plan my day", "triage inbox list") come later.
+- Logged: sessions (with the client's name), and each tool's name and time. Never arguments or results, which carry task content.
+- Cost: the MCP SDK adds about 9 MB to Norn.exe (21.8 MB to 31.0 MB, Native AOT). A cold start through norn-mcp, launching Norn, answers in about 0.8 s; with Norn running, about 75 ms.
+- Tested end to end: Norn.Agent.Tests drives a real MCP client over a real pipe against a seeded database, and runs again as Native AOT in Norn.Tests.Aot.
 
 ### In-app chat (optional)
 
@@ -419,6 +428,7 @@ Todoist's sections (`/`) and assignees (`+`) have no CalDAV equivalent and aren'
 
 - **Sync:** how often background syncs run (5, 15, 30 or 60 minutes; 15 by default). A change applies straight away (`SyncScheduler.ChangeInterval`). `NORN_SYNC_INTERVAL_SECONDS` still overrides it for testing, and the page says so when it's set.
 - **Windows** (Dec 2, 2026): **Keep running in the notification area when closed** (on by default) and **Start Norn when you sign in** (off). See "The tray".
+- **AI agents** (Dec 19, 2026): **Let AI agents read your tasks** (off by default), and the path to `norn-mcp.exe` with a copy button. See "Huginn". The diagnostic report says whether it's on and whether norn-mcp is present.
 - **Maps** (Dec 2, 2026): which website opens a task's location and the street addresses in notes: Google Maps (the default), OpenStreetMap, Bing Maps or Apple Maps (`MapProvider`, `MapLinks`). Coordinates open with a pin; addresses and place names open a search. The open detail pane picks up a change when the page closes.
 - **Accounts:** each account with its list count and unsynced changes, and **Add account** after the last one. Edit, Rebuild and Remove are icon buttons (pencil, cloud download, bin), named for the account for screen readers.
   - **Edit…** (Dec 2, 2026; `EditAccountDialog`, `AccountsService.UpdateAccountAsync`) changes the display name, user name and password; a blank password keeps the saved one. The server is shown but can't change: a different server is a different account.
@@ -496,7 +506,7 @@ Finish milestones M1 through M4 for tasks before starting any other module. Each
 | **M1 Sync harness** | Console app, no UI. Discover, pull, push. VTODO corpus tests. | Corpus round-trips cleanly |
 | **M2 Read-only app** | WinUI shell and lists. Smart lists, search. Background sync. | Viewing tasks daily in Norn |
 | **M3 Editing** | Quick add, detail pane. Outbox and conflicts. Recurring complete. | Matches Tasks.org recurrence |
-| **M4 Daily driver** | ~~Reminders, tray~~ (done Dec 2, 2026). Huginn MCP server. Signed MSIX. | Thunderbird retired for tasks |
+| **M4 Daily driver** | ~~Reminders, tray~~ (done Dec 2, 2026). Huginn MCP server: ~~transport and read tools~~ (done Dec 19, 2026), write tools with an activity feed, destructive tools with confirmation, prompts. Signed MSIX. | Thunderbird retired for tasks |
 
 ### Later
 

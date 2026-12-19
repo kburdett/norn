@@ -32,6 +32,12 @@ public sealed class AppSettings
     /// <summary>Whether the "Norn is still running" tip has been shown (it's shown the first time the window is closed to the tray).</summary>
     public bool TrayTipShown { get; set; }
 
+    /// <summary>
+    /// AI agents can read tasks through Norn's MCP server (Huginn, via norn-mcp). Off by default:
+    /// nothing reaches an agent until the user turns it on.
+    /// </summary>
+    public bool AgentAccess { get; set; }
+
     /// <summary>Whether quick add's syntax help is open (closed by default; it stays as last left).</summary>
     public bool QuickAddHelpOpen { get; set; }
 

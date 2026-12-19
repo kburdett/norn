@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Norn.Core.Ics;
 using TaskAlarm = Norn.Core.Tasks.TaskAlarm;
+using TaskMoment = Norn.Core.Tasks.TaskMoment;
 
 namespace Norn.Data;
 
@@ -83,6 +84,21 @@ public sealed record StoredTask(
 
     /// <summary>When the task was completed (ISO 8601 UTC), if it is.</summary>
     public string? CompletedUtc { get; init; }
+
+    /// <summary>Not completed or cancelled.</summary>
+    public bool IsOpen => Status is not ("COMPLETED" or "CANCELLED");
+
+    /// <summary>
+    /// Open, or completed early by another app: smart lists, categories and counts show both, so
+    /// a series ended by mistake doesn't silently disappear from Today.
+    /// </summary>
+    public bool NeedsDoing => IsOpen || SeriesCompletedEarly;
+
+    /// <summary>When it's due, in local time (see <see cref="TaskMoment.Parse"/>).</summary>
+    public TaskMoment? DueAt(TimeSpan localOffset) => TaskMoment.Parse(Due, DueUtc, localOffset);
+
+    /// <summary>When it starts, in local time (see <see cref="TaskMoment.Parse"/>).</summary>
+    public TaskMoment? StartAt(TimeSpan localOffset) => TaskMoment.Parse(Start, StartUtc, localOffset);
 }
 
 /// <summary>A task list for the sidebar: its account, name, color and open-task count.</summary>

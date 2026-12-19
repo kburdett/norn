@@ -59,22 +59,27 @@ public sealed partial class SettingsPage : UserControl
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{SettingsViewModel.LogFolder}\"") { UseShellExecute = true });
     }
 
-    private void OnCopyReportClick(object sender, RoutedEventArgs e)
+    private void OnCopyReportClick(object sender, RoutedEventArgs e) => Copy(sender, ViewModel.DiagnosticReport());
+
+    private void OnCopyMcpPathClick(object sender, RoutedEventArgs e) => Copy(sender, SettingsViewModel.McpCommand);
+
+    /// <summary>Puts <paramref name="text"/> on the clipboard; the button says "Copied" for a moment.</summary>
+    private static void Copy(object sender, string text)
     {
         var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
-        package.SetText(ViewModel.DiagnosticReport());
+        package.SetText(text);
         Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
-        if (sender is Button button)
+        if (sender is Button { Content: string label } button && label != "Copied") // a second click within the moment
         {
             button.Content = "Copied";
-            ResetCopyButtonAsync(button).Forget();
+            ResetCopyButtonAsync(button, label).Forget();
         }
     }
 
-    private static async Task ResetCopyButtonAsync(Button button)
+    private static async Task ResetCopyButtonAsync(Button button, string label)
     {
         await Task.Delay(2000); // continues on the UI thread
-        button.Content = "Copy diagnostic report";
+        button.Content = label;
     }
 
     private async Task<bool> ConfirmAsync(string title, string message, string action)
