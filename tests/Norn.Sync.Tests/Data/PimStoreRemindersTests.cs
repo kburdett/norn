@@ -66,7 +66,7 @@ public sealed class PimStoreRemindersTests : IDisposable
         {
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = "DROP TABLE alarms; PRAGMA user_version = 6;";
+            command.CommandText = "DROP TABLE agent_activity_items; DROP TABLE agent_activity; DROP TABLE alarms; PRAGMA user_version = 6;";
             command.ExecuteNonQuery();
         }
 

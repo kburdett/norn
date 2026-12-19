@@ -1,4 +1,5 @@
 using System.Net.NetworkInformation;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
 using Norn.Agent;
@@ -69,18 +70,25 @@ public partial class App : Application
         var launchedBy = ReminderNotifier.FromLaunch();
 
         // Huginn (design: "Huginn"): the MCP server agents reach through norn-mcp. Its own
-        // connection, so agents never wait on the UI thread. Off until the user turns it on.
-        var huginn = new Huginn(AppPaths.Database, HuginnPipe.NameFor(AppPaths.Database), TimeProvider.System, AppLog.For("Huginn"));
+        // connection, so agents never wait on the UI thread. Off until the user turns it on. Its
+        // changes go through the accounts' writer, then show as a sync's would.
+        MainViewModel? shown = null;
+        var closed = false;
+        var agentWriter = new AgentWriter(accounts, DispatcherQueue.GetForCurrentThread(), () =>
+        {
+            if (!closed) shown?.OnAgentChanged();
+        });
+        var huginn = new Huginn(AppPaths.Database, HuginnPipe.NameFor(AppPaths.Database), TimeProvider.System, agentWriter, AppLog.For("Huginn"));
         if (settings.AgentAccess) huginn.Start();
 
         var viewModel = new MainViewModel(store, accounts, scheduler, TimeProvider.System, huginn);
+        shown = viewModel;
         _window = new MainWindow(viewModel);
         var window = _window;
         var reminders = new ReminderService(store, window.DispatcherQueue, TimeProvider.System, notifier);
         viewModel.ListsChanged += (_, _) => reminders.Refresh(); // tasks changed: reschedule
         // Work queued on the UI thread can run after the window closed (a sync finishing as Norn
         // closes, a notification clicked then): it checks this first, as the store is gone.
-        var closed = false;
         notifier.Invoked += (_, action) => window.DispatcherQueue.Run(() =>
         {
             if (!closed) HandleReminderAsync(action, window, viewModel, reminders, notifier).Forget();

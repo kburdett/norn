@@ -64,7 +64,13 @@ public sealed record TaskDetails(
     bool PendingSync,
     bool ReadOnly);
 
+/// <summary>What a write tool did, and the task as it is now.</summary>
+/// <param name="Done">The change, as Norn's agent activity lists it (where the user can undo it).</param>
+public sealed record ChangeResult(string Done, TaskSummary Task);
+
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(ChangeResult))]
+[JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(TaskListInfo[]))]
 [JsonSerializable(typeof(TaskResults))]
 [JsonSerializable(typeof(TaskDetails))]

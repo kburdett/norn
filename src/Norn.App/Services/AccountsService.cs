@@ -153,6 +153,18 @@ public sealed partial class AccountsService : IDisposable
     public Task ConfirmSeriesEndedAsync(long itemId) =>
         RunAsync(() => Edit(() => _writer.ConfirmSeriesEnded(itemId, DateTimeOffset.Now)));
 
+    // ---- Agents (design: "Huginn") ----
+
+    /// <summary>An agent's change (Huginn's write tools), in turn with every other write.</summary>
+    public Task<T> AgentWriteAsync<T>(Func<PimStore, T> write) => RunAsync(() => Task.FromResult(write(_writer)));
+
+    /// <summary>Undoes an agent's change from the activity feed (refused if a task changed since).</summary>
+    public Task UndoAgentActivityAsync(long activityId) =>
+        RunAsync(() => Edit(() => _writer.UndoAgentActivity(activityId, DateTimeOffset.Now)));
+
+    /// <summary>The activity feed was opened.</summary>
+    public Task MarkAgentActivitySeenAsync() => RunAsync(() => Edit(_writer.MarkAgentActivitySeen));
+
     /// <summary>Local changes an account has that aren't on the server yet.</summary>
     public Task<int> CountPendingChangesAsync(long accountId) =>
         RunAsync(() => Task.FromResult(_writer.CountPendingChanges(accountId)));

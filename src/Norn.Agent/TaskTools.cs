@@ -156,7 +156,7 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
             detail.IsReadOnly);
     }
 
-    private static TaskSummary Summary(StoredTask t, DateTimeOffset now)
+    internal static TaskSummary Summary(StoredTask t, DateTimeOffset now)
     {
         var due = t.DueAt(now.Offset);
         return new TaskSummary(
@@ -183,7 +183,7 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
     }
 
     /// <summary>A list by id, or by name when only one list has it.</summary>
-    private static long ResolveList(PimStore s, string list)
+    internal static long ResolveList(PimStore s, string list)
     {
         var lists = s.GetTaskLists();
         var text = list.Trim();
@@ -200,7 +200,7 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
         };
     }
 
-    private static string Reminder(TaskAlarm alarm, TimeZoneInfo zone)
+    internal static string Reminder(TaskAlarm alarm, TimeZoneInfo zone)
     {
         if (alarm.AbsoluteUtc is null) return ReminderText.Relative(alarm.OffsetSeconds ?? 0, alarm.Related == "END" ? "due" : "start");
         return DateTimeOffset.TryParse(alarm.AbsoluteUtc, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
@@ -208,20 +208,20 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
             : "At " + alarm.AbsoluteUtc;
     }
 
-    private static string[] SplitCategories(string categories) => categories.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+    internal static string[] SplitCategories(string categories) => categories.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
-    private static string Title(string? summary) => string.IsNullOrWhiteSpace(summary) ? "(no title)" : summary;
+    internal static string Title(string? summary) => string.IsNullOrWhiteSpace(summary) ? "(no title)" : summary;
 
-    private static string? Moment(TaskMoment? moment) => moment switch
+    internal static string? Moment(TaskMoment? moment) => moment switch
     {
         null => null,
         { LocalTime: { } time } => time.ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture),
         _ => Iso(moment.Day),
     };
 
-    private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    internal static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-    private static string PriorityName(int? rfc) => Priority.Level(rfc) switch
+    internal static string PriorityName(int? rfc) => Priority.Level(rfc) switch
     {
         Priority.High => "high",
         Priority.Medium => "medium",
@@ -229,7 +229,7 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
         _ => "none",
     };
 
-    private static string StatusName(string? status) => status?.ToUpperInvariant() switch
+    internal static string StatusName(string? status) => status?.ToUpperInvariant() switch
     {
         "COMPLETED" => "completed",
         "CANCELLED" => "cancelled",

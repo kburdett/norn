@@ -65,7 +65,7 @@ public sealed class PimStoreLocationTests : IDisposable
             using var command = connection.CreateCommand();
             command.CommandText = """
                 ALTER TABLE tasks DROP COLUMN geo_lat; ALTER TABLE tasks DROP COLUMN geo_lon; ALTER TABLE tasks DROP COLUMN location;
-                DROP TABLE alarms; PRAGMA user_version = 5;
+                DROP TABLE agent_activity_items; DROP TABLE agent_activity; DROP TABLE alarms; PRAGMA user_version = 5;
                 """;
             command.ExecuteNonQuery();
         }

@@ -596,6 +596,7 @@
         <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
 
       <Button x:Name="SyncStatusButton" Click="OnSyncStatusClick" Padding="6,0" MinHeight="0" Height="22"
@@ -629,9 +630,56 @@
       <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.PendingChangesText, Mode=OneWay}" FontSize="12" VerticalAlignment="Center"
                  Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
+      <!-- Agent activity (design: "Huginn"): every change an AI agent made, newest first, kept
+           across restarts, each with its own Undo. Shown once an agent has changed something. -->
+      <Button x:Name="AgentActivityButton" Grid.Column="3" Padding="6,0" MinHeight="0" Height="22"
+              Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Agent activity"
+              Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasAgentActivity), Mode=OneWay}"
+              AutomationProperties.Name="{x:Bind local:Bind.AgentActivity(ViewModel.UnseenAgentActivity), Mode=OneWay}">
+        <StackPanel Orientation="Horizontal" Spacing="4">
+          <FontIcon Glyph="&#xE99A;" FontSize="13" />
+          <InfoBadge Value="{x:Bind ViewModel.UnseenAgentActivity, Mode=OneWay}" Style="{StaticResource AttentionValueInfoBadgeStyle}"
+                     Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasUnseenAgentActivity), Mode=OneWay}" />
+        </StackPanel>
+        <Button.Flyout>
+          <Flyout Placement="TopEdgeAlignedRight" Opened="OnAgentActivityOpened" Closed="OnAgentActivityClosed">
+            <StackPanel Width="420" Spacing="8">
+              <TextBlock Text="Agent activity" Style="{StaticResource BodyStrongTextBlockStyle}" />
+              <TextBlock Text="Changes AI agents made to your tasks. Undo is refused if the task has changed since."
+                         TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+              <ScrollViewer MaxHeight="420">
+                <ItemsControl ItemsSource="{x:Bind ViewModel.AgentActivity}" Margin="0,0,16,0">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:AgentActivityRowViewModel">
+                      <Grid ColumnSpacing="10" Padding="0,6" AutomationProperties.Name="{x:Bind}">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                          <TextBlock Text="{x:Bind Header}" Style="{StaticResource CaptionTextBlockStyle}"
+                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                          <TextBlock Text="{x:Bind Description}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Undo" VerticalAlignment="Center" Click="OnAgentUndoClick" Tag="{x:Bind}"
+                                AutomationProperties.Name="{x:Bind UndoName}"
+                                Visibility="{x:Bind local:Bind.VisibleIf(CanUndo), Mode=OneWay}" />
+                        <TextBlock Grid.Column="1" Text="Undone" VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Visibility="{x:Bind local:Bind.VisibleIf(IsUndone), Mode=OneWay}" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </StackPanel>
+          </Flyout>
+        </Button.Flyout>
+      </Button>
+
       <!-- Undo history (design: "Undo"): this session's changes, newest first. Undo (or Ctrl+Z)
            puts back the newest one not yet undone. -->
-      <Button x:Name="UndoButton" Grid.Column="3" Padding="6,0" MinHeight="0" Height="22"
+      <Button x:Name="UndoButton" Grid.Column="4" Padding="6,0" MinHeight="0" Height="22"
               Background="Transparent" BorderThickness="0"
               ToolTipService.ToolTip="{x:Bind local:Bind.Prefix('Undo history · ', ViewModel.UndoLabel), Mode=OneWay}"
               AutomationProperties.Name="Undo history">
@@ -678,7 +726,7 @@
       </Button>
 
       <!-- The bell: this session's notices, newest first, with a count of unseen ones. -->
-      <Button x:Name="NotificationsButton" Grid.Column="4" Padding="6,0" MinHeight="0" Height="22"
+      <Button x:Name="NotificationsButton" Grid.Column="5" Padding="6,0" MinHeight="0" Height="22"
               Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Notifications"
               AutomationProperties.Name="{x:Bind local:Bind.Unread(ViewModel.UnreadCount), Mode=OneWay}">
         <StackPanel Orientation="Horizontal" Spacing="4">

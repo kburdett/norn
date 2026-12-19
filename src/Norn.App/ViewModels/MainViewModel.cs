@@ -152,6 +152,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (Detail is { } shown && _store.GetTaskDetail(shown.ItemId) is null) Detail = null;
         OnPropertyChanged(nameof(CanQuickAdd));
         UpdatePendingChanges();
+        RefreshAgentActivityCount();
         Settings?.Refresh(); // accounts, pending changes and the sync history may have changed
         ListsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -449,6 +450,83 @@ public sealed partial class MainViewModel : ObservableObject
             Detail = null;
             OpenDetail(id);
         }
+        _scheduler.Request(SyncTrigger.LocalChange);
+    }
+
+    // ---- Agent activity (design: "Huginn", safety rules) ----
+
+    /// <summary>The feed's entries, newest first; loaded when it opens.</summary>
+    public ObservableCollection<AgentActivityRowViewModel> AgentActivity { get; } = [];
+
+    /// <summary>Agent changes not seen in the feed yet (the status bar's badge).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUnseenAgentActivity))]
+    public partial int UnseenAgentActivity { get; set; }
+
+    public bool HasUnseenAgentActivity => UnseenAgentActivity > 0;
+
+    /// <summary>An agent has changed something (ever): the status bar shows the feed's button.</summary>
+    [ObservableProperty]
+    public partial bool HasAgentActivity { get; set; }
+
+    /// <summary>
+    /// An agent changed tasks (on the UI thread, after the write): show it, as after a sync, and
+    /// send it soon.
+    /// </summary>
+    public void OnAgentChanged()
+    {
+        if (_detached) return;
+        Load(); // also updates the feed's badge
+        RefreshDetailAfterSync();
+        if (_agentActivityOpen) OpenAgentActivityAsync().Forget(); // showing it: it's seen
+        _scheduler.Request(SyncTrigger.LocalChange);
+    }
+
+    private bool _agentActivityOpen;
+
+    public void CloseAgentActivity() => _agentActivityOpen = false;
+
+    private void RefreshAgentActivityCount()
+    {
+        UnseenAgentActivity = _store.CountUnseenAgentActivity();
+        HasAgentActivity = UnseenAgentActivity > 0 || _store.GetAgentActivity(1).Count > 0;
+    }
+
+    /// <summary>The feed opened: show its entries, and count them as seen.</summary>
+    public async Task OpenAgentActivityAsync()
+    {
+        _agentActivityOpen = true;
+        LoadAgentActivity();
+        if (UnseenAgentActivity == 0) return;
+        UnseenAgentActivity = 0;
+        await Accounts.MarkAgentActivitySeenAsync();
+    }
+
+    private void LoadAgentActivity()
+    {
+        var now = _clock.GetLocalNow();
+        var rows = _store.GetAgentActivity().Select(e => new AgentActivityRowViewModel(e, now, CultureInfo.CurrentCulture)).ToList();
+        AgentActivity.Clear();
+        foreach (var row in rows) AgentActivity.Add(row);
+    }
+
+    /// <summary>An entry's Undo: refused (with the reason shown) if a task it touched changed since.</summary>
+    public async Task UndoAgentActivityAsync(AgentActivityRowViewModel row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        try
+        {
+            await Accounts.UndoAgentActivityAsync(row.Id);
+        }
+        catch (InvalidOperationException ex)
+        {
+            ShowStatus(InfoBarSeverity.Warning, "Couldn't undo that", ex.Message);
+            return;
+        }
+        row.IsUndone = true;
+        if (_detached) return;
+        Load();
+        RefreshDetailAfterSync();
         _scheduler.Request(SyncTrigger.LocalChange);
     }
 

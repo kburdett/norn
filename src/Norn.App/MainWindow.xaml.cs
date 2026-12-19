@@ -526,6 +526,15 @@ public sealed partial class MainWindow : Window
 
     private void OnNotificationsOpened(object sender, object e) => ViewModel.MarkNotificationsRead();
 
+    private async void OnAgentActivityOpened(object sender, object e) => await ViewModel.OpenAgentActivityAsync();
+
+    private void OnAgentActivityClosed(object sender, object e) => ViewModel.CloseAgentActivity();
+
+    private async void OnAgentUndoClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: AgentActivityRowViewModel row }) await ViewModel.UndoAgentActivityAsync(row);
+    }
+
     private void OnClearNotificationsClick(object sender, RoutedEventArgs e) => ViewModel.ClearNotifications();
 
     private void OnSyncRetryClick(object sender, RoutedEventArgs e) => Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase.GetAttachedFlyout(SyncStatusButton)?.Hide();

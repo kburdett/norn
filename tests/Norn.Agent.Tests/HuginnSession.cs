@@ -19,9 +19,10 @@ internal sealed class HuginnSession : IAsyncDisposable
 
     private readonly string _database;
 
-    private HuginnSession(string database, string pipeName, Huginn huginn, McpClient client)
+    private HuginnSession(string database, string pipeName, Huginn huginn, McpClient client, DirectWriter? writer)
     {
         _database = database;
+        Writer = writer;
         PipeName = pipeName;
         Huginn = huginn;
         Client = client;
@@ -33,23 +34,32 @@ internal sealed class HuginnSession : IAsyncDisposable
 
     public McpClient Client { get; private set; }
 
+    /// <summary>The app's writer, as tests stand it in (null for a read-only Huginn).</summary>
+    public DirectWriter? Writer { get; }
+
+    /// <summary>The writer's connection, for checking and changing what the agent changed.</summary>
+    public PimStore Store => Writer?.Store ?? throw new InvalidOperationException("Started read-only.");
+
     public long PersonalId { get; private set; }
 
     public long WorkId { get; private set; }
 
     public long HomePersonalId { get; private set; }
 
-    public static async Task<HuginnSession> StartAsync()
+    /// <param name="writable">With the write tools (through a <see cref="DirectWriter"/>), or read-only.</param>
+    public static async Task<HuginnSession> StartAsync(bool writable = false)
     {
         var database = Path.Combine(Path.GetTempPath(), "norn-tests", Guid.NewGuid().ToString("N") + ".db");
         var ids = Seed(database);
         var clock = new FakeTimeProvider(Now.ToUniversalTime());
-        clock.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("Test+1", TimeSpan.FromHours(1), "Test+1", "Test+1"));
+        // Europe/Paris is UTC+1 in December, like the seeded times assume, and has an IANA ID to write.
+        clock.SetLocalTimeZone(TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris"));
         var pipeName = "norn-test-" + Guid.NewGuid().ToString("N");
-        var huginn = new Huginn(database, pipeName, clock);
+        var writer = writable ? new DirectWriter(PimStore.Open(database)) : null;
+        var huginn = new Huginn(database, pipeName, clock, writer);
         huginn.Start();
         var client = await ConnectAsync(pipeName);
-        return new HuginnSession(database, pipeName, huginn, client)
+        return new HuginnSession(database, pipeName, huginn, client, writer)
         {
             PersonalId = ids.Personal,
             WorkId = ids.Work,
@@ -62,7 +72,8 @@ internal sealed class HuginnSession : IAsyncDisposable
         var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         await pipe.ConnectAsync(timeoutMs, TestContext.Current.CancellationToken);
         var transport = new StreamClientTransport(pipe, pipe, NullLoggerFactory.Instance);
-        return await McpClient.CreateAsync(transport, new McpClientOptions(), NullLoggerFactory.Instance, TestContext.Current.CancellationToken);
+        var options = new McpClientOptions { ClientInfo = new Implementation { Name = "test-agent", Title = "Test Agent", Version = "1" } };
+        return await McpClient.CreateAsync(transport, options, NullLoggerFactory.Instance, TestContext.Current.CancellationToken);
     }
 
     /// <summary>Calls a tool with arguments written as JSON, so nothing needs reflection.</summary>
@@ -99,6 +110,7 @@ internal sealed class HuginnSession : IAsyncDisposable
     {
         await Client.DisposeAsync();
         Huginn.Dispose();
+        Writer?.Dispose();
         SqliteCleanup();
     }
 
@@ -144,4 +156,19 @@ internal sealed class HuginnSession : IAsyncDisposable
             "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//test//EN",
             "BEGIN:VTODO", $"UID:{uid}", "DTSTAMP:20261127T200000Z", $"SUMMARY:{summary}", .. extra, "END:VTODO",
             "END:VCALENDAR", ""]));
+}
+
+/// <summary>Stands in for the app's writer: its own connection, one write at a time.</summary>
+internal sealed class DirectWriter(PimStore store) : IAgentWriter, IDisposable
+{
+    private readonly Lock _gate = new();
+
+    public PimStore Store { get; } = store;
+
+    public Task<T> WriteAsync<T>(Func<PimStore, T> write) => Task.Run(() =>
+    {
+        lock (_gate) return write(Store);
+    });
+
+    public void Dispose() => Store.Dispose();
 }

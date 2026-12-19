@@ -182,6 +182,34 @@ internal static class Migrations
             PRIMARY KEY (item_id, position)
         );
         """,
+
+        // 8: agent activity (design: "Huginn", safety rules): every change an AI agent made, with
+        // what it asked for, and each task's text before and after, so the change can be undone
+        // (and undo can tell whether the task has changed since). Kept across restarts.
+        """
+        CREATE TABLE agent_activity (
+            id          INTEGER PRIMARY KEY,
+            at          TEXT NOT NULL,
+            client      TEXT NOT NULL,     -- the agent, as it named itself
+            tool        TEXT NOT NULL,
+            arguments   TEXT NOT NULL,     -- JSON, as the agent sent them
+            description TEXT NOT NULL,     -- "Added “Book dentist” to Personal"
+            undo        TEXT NOT NULL,     -- restore-edits, delete-created or move-back
+            undone_at   TEXT,
+            seen        INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE agent_activity_items (
+            activity_id     INTEGER NOT NULL REFERENCES agent_activity(id) ON DELETE CASCADE,
+            position        INTEGER NOT NULL,
+            item_id         INTEGER NOT NULL,   -- no reference: the item may be deleted later
+            uid             TEXT,
+            calendar_before INTEGER,            -- NULL (and raw_before) for a task the agent created
+            raw_before      TEXT,
+            calendar_after  INTEGER NOT NULL,
+            raw_after       TEXT NOT NULL,
+            PRIMARY KEY (activity_id, position)
+        );
+        """,
     ];
 
     /// <summary>The migration that added <c>tasks.completed_early</c>, which needs existing rows re-parsed.</summary>
