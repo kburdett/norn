@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Windows.AppLifecycle;
 using Microsoft.Windows.AppNotifications;
 using Microsoft.Windows.AppNotifications.Builder;
 
@@ -52,7 +53,7 @@ public sealed partial class ReminderNotifier : IDisposable
     /// <summary>The action a launch by notification carries (Norn wasn't running when it was clicked).</summary>
     public static ReminderAction? FromLaunch()
     {
-        var activated = Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs();
+        AppActivationArguments activated = Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs();
         return activated.Kind == Microsoft.Windows.AppLifecycle.ExtendedActivationKind.AppNotification
             && activated.Data is AppNotificationActivatedEventArgs args
             ? Parse(args)
@@ -63,7 +64,7 @@ public sealed partial class ReminderNotifier : IDisposable
     {
         ArgumentNullException.ThrowIfNull(notice);
         if (!_registered) return;
-        var snooze = new AppNotificationComboBox("snooze")
+        AppNotificationComboBox snooze = new AppNotificationComboBox("snooze")
             .AddItem("5", "5 minutes")
             .AddItem("15", "15 minutes")
             .AddItem("60", "1 hour")
@@ -86,8 +87,8 @@ public sealed partial class ReminderNotifier : IDisposable
     {
         ArgumentNullException.ThrowIfNull(notices);
         if (!_registered || notices.Count == 0) return;
-        var shown = notices.Take(3).Select(n => n.Title).ToList();
-        var more = notices.Count - shown.Count;
+        List<string> shown = notices.Take(3).Select(n => n.Title).ToList();
+        int more = notices.Count - shown.Count;
         Send("missed", () => new AppNotificationBuilder()
             .AddArgument("action", "today")
             .AddText($"{notices.Count} reminders while Norn was closed")
@@ -104,7 +105,7 @@ public sealed partial class ReminderNotifier : IDisposable
     {
         try
         {
-            var notification = build();
+            AppNotification notification = build();
             notification.Tag = tag;
             notification.Group = "reminders";
             _manager.Show(notification);
@@ -144,10 +145,10 @@ public sealed partial class ReminderNotifier : IDisposable
     {
         ArgumentNullException.ThrowIfNull(openUids);
         if (!_registered) return;
-        var current = openUids.Select(Tag).ToHashSet(StringComparer.Ordinal);
+        HashSet<string> current = openUids.Select(Tag).ToHashSet(StringComparer.Ordinal);
         try
         {
-            foreach (var shown in await _manager.GetAllAsync())
+            foreach (AppNotification? shown in await _manager.GetAllAsync())
             {
                 if (shown.Group != "reminders" || shown.Tag is "missed" || current.Contains(shown.Tag)) continue;
                 await _manager.RemoveByTagAndGroupAsync(shown.Tag, "reminders");
@@ -166,9 +167,9 @@ public sealed partial class ReminderNotifier : IDisposable
 
     private static ReminderAction? Parse(AppNotificationActivatedEventArgs args)
     {
-        if (!args.Arguments.TryGetValue("action", out var action)) return null;
-        args.Arguments.TryGetValue("uid", out var uid);
-        var minutes = args.UserInput.TryGetValue("snooze", out var chosen) && int.TryParse(chosen, NumberStyles.None, CultureInfo.InvariantCulture, out var m)
+        if (!args.Arguments.TryGetValue("action", out string? action)) return null;
+        args.Arguments.TryGetValue("uid", out string? uid);
+        int minutes = args.UserInput.TryGetValue("snooze", out string? chosen) && int.TryParse(chosen, NumberStyles.None, CultureInfo.InvariantCulture, out int m)
             ? m
             : DefaultSnoozeMinutes;
         return new ReminderAction(action, uid, minutes);

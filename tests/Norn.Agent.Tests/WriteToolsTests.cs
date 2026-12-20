@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ModelContextProtocol.Client;
 using Norn.Core.Ics;
 using Norn.Data;
 
@@ -7,7 +8,7 @@ namespace Norn.Agent.Tests;
 /// <summary>Huginn's write tools, the agent activity they record, and undoing from it.</summary>
 public sealed class WriteToolsTests : IAsyncLifetime
 {
-    private static readonly DateTimeOffset Later = HuginnSession.Now.AddMinutes(5);
+    private static readonly DateTimeOffset s_later = HuginnSession.Now.AddMinutes(5);
 
     private HuginnSession _session = null!;
 
@@ -24,10 +25,10 @@ public sealed class WriteToolsTests : IAsyncLifetime
     [Fact]
     public async Task OffersWriteToolsThatDontDelete()
     {
-        var tools = await _session.Client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
+        IList<McpClientTool> tools = await _session.Client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(["complete_task", "create_task", "get_task", "list_task_lists", "move_task", "search_tasks", "update_task"],
             tools.Select(t => t.Name).Order(StringComparer.Ordinal));
-        foreach (var write in tools.Where(t => t.Name is "create_task" or "update_task" or "complete_task" or "move_task"))
+        foreach (McpClientTool? write in tools.Where(t => t.Name is "create_task" or "update_task" or "complete_task" or "move_task"))
         {
             Assert.False(write.ProtocolTool.Annotations?.ReadOnlyHint);
             Assert.False(write.ProtocolTool.Annotations?.DestructiveHint);
@@ -38,14 +39,14 @@ public sealed class WriteToolsTests : IAsyncLifetime
     [Fact]
     public async Task AddsATaskWithEveryField()
     {
-        var result = await _session.ResultAsync("create_task", """
+        JsonElement result = await _session.ResultAsync("create_task", """
             {"title":"Book dentist","list":"Work","due":"2026-12-28T09:30","priority":"high",
              "notes":"Ask about the crown","categories":["Health","health"," "],"repeat":"FREQ=YEARLY"}
             """);
         Assert.Equal("Added “Book dentist” to Work", result.GetProperty("done").GetString());
-        var uid = result.GetProperty("task").GetProperty("uid").GetString()!;
+        string uid = result.GetProperty("task").GetProperty("uid").GetString()!;
 
-        var task = await GetAsync(uid);
+        JsonElement task = await GetAsync(uid);
         Assert.Equal("Book dentist", task.GetProperty("title").GetString());
         Assert.Equal(_session.WorkId, task.GetProperty("listId").GetInt64());
         Assert.Equal("2026-12-28T09:30", task.GetProperty("due").GetString());
@@ -57,7 +58,7 @@ public sealed class WriteToolsTests : IAsyncLifetime
         Assert.True(task.GetProperty("pendingSync").GetBoolean());
 
         // Written in the user's zone, so other apps see 09:30 local too.
-        var raw = Store.FindItemsByUid(uid).Single().RawIcs;
+        string raw = Store.FindItemsByUid(uid).Single().RawIcs;
         Assert.Contains("DUE;TZID=Europe/Paris:20261228T093000", raw, StringComparison.Ordinal);
         Assert.Single(Store.GetOutbox(), o => o.Operation == "create");
     }
@@ -65,7 +66,7 @@ public sealed class WriteToolsTests : IAsyncLifetime
     [Fact]
     public async Task AddsToTheFirstWritableListByDefault()
     {
-        var result = await _session.ResultAsync("create_task", """{"title":"Plain"}""");
+        JsonElement result = await _session.ResultAsync("create_task", """{"title":"Plain"}""");
         Assert.Equal("Personal", result.GetProperty("task").GetProperty("list").GetString());
         Assert.Equal(JsonValueKind.Null, result.GetProperty("task").GetProperty("due").ValueKind);
     }
@@ -74,7 +75,7 @@ public sealed class WriteToolsTests : IAsyncLifetime
     public async Task RecordsWhoChangedWhatInTheActivity()
     {
         await _session.ResultAsync("create_task", """{"title":"Book dentist","due":"2026-12-28"}""");
-        var entry = Latest();
+        AgentActivity entry = Latest();
         Assert.Equal("Test Agent", entry.Client);
         Assert.Equal("create_task", entry.Tool);
         Assert.Equal("Added “Book dentist” to Personal", entry.Description);
@@ -89,9 +90,9 @@ public sealed class WriteToolsTests : IAsyncLifetime
     [Fact]
     public async Task ChangesOnlyWhatIsPassed()
     {
-        var result = await _session.ResultAsync("update_task", """{"uid":"milk","title":"Buy oat milk","due":"2026-12-20","priority":"none"}""");
+        JsonElement result = await _session.ResultAsync("update_task", """{"uid":"milk","title":"Buy oat milk","due":"2026-12-20","priority":"none"}""");
         Assert.Equal("Changed the title, due date and priority of “Buy milk” (now “Buy oat milk”)", result.GetProperty("done").GetString());
-        var milk = await GetAsync("milk");
+        JsonElement milk = await GetAsync("milk");
         Assert.Equal("Buy oat milk", milk.GetProperty("title").GetString());
         Assert.Equal("2026-12-20", milk.GetProperty("due").GetString());
         Assert.Equal("none", milk.GetProperty("priority").GetString());
@@ -103,7 +104,7 @@ public sealed class WriteToolsTests : IAsyncLifetime
     {
         await _session.ResultAsync("update_task", """{"uid":"taxes","due":"none","notes":"none"}""");
         await _session.ResultAsync("update_task", """{"uid":"milk","categories":[]}""");
-        var taxes = await GetAsync("taxes");
+        JsonElement taxes = await GetAsync("taxes");
         Assert.Equal(JsonValueKind.Null, taxes.GetProperty("due").ValueKind);
         Assert.Equal(JsonValueKind.Null, taxes.GetProperty("notes").ValueKind);
         Assert.Empty((await GetAsync("milk")).GetProperty("categories").EnumerateArray());
@@ -115,7 +116,7 @@ public sealed class WriteToolsTests : IAsyncLifetime
         Assert.Equal("Completed “File taxes”", (await _session.ResultAsync("complete_task", """{"uid":"taxes"}""")).GetProperty("done").GetString());
         Assert.Equal("completed", (await GetAsync("taxes")).GetProperty("status").GetString());
 
-        var review = await _session.ResultAsync("complete_task", """{"uid":"review"}""");
+        JsonElement review = await _session.ResultAsync("complete_task", """{"uid":"review"}""");
         Assert.StartsWith("Completed “Weekly review” (next due ", review.GetProperty("done").GetString(), StringComparison.Ordinal);
         Assert.Equal("2026-12-28", review.GetProperty("task").GetProperty("due").GetString());
         Assert.Equal("open", review.GetProperty("task").GetProperty("status").GetString());
@@ -127,7 +128,7 @@ public sealed class WriteToolsTests : IAsyncLifetime
     [Fact]
     public async Task MovesATaskWithItsSubtasks()
     {
-        var result = await _session.ResultAsync("move_task", """{"uid":"taxes","list":"Work"}""");
+        JsonElement result = await _session.ResultAsync("move_task", """{"uid":"taxes","list":"Work"}""");
         Assert.Equal("Moved “File taxes” to Work with 1 subtask(s)", result.GetProperty("done").GetString());
         Assert.Equal(_session.WorkId, (await GetAsync("receipts")).GetProperty("listId").GetInt64());
         Assert.Contains("is already in Work", await _session.ErrorAsync("move_task", """{"uid":"taxes","list":"Work"}"""), StringComparison.Ordinal);
@@ -158,8 +159,8 @@ public sealed class WriteToolsTests : IAsyncLifetime
     [Fact]
     public async Task UndoRemovesATaskTheAgentAdded()
     {
-        var uid = (await _session.ResultAsync("create_task", """{"title":"Book dentist"}""")).GetProperty("task").GetProperty("uid").GetString()!;
-        Store.UndoAgentActivity(Latest().Id, Later);
+        string uid = (await _session.ResultAsync("create_task", """{"title":"Book dentist"}""")).GetProperty("task").GetProperty("uid").GetString()!;
+        Store.UndoAgentActivity(Latest().Id, s_later);
         Assert.Empty(Store.FindItemsByUid(uid));
         Assert.Empty(Store.GetOutbox()); // never uploaded, so nothing to tell the server
         Assert.NotNull(Latest().UndoneAt);
@@ -169,8 +170,8 @@ public sealed class WriteToolsTests : IAsyncLifetime
     public async Task UndoPutsAnEditBack()
     {
         await _session.ResultAsync("update_task", """{"uid":"milk","title":"Buy oat milk","priority":"high"}""");
-        Store.UndoAgentActivity(Latest().Id, Later);
-        var milk = await GetAsync("milk");
+        Store.UndoAgentActivity(Latest().Id, s_later);
+        JsonElement milk = await GetAsync("milk");
         Assert.Equal("Buy milk", milk.GetProperty("title").GetString());
         Assert.Equal("low", milk.GetProperty("priority").GetString());
     }
@@ -179,11 +180,11 @@ public sealed class WriteToolsTests : IAsyncLifetime
     public async Task UndoReopensACompletedTaskAndPutsARepeatingOneBack()
     {
         await _session.ResultAsync("complete_task", """{"uid":"taxes"}""");
-        Store.UndoAgentActivity(Latest().Id, Later);
+        Store.UndoAgentActivity(Latest().Id, s_later);
         Assert.Equal("open", (await GetAsync("taxes")).GetProperty("status").GetString());
 
         await _session.ResultAsync("complete_task", """{"uid":"review"}""");
-        Store.UndoAgentActivity(Latest().Id, Later);
+        Store.UndoAgentActivity(Latest().Id, s_later);
         Assert.Equal("2026-12-21", (await GetAsync("review")).GetProperty("due").GetString());
     }
 
@@ -191,7 +192,7 @@ public sealed class WriteToolsTests : IAsyncLifetime
     public async Task UndoMovesTasksBack()
     {
         await _session.ResultAsync("move_task", """{"uid":"taxes","list":"Work"}""");
-        Store.UndoAgentActivity(Latest().Id, Later);
+        Store.UndoAgentActivity(Latest().Id, s_later);
         Assert.Equal(_session.PersonalId, (await GetAsync("taxes")).GetProperty("listId").GetInt64());
         Assert.Equal(_session.PersonalId, (await GetAsync("receipts")).GetProperty("listId").GetInt64());
     }
@@ -200,10 +201,10 @@ public sealed class WriteToolsTests : IAsyncLifetime
     public async Task WontUndoOverALaterChange()
     {
         await _session.ResultAsync("update_task", """{"uid":"milk","title":"Buy oat milk"}""");
-        var item = Store.FindItemsByUid("milk").Single();
-        Store.RecordLocalEdit(item.Id, TaskEdits.SetPriority(item.RawIcs, 1, Later)); // the user, afterwards
+        StoredItem item = Store.FindItemsByUid("milk").Single();
+        Store.RecordLocalEdit(item.Id, TaskEdits.SetPriority(item.RawIcs, 1, s_later)); // the user, afterwards
 
-        var refused = Assert.Throws<InvalidOperationException>(() => Store.UndoAgentActivity(Latest().Id, Later));
+        InvalidOperationException refused = Assert.Throws<InvalidOperationException>(() => Store.UndoAgentActivity(Latest().Id, s_later));
         Assert.Equal("“Buy oat milk” has changed since, so undoing this would overwrite the later change.", refused.Message);
         Assert.Equal("Buy oat milk", (await GetAsync("milk")).GetProperty("title").GetString());
         Assert.Null(Latest().UndoneAt);
@@ -213,9 +214,9 @@ public sealed class WriteToolsTests : IAsyncLifetime
     public async Task AChangeOnlyToItsStampsIsntALaterChange()
     {
         await _session.ResultAsync("update_task", """{"uid":"milk","title":"Buy oat milk"}""");
-        var item = Store.FindItemsByUid("milk").Single();
-        Store.RecordLocalEdit(item.Id, TaskEdits.AsNewRevision(item.RawIcs, item.RawIcs, Later));
-        Store.UndoAgentActivity(Latest().Id, Later);
+        StoredItem item = Store.FindItemsByUid("milk").Single();
+        Store.RecordLocalEdit(item.Id, TaskEdits.AsNewRevision(item.RawIcs, item.RawIcs, s_later));
+        Store.UndoAgentActivity(Latest().Id, s_later);
         Assert.Equal("Buy milk", (await GetAsync("milk")).GetProperty("title").GetString());
     }
 
@@ -223,21 +224,21 @@ public sealed class WriteToolsTests : IAsyncLifetime
     public async Task UndoesOnlyOnce()
     {
         await _session.ResultAsync("update_task", """{"uid":"milk","title":"Buy oat milk"}""");
-        Store.UndoAgentActivity(Latest().Id, Later);
+        Store.UndoAgentActivity(Latest().Id, s_later);
         Assert.Equal("That change has already been undone.",
-            Assert.Throws<InvalidOperationException>(() => Store.UndoAgentActivity(Latest().Id, Later)).Message);
+            Assert.Throws<InvalidOperationException>(() => Store.UndoAgentActivity(Latest().Id, s_later)).Message);
     }
 
     [Fact]
     public async Task WontDeleteAnAddedTaskThatGainedSubtasks()
     {
-        var uid = (await _session.ResultAsync("create_task", """{"title":"Plan the trip"}""")).GetProperty("task").GetProperty("uid").GetString()!;
-        var activity = Latest().Id;
+        string uid = (await _session.ResultAsync("create_task", """{"title":"Plan the trip"}""")).GetProperty("task").GetProperty("uid").GetString()!;
+        long activity = Latest().Id;
         Store.RecordLocalCreate(_session.PersonalId, "sub", string.Join("\r\n",
             "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//test//EN", "BEGIN:VTODO", "UID:sub", "DTSTAMP:20261219T090000Z",
             "SUMMARY:Pack", $"RELATED-TO:{uid}", "END:VTODO", "END:VCALENDAR", ""));
 
-        Assert.Contains("has subtasks now", Assert.Throws<InvalidOperationException>(() => Store.UndoAgentActivity(activity, Later)).Message, StringComparison.Ordinal);
+        Assert.Contains("has subtasks now", Assert.Throws<InvalidOperationException>(() => Store.UndoAgentActivity(activity, s_later)).Message, StringComparison.Ordinal);
         Assert.Single(Store.FindItemsByUid(uid));
     }
 }

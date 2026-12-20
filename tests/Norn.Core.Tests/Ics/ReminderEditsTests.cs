@@ -6,7 +6,7 @@ namespace Norn.Core.Tests.Ics;
 /// <summary>TaskEdits.SetReminders (design: "Reminders").</summary>
 public class ReminderEditsTests
 {
-    private static readonly DateTimeOffset Now = new(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours(-5));
+    private static readonly DateTimeOffset s_now = new(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours(-5));
 
     private static string Task(params string[] lines) => string.Join("\r\n", [
         "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Tasks.org//EN",
@@ -15,12 +15,12 @@ public class ReminderEditsTests
 
     private static string[] Alarms(string ics)
     {
-        var lines = ics.Split("\r\n");
-        var result = new List<string>();
-        for (var i = 0; i < lines.Length; i++)
+        string[] lines = ics.Split("\r\n");
+        List<string> result = new();
+        for (int i = 0; i < lines.Length; i++)
         {
             if (lines[i] != "BEGIN:VALARM") continue;
-            var end = Array.IndexOf(lines, "END:VALARM", i);
+            int end = Array.IndexOf(lines, "END:VALARM", i);
             result.Add(string.Join("|", lines[(i + 1)..end].Order(StringComparer.Ordinal)));
             i = end;
         }
@@ -39,7 +39,7 @@ public class ReminderEditsTests
     [InlineData(7 * 24 * 60 * 60, "TRIGGER;RELATED=END:-P1W")]
     public void ARelativeReminderUsesItsLargestWholeUnit(long seconds, string trigger)
     {
-        var ics = TaskEdits.SetReminders(Task(), [BeforeDue(seconds)], Now);
+        string ics = TaskEdits.SetReminders(Task(), [BeforeDue(seconds)], s_now);
 
         Assert.Equal([$"ACTION:DISPLAY|DESCRIPTION:Pay water bill|{trigger}"], Alarms(ics));
         Assert.Equal([BeforeDue(seconds)], Read(ics));
@@ -50,7 +50,7 @@ public class ReminderEditsTests
     public void AtTheDueTimeAndRelativeToTheStart()
     {
         TaskAlarm atDue = new("END", 0, null, "DISPLAY"), beforeStart = new("START", -300, null, "DISPLAY");
-        var ics = TaskEdits.SetReminders(Task(), [atDue, beforeStart], Now);
+        string ics = TaskEdits.SetReminders(Task(), [atDue, beforeStart], s_now);
 
         Assert.Equal([atDue, beforeStart], Read(ics));
         Assert.Equal("ACTION:DISPLAY|DESCRIPTION:Pay water bill|TRIGGER;RELATED=END:P0D", Alarms(ics)[0]);
@@ -60,8 +60,8 @@ public class ReminderEditsTests
     [Fact]
     public void AFixedTimeIsWrittenInUtc()
     {
-        var at = new TaskAlarm(null, null, "2026-12-04T22:00:00Z", "DISPLAY");
-        var ics = TaskEdits.SetReminders(Task(), [at], Now);
+        TaskAlarm at = new(null, null, "2026-12-04T22:00:00Z", "DISPLAY");
+        string ics = TaskEdits.SetReminders(Task(), [at], s_now);
 
         Assert.Equal(["ACTION:DISPLAY|DESCRIPTION:Pay water bill|TRIGGER;VALUE=DATE-TIME:20261204T220000Z"], Alarms(ics));
         Assert.Equal([at], Read(ics));
@@ -70,13 +70,13 @@ public class ReminderEditsTests
     [Fact]
     public void AKeptReminderStaysExactlyAsWrittenAndARemovedOneGoes()
     {
-        var ics = Task(
+        string ics = Task(
             "BEGIN:VALARM", "UID:alarm-1", "X-TASKS-ORG-KEEP:1", "ACTION:AUDIO", "TRIGGER;RELATED=END:-PT15M", "END:VALARM",
             "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:x", "TRIGGER;RELATED=END:-P1D", "END:VALARM");
 
-        var edited = TaskEdits.SetReminders(ics, [new TaskAlarm("END", -900, null, "AUDIO"), BeforeDue(3600)], Now);
+        string edited = TaskEdits.SetReminders(ics, [new TaskAlarm("END", -900, null, "AUDIO"), BeforeDue(3600)], s_now);
 
-        var alarms = Alarms(edited);
+        string[] alarms = Alarms(edited);
         Assert.Equal(2, alarms.Length);
         Assert.Equal("ACTION:AUDIO|TRIGGER;RELATED=END:-PT15M|UID:alarm-1|X-TASKS-ORG-KEEP:1", alarms[0]);
         Assert.Contains("-PT1H", alarms[1], StringComparison.Ordinal);
@@ -86,14 +86,14 @@ public class ReminderEditsTests
     [Fact]
     public void AlarmsNornDoesNotManageAreLeftAlone()
     {
-        var ics = Task(
+        string ics = Task(
             "BEGIN:VALARM", "ACTION:EMAIL", "SUMMARY:s", "DESCRIPTION:d", "ATTENDEE:mailto:a@example.com", "TRIGGER:-PT1H", "END:VALARM",
             "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Reminder", "X-APPLE-PROXIMITY:ARRIVE", "TRIGGER;VALUE=DATE-TIME:19760401T005545Z", "END:VALARM",
             "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:x", "TRIGGER;RELATED=END:-PT15M", "END:VALARM");
 
-        var cleared = TaskEdits.SetReminders(ics, [], Now);
+        string cleared = TaskEdits.SetReminders(ics, [], s_now);
 
-        var alarms = Alarms(cleared);
+        string[] alarms = Alarms(cleared);
         Assert.Equal(2, alarms.Length);
         Assert.Contains(alarms, a => a.Contains("ACTION:EMAIL", StringComparison.Ordinal));
         Assert.Contains(alarms, a => a.Contains("X-APPLE-PROXIMITY", StringComparison.Ordinal));
@@ -103,8 +103,8 @@ public class ReminderEditsTests
     [Fact]
     public void TheSameReminderTwiceIsKeptTwice()
     {
-        var ics = TaskEdits.SetReminders(Task(), [BeforeDue(900), BeforeDue(900)], Now);
+        string ics = TaskEdits.SetReminders(Task(), [BeforeDue(900), BeforeDue(900)], s_now);
         Assert.Equal(2, Read(ics).Count);
-        Assert.Single(Read(TaskEdits.SetReminders(ics, [BeforeDue(900)], Now)));
+        Assert.Single(Read(TaskEdits.SetReminders(ics, [BeforeDue(900)], s_now)));
     }
 }

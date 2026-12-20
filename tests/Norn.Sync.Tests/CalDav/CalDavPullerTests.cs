@@ -38,7 +38,7 @@ public sealed class CalDavPullerTests : IDisposable
         _server.Put("a", "A");
         _server.Put("b", "B");
 
-        var report = await Pull();
+        PullReport report = await Pull();
 
         Assert.Equal(PullMethod.FullSync, report.Method);
         Assert.Equal((2, 2, 2), (report.Listed, report.Downloaded, report.Applied.Added));
@@ -53,7 +53,7 @@ public sealed class CalDavPullerTests : IDisposable
 
         await Pull();
 
-        var raw = Assert.Single(_store.FindItemsByUid("a")).RawIcs;
+        string raw = Assert.Single(_store.FindItemsByUid("a")).RawIcs;
         Assert.Contains("SUMMARY:A\r\n", raw, StringComparison.Ordinal);
         Assert.DoesNotMatch("[^\r]\n", raw);
     }
@@ -70,7 +70,7 @@ public sealed class CalDavPullerTests : IDisposable
         _server.Put("a", "A edited");
         _server.Delete("b");
         _server.Put("d", "D");
-        var report = await Pull();
+        PullReport report = await Pull();
 
         Assert.Equal(PullMethod.Incremental, report.Method);
         Assert.Equal((1, 1, 1), (report.Applied.Added, report.Applied.Updated, report.Applied.Deleted));
@@ -85,7 +85,7 @@ public sealed class CalDavPullerTests : IDisposable
         await Pull();
         _server.Requests.Clear();
 
-        var report = await Pull();
+        PullReport report = await Pull();
 
         Assert.Equal(PullMethod.Incremental, report.Method);
         Assert.Equal(0, report.Downloaded);
@@ -98,13 +98,13 @@ public sealed class CalDavPullerTests : IDisposable
         _server.Put("a", "A");
         _server.Put("b", "B");
         await Pull();
-        var oldToken = List.SyncToken!;
+        string oldToken = List.SyncToken!;
 
         // The server forgets our token, and "b" disappears without us seeing a deletion.
         _server.ExpiredTokens.Add(oldToken);
         _server.Delete("b");
         _server.Put("c", "C");
-        var report = await Pull();
+        PullReport report = await Pull();
 
         Assert.Equal(PullMethod.FullSync, report.Method);
         Assert.Equal(["A", "C"], Summaries);
@@ -115,10 +115,10 @@ public sealed class CalDavPullerTests : IDisposable
     [Fact]
     public async Task FollowsTruncatedChangeLists()
     {
-        foreach (var name in new[] { "a", "b", "c", "d", "e" }) _server.Put(name, name.ToUpperInvariant());
+        foreach (string? name in new[] { "a", "b", "c", "d", "e" }) _server.Put(name, name.ToUpperInvariant());
         _server.TruncateAfter = 2;
 
-        var report = await Pull();
+        PullReport report = await Pull();
 
         Assert.Equal(5, report.Applied.Added);
         Assert.Equal(3, _server.Requests.Count(r => r == "sync-collection"));
@@ -128,7 +128,7 @@ public sealed class CalDavPullerTests : IDisposable
     [Fact]
     public async Task DownloadsInBatches()
     {
-        for (var i = 0; i < CalDavCalendarSync.MultigetBatchSize + 5; i++) _server.Put($"t{i}", $"Task {i}");
+        for (int i = 0; i < CalDavCalendarSync.MultigetBatchSize + 5; i++) _server.Put($"t{i}", $"Task {i}");
 
         await Pull();
 
@@ -156,7 +156,7 @@ public sealed class CalDavPullerTests : IDisposable
         _store.SetLocalState(List.Id, FakeCalendar.Href("a"), "dirty");
 
         _server.Put("a", "Server edit");
-        var report = await Pull();
+        PullReport report = await Pull();
 
         Assert.Equal(1, report.Applied.SkippedLocalChanges);
         Assert.Equal(["A"], Summaries);
@@ -169,18 +169,18 @@ public sealed class CalDavPullerTests : IDisposable
         _server.Put("a", "A");
         _server.Put("b", "B");
 
-        var first = await Pull();
+        PullReport first = await Pull();
         Assert.Equal(PullMethod.ETagListing, first.Method);
         Assert.Equal(["A", "B"], Summaries);
 
         _server.Requests.Clear();
-        var unchanged = await Pull();
+        PullReport unchanged = await Pull();
         Assert.Equal(PullMethod.CTagUnchanged, unchanged.Method);
         Assert.Equal(["PROPFIND"], _server.Requests);
 
         _server.Put("a", "A edited");
         _server.Delete("b");
-        var changed = await Pull();
+        PullReport changed = await Pull();
         Assert.Equal(PullMethod.ETagListing, changed.Method);
         Assert.Equal(1, changed.Downloaded);
         Assert.Equal(["A edited"], Summaries);

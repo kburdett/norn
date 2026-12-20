@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Extensions.Logging;
 using Microsoft.UI.Dispatching;
 using Norn.Core.Tasks;
 using Norn.Data;
@@ -17,7 +18,7 @@ public sealed partial class ReminderService : IDisposable
     public const int GroupAbove = 3;
 
     /// <summary>Checks at least this often, so sleep, clock changes and zone changes are caught up.</summary>
-    private static readonly TimeSpan MaxWait = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan s_maxWait = TimeSpan.FromMinutes(5);
 
     private readonly PimStore _store;
     private readonly TimeProvider _clock;
@@ -66,20 +67,20 @@ public sealed partial class ReminderService : IDisposable
         // Work queued on the UI thread can run after the window closed and the store with it.
         if (_disposed) return;
         _timer.Stop();
-        var now = _clock.GetUtcNow();
-        var zone = TimeZoneInfo.Local;
-        var sources = _store.GetReminders();
+        DateTimeOffset now = _clock.GetUtcNow();
+        TimeZoneInfo zone = TimeZoneInfo.Local;
+        IReadOnlyList<ReminderSource> sources = _store.GetReminders();
 
         // First run ever: start from now, so a new install doesn't replay every old reminder.
-        var checkedUntil = _state.CheckedUntilUtc ?? now;
-        var due = Reminders.Due(sources, s => s.FireAt(zone), checkedUntil, now)
+        DateTimeOffset checkedUntil = _state.CheckedUntilUtc ?? now;
+        List<ReminderSource> due = Reminders.Due(sources, s => s.FireAt(zone), checkedUntil, now)
             .GroupBy(s => s.Uid, StringComparer.Ordinal).Select(g => g.Last()) // two reminders of one task at once: one notification
             .ToList();
 
         // Snoozes that ran out, for tasks still open (completed or deleted since: dropped).
-        var snoozed = _state.Snoozes.Where(s => s.UntilUtc <= now).ToList();
+        List<SnoozedReminder> snoozed = _state.Snoozes.Where(s => s.UntilUtc <= now).ToList();
         _state.Snoozes.RemoveAll(s => s.UntilUtc <= now);
-        var snoozedNotices = snoozed
+        List<ReminderNotice> snoozedNotices = snoozed
             .Where(s => due.All(d => d.Uid != s.Uid))
             .Select(s => SnoozedNotice(s.Uid, now))
             .OfType<ReminderNotice>()
@@ -91,8 +92,8 @@ public sealed partial class ReminderService : IDisposable
         // A reminder still on screen for a task that's since been completed or deleted goes.
         _notifier.RemoveStaleAsync(_store.GetOpenTaskUids()).Forget();
 
-        var notices = due.Select(s => Notice(s, now)).Concat(snoozedNotices).ToList();
-        var log = AppLog.For("Norn.Reminders");
+        List<ReminderNotice> notices = due.Select(s => Notice(s, now)).Concat(snoozedNotices).ToList();
+        ILogger log = AppLog.For("Norn.Reminders");
         if (startup && notices.Count > GroupAbove)
         {
             log.ShowingReminders(notices.Count, " (grouped)");
@@ -101,35 +102,35 @@ public sealed partial class ReminderService : IDisposable
         else if (notices.Count > 0)
         {
             log.ShowingReminders(notices.Count, "");
-            foreach (var notice in notices) _notifier.Show(notice);
+            foreach (ReminderNotice notice in notices) _notifier.Show(notice);
         }
 
         // Next: the soonest reminder or snooze still to come.
-        var next = new[] { Reminders.Next(sources, s => s.FireAt(zone), now), _state.Snoozes.Select(s => (DateTimeOffset?)s.UntilUtc).Min() }
+        DateTimeOffset? next = new[] { Reminders.Next(sources, s => s.FireAt(zone), now), _state.Snoozes.Select(s => (DateTimeOffset?)s.UntilUtc).Min() }
             .Where(t => t is not null).Min();
-        var wait = next is { } at ? at - now : MaxWait;
-        _timer.Interval = wait < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : wait > MaxWait ? MaxWait : wait;
+        TimeSpan wait = next is { } at ? at - now : s_maxWait;
+        _timer.Interval = wait < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : wait > s_maxWait ? s_maxWait : wait;
         _timer.Start();
     }
 
     private static ReminderNotice Notice(ReminderSource source, DateTimeOffset now)
     {
-        var culture = CultureInfo.CurrentCulture;
-        var local = now.ToLocalTime();
-        var due = DueText.Describe(source.Due, source.DueUtc, local, culture)?.Text;
-        var start = due is null ? DueText.Describe(source.Start, source.StartUtc, local, culture)?.Text : null;
-        var when = due is not null ? $"Due {due}" : start is not null ? $"Starts {start}" : null;
+        CultureInfo culture = CultureInfo.CurrentCulture;
+        DateTimeOffset local = now.ToLocalTime();
+        string? due = DueText.Describe(source.Due, source.DueUtc, local, culture)?.Text;
+        string? start = due is null ? DueText.Describe(source.Start, source.StartUtc, local, culture)?.Text : null;
+        string? when = due is not null ? $"Due {due}" : start is not null ? $"Starts {start}" : null;
         return new ReminderNotice(source.Uid, source.Summary ?? "(no title)", when is null ? source.ListName : $"{when} · {source.ListName}");
     }
 
     /// <summary>A snoozed reminder's notification, if its task is still open (it may have no reminder left to schedule).</summary>
     private ReminderNotice? SnoozedNotice(string uid, DateTimeOffset now)
     {
-        var items = _store.FindItemsByUid(uid);
-        var item = items.Count > 0 ? items[0] : null;
+        IReadOnlyList<StoredItem> items = _store.FindItemsByUid(uid);
+        StoredItem? item = items.Count > 0 ? items[0] : null;
         if (item is null || _store.GetTaskDetail(item.Id) is not { } detail || detail.Task is not { } task) return null;
         if (task.Status is "COMPLETED" or "CANCELLED") return null;
-        var source = new ReminderSource(item.Id, uid, task.Summary, detail.ListName,
+        ReminderSource source = new(item.Id, uid, task.Summary, detail.ListName,
             task.Due?.Value, task.Due?.Utc, task.Start?.Value, task.Start?.Utc, new TaskAlarm(null, null, null, "DISPLAY"));
         return Notice(source, now);
     }

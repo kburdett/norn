@@ -37,7 +37,7 @@ public static class CalDavPusher
         clock ??= TimeProvider.System;
 
         int pushed = 0, conflicts = 0, failed = 0, merged = 0, keptAside = 0;
-        foreach (var entry in store.GetPendingChanges(calendar.Id, clock.GetUtcNow()))
+        foreach (OutboxEntry entry in store.GetPendingChanges(calendar.Id, clock.GetUtcNow()))
         {
             Outcome outcome;
             try
@@ -89,8 +89,8 @@ public static class CalDavPusher
         CalDavClient client, PimStore store, Uri calendarUrl, OutboxEntry entry, string? ifMatch, TimeProvider clock,
         CancellationToken cancellationToken, bool merged = false)
     {
-        var url = new Uri(calendarUrl, entry.Href);
-        var result = await client.PutAsync(url, entry.RawIcs, ifMatch, cancellationToken).ConfigureAwait(false);
+        Uri url = new(calendarUrl, entry.Href);
+        DavResult result = await client.PutAsync(url, entry.RawIcs, ifMatch, cancellationToken).ConfigureAwait(false);
         if (IsSuccess(result.StatusCode))
         {
             await CompleteUploadAsync(client, store, calendarUrl, entry, url, result, cancellationToken).ConfigureAwait(false);
@@ -100,21 +100,21 @@ public static class CalDavPusher
         {
             // If-Match fails with 412 both when the task changed and when it's gone (RFC 7232
             // 3.1), so the server's current version decides what to report.
-            var (etag, serverIcs) = await CurrentVersionAsync(client, calendarUrl, url, cancellationToken).ConfigureAwait(false);
+            (string? etag, string? serverIcs) = await CurrentVersionAsync(client, calendarUrl, url, cancellationToken).ConfigureAwait(false);
 
             // An edit the server also changed: merge the two (design: "Conflicts") and push the
             // result, once. If the server changes it yet again in between, the next sync merges again.
             if (ifMatch is not null && serverIcs is not null && etag is not null && !merged
                 && Merge(entry, serverIcs, clock) is { } merge)
             {
-                var rebased = store.ApplyMerge(entry, etag, serverIcs, merge);
-                var retried = await UploadAsync(client, store, calendarUrl, rebased, etag, clock, cancellationToken, merged: true).ConfigureAwait(false);
+                OutboxEntry rebased = store.ApplyMerge(entry, etag, serverIcs, merge);
+                Outcome retried = await UploadAsync(client, store, calendarUrl, rebased, etag, clock, cancellationToken, merged: true).ConfigureAwait(false);
                 return retried.Kind != OutcomeKind.Pushed ? retried
                     : merge.Conflicts.Count > 0 ? Outcome.MergedKeptAside : Outcome.Merged;
             }
             if (merged) return Outcome.Failed("The task changed on the server again while its edit was being merged; it will be merged again on the next sync.");
 
-            var why = ifMatch is null
+            string why = ifMatch is null
                 ? "a task already exists at this address on the server"
                 : serverIcs is null ? "the task was deleted on the server" : "the task was changed on the server";
             store.MarkConflict(entry, etag, serverIcs, $"Conflict: {why}.");
@@ -126,8 +126,8 @@ public static class CalDavPusher
     private static async Task<Outcome> DeleteAsync(
         CalDavClient client, PimStore store, Uri calendarUrl, OutboxEntry entry, OutboxOperation.Delete delete, CancellationToken cancellationToken)
     {
-        var url = new Uri(calendarUrl, entry.Href);
-        var result = await client.DeleteAsync(url, delete.BaseETag, cancellationToken).ConfigureAwait(false);
+        Uri url = new(calendarUrl, entry.Href);
+        DavResult result = await client.DeleteAsync(url, delete.BaseETag, cancellationToken).ConfigureAwait(false);
         if (IsSuccess(result.StatusCode) || result.StatusCode == HttpStatusCode.NotFound)
         {
             store.CompleteDelete(entry); // 404: already gone, which is what we wanted.
@@ -136,7 +136,7 @@ public static class CalDavPusher
         if (result.StatusCode == HttpStatusCode.PreconditionFailed)
         {
             // 412 also means "already gone" (RFC 7232 3.1), which is what a delete wants.
-            var (etag, serverIcs) = await CurrentVersionAsync(client, calendarUrl, url, cancellationToken).ConfigureAwait(false);
+            (string? etag, string? serverIcs) = await CurrentVersionAsync(client, calendarUrl, url, cancellationToken).ConfigureAwait(false);
             if (serverIcs is null)
             {
                 store.CompleteDelete(entry);
@@ -151,10 +151,10 @@ public static class CalDavPusher
     private static async Task<Outcome> MoveAsync(
         CalDavClient client, PimStore store, Uri calendarUrl, OutboxEntry entry, OutboxOperation.Move move, CancellationToken cancellationToken)
     {
-        var target = new Uri(calendarUrl, entry.Href);
+        Uri target = new(calendarUrl, entry.Href);
         if (!move.Uploaded)
         {
-            var put = await client.PutAsync(target, entry.RawIcs, ifMatch: null, cancellationToken).ConfigureAwait(false);
+            DavResult put = await client.PutAsync(target, entry.RawIcs, ifMatch: null, cancellationToken).ConfigureAwait(false);
             if (put.StatusCode == HttpStatusCode.PreconditionFailed)
                 return await ConflictAsync(client, store, calendarUrl, entry, target, "a task already exists at the new address", cancellationToken).ConfigureAwait(false);
             if (!IsSuccess(put.StatusCode)) return Outcome.Failed(Describe(put, "uploading to the new list"));
@@ -162,13 +162,13 @@ public static class CalDavPusher
         }
 
         // The copy in the new list exists; now remove the old one, if it's still the version we moved.
-        var source = new Uri(calendarUrl, move.SourceHref);
-        var delete = await client.DeleteAsync(source, move.BaseETag, cancellationToken).ConfigureAwait(false);
-        var sourceGone = delete.StatusCode == HttpStatusCode.PreconditionFailed
+        Uri source = new(calendarUrl, move.SourceHref);
+        DavResult delete = await client.DeleteAsync(source, move.BaseETag, cancellationToken).ConfigureAwait(false);
+        bool sourceGone = delete.StatusCode == HttpStatusCode.PreconditionFailed
             && (await CurrentVersionAsync(client, calendarUrl, source, cancellationToken).ConfigureAwait(false)).CalendarData is null;
         if (IsSuccess(delete.StatusCode) || delete.StatusCode == HttpStatusCode.NotFound || sourceGone)
         {
-            var (etag, serverIcs) = await CurrentVersionAsync(client, calendarUrl, target, cancellationToken).ConfigureAwait(false);
+            (string? etag, string? serverIcs) = await CurrentVersionAsync(client, calendarUrl, target, cancellationToken).ConfigureAwait(false);
             store.CompletePush(entry, etag ?? "", serverIcs);
             return Outcome.Pushed;
         }
@@ -192,14 +192,14 @@ public static class CalDavPusher
             store.CompletePush(entry, result.ETag, serverIcs: null);
             return;
         }
-        var (etag, serverIcs) = await CurrentVersionAsync(client, calendarUrl, url, cancellationToken).ConfigureAwait(false);
+        (string? etag, string? serverIcs) = await CurrentVersionAsync(client, calendarUrl, url, cancellationToken).ConfigureAwait(false);
         store.CompletePush(entry, etag ?? "", serverIcs);
     }
 
     private static async Task<Outcome> ConflictAsync(
         CalDavClient client, PimStore store, Uri calendarUrl, OutboxEntry entry, Uri url, string why, CancellationToken cancellationToken)
     {
-        var (etag, serverIcs) = await CurrentVersionAsync(client, calendarUrl, url, cancellationToken).ConfigureAwait(false);
+        (string? etag, string? serverIcs) = await CurrentVersionAsync(client, calendarUrl, url, cancellationToken).ConfigureAwait(false);
         store.MarkConflict(entry, etag, serverIcs, $"Conflict: {why}.");
         return Outcome.Conflict;
     }
@@ -220,7 +220,7 @@ public static class CalDavPusher
     private static async Task<(string? ETag, string? CalendarData)> CurrentVersionAsync(
         CalDavClient client, Uri calendarUrl, Uri url, CancellationToken cancellationToken)
     {
-        var (found, _) = await CalDavCalendarSync.MultigetAsync(client, calendarUrl, [url], cancellationToken).ConfigureAwait(false);
+        (IReadOnlyList<CalDavObject>? found, IReadOnlyList<Uri> _) = await CalDavCalendarSync.MultigetAsync(client, calendarUrl, [url], cancellationToken).ConfigureAwait(false);
         return found.Count > 0 ? (found[0].ETag, found[0].CalendarData) : (null, null);
     }
 

@@ -24,7 +24,7 @@ internal sealed class WindowsCredentialStore : ICredentialStore
     {
         try
         {
-            var credential = _vault.Retrieve(reference, userName);
+            PasswordCredential credential = _vault.Retrieve(reference, userName);
             credential.RetrievePassword();
             return credential.Password;
         }

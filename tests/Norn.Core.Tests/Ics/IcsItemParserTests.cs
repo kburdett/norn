@@ -31,7 +31,7 @@ public class IcsItemParserTests
     [Fact]
     public void ReadsIdentityAndPlainFields()
     {
-        var item = IcsItemParser.Parse(Calendar("BEGIN:VTODO", "UID:t@norn.invalid", "SUMMARY:Pay water bill",
+        ParsedItem item = IcsItemParser.Parse(Calendar("BEGIN:VTODO", "UID:t@norn.invalid", "SUMMARY:Pay water bill",
             "DESCRIPTION:Line one\\nLine two", "STATUS:NEEDS-ACTION", "PRIORITY:1", "PERCENT-COMPLETE:40", "END:VTODO"));
 
         Assert.Equal("t@norn.invalid", item.Uid);
@@ -46,7 +46,7 @@ public class IcsItemParserTests
     [Fact]
     public void AbsentPriorityAndPercentAreNull()
     {
-        var task = Task("SUMMARY:x");
+        TaskFields task = Task("SUMMARY:x");
         Assert.Null(task.Priority);
         Assert.Null(task.PercentComplete);
     }
@@ -54,7 +54,7 @@ public class IcsItemParserTests
     [Fact]
     public void DateOnlyStaysDateOnly()
     {
-        var due = Task("DUE;VALUE=DATE:20261208").Due!;
+        IcsDateValue due = Task("DUE;VALUE=DATE:20261208").Due!;
         Assert.Equal("2026-12-08", due.Value);
         Assert.True(due.IsDateOnly);
         Assert.Null(due.Utc);
@@ -63,9 +63,9 @@ public class IcsItemParserTests
     [Fact]
     public void ZonedTimeKeepsWallTimeZoneAndUtcInstant()
     {
-        var item = IcsItemParser.Parse(Calendar(NewYork.Split("\n").Select(l => l.TrimEnd('\r')).Concat(
+        ParsedItem item = IcsItemParser.Parse(Calendar(NewYork.Split("\n").Select(l => l.TrimEnd('\r')).Concat(
             ["BEGIN:VTODO", "UID:t", "DUE;TZID=America/New_York:20261208T130001", "END:VTODO"]).ToArray()));
-        var due = item.Task!.Due!;
+        IcsDateValue due = item.Task!.Due!;
 
         Assert.Equal("2026-12-08T13:00:01", due.Value);
         Assert.Equal("America/New_York", due.TzId);
@@ -76,7 +76,7 @@ public class IcsItemParserTests
     [Fact]
     public void UtcTimeIsMarkedUtc()
     {
-        var due = Task("DUE:20261208T180000Z").Due!;
+        IcsDateValue due = Task("DUE:20261208T180000Z").Due!;
         Assert.Equal("2026-12-08T18:00:00Z", due.Value);
         Assert.Null(due.TzId);
         Assert.Equal("2026-12-08T18:00:00Z", due.Utc);
@@ -85,7 +85,7 @@ public class IcsItemParserTests
     [Fact]
     public void FloatingTimeHasNoInstant()
     {
-        var due = Task("DUE:20261208T170000").Due!;
+        IcsDateValue due = Task("DUE:20261208T170000").Due!;
         Assert.Equal("2026-12-08T17:00:00", due.Value);
         Assert.Null(due.TzId);
         Assert.Null(due.Utc);
@@ -94,7 +94,7 @@ public class IcsItemParserTests
     [Fact]
     public void UnresolvableTzIdKeepsWallTimeWithoutInstant()
     {
-        var due = Task("DUE;TZID=Custom/Nowhere:20261208T090000").Due!;
+        IcsDateValue due = Task("DUE;TZID=Custom/Nowhere:20261208T090000").Due!;
         Assert.Equal("2026-12-08T09:00:00", due.Value);
         Assert.Equal("Custom/Nowhere", due.TzId);
         Assert.Null(due.Utc);
@@ -117,7 +117,7 @@ public class IcsItemParserTests
     [Fact]
     public void ReadsCategoriesFromSeveralLinesAndSortOrder()
     {
-        var task = Task("CATEGORIES:Errands", "CATEGORIES:Home,Garden", "X-APPLE-SORT-ORDER:123456");
+        TaskFields task = Task("CATEGORIES:Errands", "CATEGORIES:Home,Garden", "X-APPLE-SORT-ORDER:123456");
         Assert.Equal(["Errands", "Home", "Garden"], task.Categories);
         Assert.Equal(123456, task.SortOrder);
     }
@@ -131,7 +131,7 @@ public class IcsItemParserTests
     [Fact]
     public void PicksTheMasterOverAnOverride()
     {
-        var item = IcsItemParser.Parse(Calendar(
+        ParsedItem item = IcsItemParser.Parse(Calendar(
             "BEGIN:VTODO", "UID:r", "RECURRENCE-ID;VALUE=DATE:20261215", "SUMMARY:Override", "END:VTODO",
             "BEGIN:VTODO", "UID:r", "DTSTART;VALUE=DATE:20261208", "RRULE:FREQ=WEEKLY", "SUMMARY:Master", "END:VTODO"));
         Assert.Equal("Master", item.Task!.Summary);
@@ -140,7 +140,7 @@ public class IcsItemParserTests
     [Fact]
     public void EventHasNoTaskFields()
     {
-        var item = IcsItemParser.Parse(Calendar("BEGIN:VEVENT", "UID:e@norn.invalid", "DTSTART:20261208T090000Z", "SUMMARY:Meeting", "END:VEVENT"));
+        ParsedItem item = IcsItemParser.Parse(Calendar("BEGIN:VEVENT", "UID:e@norn.invalid", "DTSTART:20261208T090000Z", "SUMMARY:Meeting", "END:VEVENT"));
         Assert.Equal("VEVENT", item.Component);
         Assert.Equal("e@norn.invalid", item.Uid);
         Assert.Null(item.Task);

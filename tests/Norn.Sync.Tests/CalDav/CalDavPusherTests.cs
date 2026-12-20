@@ -8,13 +8,13 @@ namespace Norn.Sync.Tests.CalDav;
 /// <summary>Push against a simulated server that enforces If-Match / If-None-Match.</summary>
 public sealed class CalDavPusherTests : IDisposable
 {
-    private static readonly DateTimeOffset Now = new(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset s_now = new(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
 
     private readonly TempDatabase _db = new();
     private readonly PimStore _store;
     private readonly FakeCalendar _server = new();
     private readonly CalDavClient _client;
-    private readonly ManualClock _clock = new(Now);
+    private readonly ManualClock _clock = new(s_now);
     private readonly long _accountId;
 
     public CalDavPusherTests()
@@ -49,8 +49,8 @@ public sealed class CalDavPusherTests : IDisposable
 
     private void Rename(string uid, string summary)
     {
-        var item = Item(uid);
-        _store.RecordLocalEdit(item.Id, TaskEdits.Rename(item.RawIcs, summary, Now));
+        StoredItem item = Item(uid);
+        _store.RecordLocalEdit(item.Id, TaskEdits.Rename(item.RawIcs, summary, s_now));
     }
 
     private string? LocalSummary(string uid) => _store.GetTasks().SingleOrDefault(t => t.Uid == uid)?.Summary;
@@ -60,13 +60,13 @@ public sealed class CalDavPusherTests : IDisposable
     [Fact]
     public async Task CreatesANewTaskOnlyIfNothingIsThere()
     {
-        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", Now));
+        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", s_now));
 
-        var report = await Push();
+        PushReport report = await Push();
 
         Assert.Equal(new PushReport(1, 0, 0), report);
         Assert.True(_server.Has("new"));
-        var item = Item("new");
+        StoredItem item = Item("new");
         Assert.Equal("clean", item.LocalState);
         Assert.Equal(_server.ETagOf("new"), item.ETag);
         Assert.Empty(_store.GetOutbox());
@@ -75,10 +75,10 @@ public sealed class CalDavPusherTests : IDisposable
     [Fact]
     public async Task PulledAfterPushingDownloadsNothing()
     {
-        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", Now));
+        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", s_now));
         await Push();
 
-        var pull = await Pull();
+        PullReport pull = await Pull();
 
         Assert.Equal(0, pull.Downloaded);
         Assert.Equal("Pay water bill", LocalSummary("new"));
@@ -91,7 +91,7 @@ public sealed class CalDavPusherTests : IDisposable
         await Pull();
         Rename("a", "A renamed");
 
-        var report = await Push();
+        PushReport report = await Push();
 
         Assert.Equal(1, report.Pushed);
         Assert.Contains("SUMMARY:A renamed", _server.Data("a"), StringComparison.Ordinal);
@@ -106,7 +106,7 @@ public sealed class CalDavPusherTests : IDisposable
         _server.PutWith("a", "A", "PRIORITY:1"); // the phone set a priority
         Rename("a", "Changed in Norn");
 
-        var report = await Push();
+        PushReport report = await Push();
 
         Assert.Equal(new PushReport(1, 0, 0) { Merged = 1 }, report);
         Assert.Contains("SUMMARY:Changed in Norn", _server.Data("a"), StringComparison.Ordinal);
@@ -123,12 +123,12 @@ public sealed class CalDavPusherTests : IDisposable
         _server.Put("a", "Changed on the phone");
         Rename("a", "Changed in Norn");
 
-        var report = await Push();
+        PushReport report = await Push();
 
         Assert.Equal(new PushReport(1, 0, 0) { Merged = 1, KeptAside = 1 }, report);
         Assert.Contains("SUMMARY:Changed on the phone", _server.Data("a"), StringComparison.Ordinal);
         Assert.Equal("Changed on the phone", LocalSummary("a"));
-        var copy = _store.GetConflictCopy(Item("a").Id)!;
+        ConflictCopy copy = _store.GetConflictCopy(Item("a").Id)!;
         Assert.Equal(["Title"], copy.Fields);
         Assert.Contains("SUMMARY:Changed in Norn", copy.LocalIcs, StringComparison.Ordinal);
         Assert.True(_store.GetTasks().Single(t => t.Uid == "a").HasConflictCopy);
@@ -166,8 +166,8 @@ public sealed class CalDavPusherTests : IDisposable
         await Push(); // deleted on the server: can't be merged, so it waits for a decision
         _server.Requests.Clear();
 
-        var again = await Push();
-        var pull = await Pull();
+        PushReport again = await Push();
+        PullReport pull = await Pull();
 
         Assert.Equal(new PushReport(0, 0, 0), again);
         Assert.Empty(Writes);
@@ -237,12 +237,12 @@ public sealed class CalDavPusherTests : IDisposable
         _server.Delete("a");
         Rename("a", "Changed in Norn");
 
-        var report = await Push();
+        PushReport report = await Push();
 
         Assert.Equal(1, report.Conflicts);
         Assert.False(_server.Has("a"));
         Assert.Contains("deleted on the server", Assert.Single(_store.GetOutbox()).LastError, StringComparison.Ordinal);
-        var versions = _store.GetConflict(Item("a").Id)!;
+        ConflictVersions versions = _store.GetConflict(Item("a").Id)!;
         Assert.Null(versions.ServerIcs);
         Assert.NotNull(versions.BaseIcs);
     }
@@ -256,7 +256,7 @@ public sealed class CalDavPusherTests : IDisposable
         _store.RecordLocalDelete(Item("a").Id);
         Assert.DoesNotContain(_store.GetTasks(), t => t.Uid == "a"); // hidden at once
 
-        var report = await Push();
+        PushReport report = await Push();
 
         Assert.Equal(1, report.Pushed);
         Assert.False(_server.Has("a"));
@@ -290,7 +290,7 @@ public sealed class CalDavPusherTests : IDisposable
     [Fact]
     public async Task EditsToANewTaskFoldIntoOneUpload()
     {
-        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "First title", Now));
+        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "First title", s_now));
         Rename("new", "Second title");
 
         Assert.Equal("create", Assert.Single(_store.GetOutbox()).Operation);
@@ -303,7 +303,7 @@ public sealed class CalDavPusherTests : IDisposable
     [Fact]
     public async Task ANewTaskDeletedBeforePushingNeverReachesTheServer()
     {
-        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Oops", Now));
+        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Oops", s_now));
         _store.RecordLocalDelete(Item("new").Id);
 
         await Push();
@@ -320,13 +320,13 @@ public sealed class CalDavPusherTests : IDisposable
         await Pull(Other);
         _store.RecordLocalMove(Item("a").Id, Other.Id);
 
-        var report = await Push(Other);
+        PushReport report = await Push(Other);
 
         Assert.Equal(1, report.Pushed);
         Assert.Equal(["PUT a.ics", "DELETE a.ics"], Writes);
         Assert.True(_server.Has("a", FakeCalendar.OtherPath));
         Assert.False(_server.Has("a"));
-        var item = Item("a");
+        StoredItem item = Item("a");
         Assert.Equal(("Other", "clean"), (item.ListName, item.LocalState));
     }
 
@@ -351,13 +351,13 @@ public sealed class CalDavPusherTests : IDisposable
         _store.RecordLocalMove(Item("a").Id, Other.Id);
         _server.FailNext("DELETE", HttpStatusCode.ServiceUnavailable);
 
-        var first = await Push(Other);
+        PushReport first = await Push(Other);
         Assert.Equal(new PushReport(0, 0, 1), first);
         Assert.True(_server.Has("a", FakeCalendar.OtherPath)); // the upload stuck
 
         _server.Requests.Clear();
         _clock.Advance(TimeSpan.FromMinutes(5));
-        var second = await Push(Other);
+        PushReport second = await Push(Other);
 
         Assert.Equal(1, second.Pushed);
         Assert.Equal(["DELETE a.ics"], Writes);
@@ -367,7 +367,7 @@ public sealed class CalDavPusherTests : IDisposable
     [Fact]
     public async Task FailuresRetryAfterAGrowingDelay()
     {
-        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", Now));
+        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", s_now));
         _server.FailNext("PUT", HttpStatusCode.ServiceUnavailable);
         _server.FailNext("PUT", HttpStatusCode.ServiceUnavailable);
 
@@ -388,11 +388,11 @@ public sealed class CalDavPusherTests : IDisposable
     public async Task AServerThatRewritesUploadsIsReadBack()
     {
         _server.RewritesUploads = true;
-        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", Now));
+        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", s_now));
 
         await Push();
 
-        var item = Item("new");
+        StoredItem item = Item("new");
         Assert.Contains("X-SERVER-ADDED:yes", item.RawIcs, StringComparison.Ordinal);
         Assert.Equal(_server.ETagOf("new"), item.ETag);
     }
@@ -400,9 +400,9 @@ public sealed class CalDavPusherTests : IDisposable
     [Fact]
     public void AReadOnlyListRefusesLocalChanges()
     {
-        var readOnly = _store.UpsertCollection(_accountId, "/remote.php/dav/calendars/norn/shared/", "Shared", null, true, false, true);
+        StoredCalendar readOnly = _store.UpsertCollection(_accountId, "/remote.php/dav/calendars/norn/shared/", "Shared", null, true, false, true);
 
         Assert.Throws<InvalidOperationException>(() =>
-            _store.RecordLocalCreate(readOnly.Id, "new", TaskEdits.NewTask("new", "Nope", Now)));
+            _store.RecordLocalCreate(readOnly.Id, "new", TaskEdits.NewTask("new", "Nope", s_now)));
     }
 }

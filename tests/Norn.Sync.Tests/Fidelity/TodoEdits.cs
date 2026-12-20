@@ -21,7 +21,7 @@ public static class TodoEdits
     /// <summary>Changed by every edit: Norn bumps SEQUENCE and stamps the time.</summary>
     public static IReadOnlySet<string> Bookkeeping { get; } = Set("SEQUENCE", "DTSTAMP", "LAST-MODIFIED");
 
-    private static readonly CalDateTime Now = new(2026, 11, 28, 12, 0, 0, "UTC");
+    private static readonly CalDateTime s_now = new(2026, 11, 28, 12, 0, 0, "UTC");
 
     public static IReadOnlyList<TodoEdit> All { get; } =
     [
@@ -33,7 +33,7 @@ public static class TodoEdits
         new("complete", Set("STATUS", "COMPLETED", "PERCENT-COMPLETE"), todo =>
         {
             todo.Status = "COMPLETED";
-            todo.Completed = Now;
+            todo.Completed = s_now;
             todo.PercentComplete = 100;
             return true;
         }),
@@ -63,8 +63,8 @@ public static class TodoEdits
     {
         ArgumentNullException.ThrowIfNull(todo);
         todo.Sequence++;
-        todo.DtStamp = Now;
-        todo.LastModified = Now;
+        todo.DtStamp = s_now;
+        todo.LastModified = s_now;
     }
 
     private static HashSet<string> Set(params string[] names) => new(names, StringComparer.Ordinal);

@@ -1,3 +1,5 @@
+using Ical.Net;
+using Ical.Net.CalendarComponents;
 using Norn.Core.Ics;
 
 namespace Norn.Sync.Tests.Fidelity;
@@ -15,11 +17,11 @@ public sealed record FidelityInput(string Name, string Text)
 /// </summary>
 public static class FidelityChecks
 {
-    private static readonly string[] InputFolders = ["corpus", "fixtures"];
+    private static readonly string[] s_inputFolders = ["corpus", "fixtures"];
 
     /// <summary>The real captures in <c>corpus/</c> plus the hand-written files in <c>fixtures/</c>.</summary>
     public static IReadOnlyList<FidelityInput> LoadInputs(string baseDirectory) =>
-        InputFolders
+        s_inputFolders
             .Select(folder => Path.Combine(baseDirectory, folder))
             .Where(Directory.Exists)
             .SelectMany(dir => Directory.EnumerateFiles(dir, "*.ics", SearchOption.AllDirectories))
@@ -33,7 +35,7 @@ public static class FidelityChecks
     public static IReadOnlyList<string> CheckRoundTrip(FidelityInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
-        var output = IcsCodec.Serialize(IcsCodec.Parse(input.Text));
+        string output = IcsCodec.Serialize(IcsCodec.Parse(input.Text));
         return Reconcile(input.Name, IcsComparer.Compare(input.Text, output));
     }
 
@@ -46,22 +48,22 @@ public static class FidelityChecks
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(edit);
 
-        var calendar = IcsCodec.Parse(input.Text);
-        var editedUids = new List<string>();
-        foreach (var todo in calendar.Todos)
+        Calendar calendar = IcsCodec.Parse(input.Text);
+        List<string> editedUids = new();
+        foreach (Todo todo in calendar.Todos)
         {
             if (!edit.Apply(todo)) continue;
             TodoEdits.ApplyBookkeeping(todo);
             editedUids.Add(todo.Uid ?? throw new InvalidOperationException($"{input.Name}: a VTODO has no UID."));
         }
-        var diffs = IcsComparer.Compare(input.Text, IcsCodec.Serialize(calendar));
+        IReadOnlyList<IcsDifference> diffs = IcsComparer.Compare(input.Text, IcsCodec.Serialize(calendar));
 
         bool Allowed(IcsDifference d) =>
             editedUids.Any(uid => IsTodo(d.Path, uid))
             && (edit.Properties.Contains(d.Name) || TodoEdits.Bookkeeping.Contains(d.Name));
 
-        var failures = Reconcile(input.Name, diffs.Where(d => !Allowed(d)).ToList());
-        foreach (var uid in editedUids)
+        List<string> failures = Reconcile(input.Name, diffs.Where(d => !Allowed(d)).ToList());
+        foreach (string uid in editedUids)
         {
             if (!diffs.Any(d => IsTodo(d.Path, uid) && edit.Properties.Contains(d.Name)))
                 failures.Add($"edit '{edit.Name}' had no effect on VTODO {uid}");
@@ -72,15 +74,15 @@ public static class FidelityChecks
     /// <summary>True if <paramref name="path"/> is the task itself (not one of its alarms).</summary>
     private static bool IsTodo(string path, string uid)
     {
-        var last = path[(path.LastIndexOf('/') + 1)..];
+        string last = path[(path.LastIndexOf('/') + 1)..];
         return last == $"VTODO[{uid}]" || last.StartsWith($"VTODO[{uid}@", StringComparison.Ordinal);
     }
 
     private static List<string> Reconcile(string inputName, IReadOnlyList<IcsDifference> diffs)
     {
-        var known = KnownLosses.For(inputName);
-        var actual = diffs.Select(d => d.ToString()).ToList();
-        var failures = actual.Where(d => !known.Contains(d)).Select(d => $"unexpected change: {d}").ToList();
+        IReadOnlySet<string> known = KnownLosses.For(inputName);
+        List<string> actual = diffs.Select(d => d.ToString()).ToList();
+        List<string> failures = actual.Where(d => !known.Contains(d)).Select(d => $"unexpected change: {d}").ToList();
         failures.AddRange(known.Where(k => !actual.Contains(k))
             .Select(k => $"known loss no longer happens; remove it from KnownLosses: {k}"));
         return failures;

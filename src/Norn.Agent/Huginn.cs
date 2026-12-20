@@ -71,10 +71,10 @@ public sealed class Huginn : IDisposable
     {
         if (IsRunning) return;
         _store = new HuginnStore(_database, _logger);
-        var tools = new TaskTools(_store, _clock);
-        var writes = _writer is null ? null : new WriteTools(_writer, _clock, _logger);
-        var confirmed = _writer is null || _confirmer is null ? null : new BulkTools(_store, _writer, _confirmer, _clock, _logger);
-        var options = new McpServerOptions
+        TaskTools tools = new(_store, _clock);
+        WriteTools? writes = _writer is null ? null : new WriteTools(_writer, _clock, _logger);
+        BulkTools? confirmed = _writer is null || _confirmer is null ? null : new BulkTools(_store, _writer, _confirmer, _clock, _logger);
+        McpServerOptions options = new()
         {
             ServerInfo = new Implementation
             {
@@ -153,8 +153,8 @@ public sealed class Huginn : IDisposable
                 continue;
             }
 
-            var session = Interlocked.Increment(ref _sessionCount);
-            var run = Task.Run(() => RunSessionAsync(pipe, session, options, stopping), CancellationToken.None);
+            int session = Interlocked.Increment(ref _sessionCount);
+            Task run = Task.Run(() => RunSessionAsync(pipe, session, options, stopping), CancellationToken.None);
             lock (_sessionsLock) _sessions.Add(run);
             _ = run.ContinueWith(t =>
             {
@@ -166,16 +166,16 @@ public sealed class Huginn : IDisposable
     private async Task RunSessionAsync(NamedPipeServerStream pipe, int session, McpServerOptions options, CancellationToken stopping)
     {
         _logger.SessionStarted(session);
-        var client = "unknown client";
+        string client = "unknown client";
         await using (pipe.ConfigureAwait(false))
         {
             try
             {
                 // The SDK gets no logger: at debug level it would log messages, which carry task content.
-                var transport = new StreamServerTransport(pipe, pipe, "norn", NullLoggerFactory.Instance);
+                StreamServerTransport transport = new(pipe, pipe, "norn", NullLoggerFactory.Instance);
                 await using (transport.ConfigureAwait(false))
                 {
-                    var server = McpServer.Create(transport, options, NullLoggerFactory.Instance, null);
+                    McpServer server = McpServer.Create(transport, options, NullLoggerFactory.Instance, null);
                     await using (server.ConfigureAwait(false))
                     {
                         try

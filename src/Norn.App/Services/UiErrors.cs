@@ -17,7 +17,7 @@ namespace Norn.App.Services;
 /// </summary>
 public static class UiErrors
 {
-    private static int _reporting;
+    private static int s_reporting;
 
     /// <summary>Raised (on any thread) after an unexpected exception was logged, for the error toast.</summary>
     public static event EventHandler<Exception>? Reported;
@@ -27,7 +27,7 @@ public static class UiErrors
     {
         ArgumentNullException.ThrowIfNull(exception);
         // An exception while reporting one (the toast's own code failing) mustn't loop.
-        if (Interlocked.Exchange(ref _reporting, 1) == 1) return;
+        if (Interlocked.Exchange(ref s_reporting, 1) == 1) return;
         try
         {
             AppLog.For("Norn").Unhandled(exception);
@@ -42,7 +42,7 @@ public static class UiErrors
         }
         finally
         {
-            Volatile.Write(ref _reporting, 0);
+            Volatile.Write(ref s_reporting, 0);
         }
     }
 

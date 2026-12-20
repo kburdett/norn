@@ -7,7 +7,7 @@ public class GeoInputTests
 {
     private static GeoPoint Read(string text)
     {
-        Assert.True(GeoInput.TryParse(text, out var point, out var problem), $"Couldn't read: {text} ({problem})");
+        Assert.True(GeoInput.TryParse(text, out GeoPoint? point, out GeoInputProblem problem), $"Couldn't read: {text} ({problem})");
         return point!;
     }
 
@@ -40,7 +40,7 @@ public class GeoInputTests
     [Fact]
     public void AGooglePlaceLinkUsesThePinNotTheMapCentre()
     {
-        var link = "https://www.google.com/maps/place/The+White+House/@38.8970,-77.0400,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d38.8976763!4d-77.0365298";
+        string link = "https://www.google.com/maps/place/The+White+House/@38.8970,-77.0400,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d38.8976763!4d-77.0365298";
         AssertNear(38.8976763, -77.0365298, Read(link));
     }
 
@@ -62,7 +62,7 @@ public class GeoInputTests
     [InlineData("38°53'51.7\"N", GeoInputProblem.NotRecognized)]
     public void SaysWhyItCantReadSomething(string text, GeoInputProblem expected)
     {
-        Assert.False(GeoInput.TryParse(text, out var point, out var problem));
+        Assert.False(GeoInput.TryParse(text, out GeoPoint? point, out GeoInputProblem problem));
         Assert.Null(point);
         Assert.Equal(expected, problem);
     }

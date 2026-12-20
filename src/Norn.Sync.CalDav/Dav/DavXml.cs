@@ -61,21 +61,21 @@ internal static class DavXml
     /// <exception cref="FormatException">The body is not a WebDAV multistatus document.</exception>
     public static DavMultiStatus ParseMultiStatus(string xml, Uri requestUrl)
     {
-        var document = Load(xml);
+        XDocument document = Load(xml);
         if (document.Root?.Name != DavNames.Dav + "multistatus")
             throw new FormatException("The server's response is not a WebDAV multistatus document.");
 
-        var responses = new List<DavResponse>();
-        foreach (var response in document.Root.Elements(DavNames.Dav + "response"))
+        List<DavResponse> responses = new();
+        foreach (XElement response in document.Root.Elements(DavNames.Dav + "response"))
         {
-            var href = response.Element(DavNames.Href)?.Value.Trim();
+            string? href = response.Element(DavNames.Href)?.Value.Trim();
             if (string.IsNullOrEmpty(href)) continue;
 
-            var properties = new Dictionary<XName, XElement>();
-            foreach (var propstat in response.Elements(DavNames.Dav + "propstat"))
+            Dictionary<XName, XElement> properties = new();
+            foreach (XElement propstat in response.Elements(DavNames.Dav + "propstat"))
             {
                 if (ParseStatus(propstat.Element(DavNames.Dav + "status")?.Value) is not (>= 200 and < 300)) continue;
-                foreach (var prop in propstat.Element(DavNames.Dav + "prop")?.Elements() ?? [])
+                foreach (XElement prop in propstat.Element(DavNames.Dav + "prop")?.Elements() ?? [])
                     properties[prop.Name] = prop;
             }
             responses.Add(new DavResponse(
@@ -83,7 +83,7 @@ internal static class DavXml
                 properties,
                 ParseStatus(response.Element(DavNames.Dav + "status")?.Value)));
         }
-        var syncToken = document.Root.Element(DavNames.SyncToken)?.Value.Trim();
+        string? syncToken = document.Root.Element(DavNames.SyncToken)?.Value.Trim();
         return new DavMultiStatus(responses, string.IsNullOrEmpty(syncToken) ? null : syncToken);
     }
 
@@ -93,7 +93,7 @@ internal static class DavXml
         if (string.IsNullOrWhiteSpace(xml)) return false;
         try
         {
-            var root = Load(xml).Root;
+            XElement? root = Load(xml).Root;
             return root?.Name == DavNames.Dav + "error" && root.Element(condition) is not null;
         }
         catch (FormatException)
@@ -106,8 +106,8 @@ internal static class DavXml
     {
         try
         {
-            var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
-            using var reader = XmlReader.Create(new StringReader(xml), settings);
+            XmlReaderSettings settings = new() { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+            using XmlReader reader = XmlReader.Create(new StringReader(xml), settings);
             return XDocument.Load(reader);
         }
         catch (XmlException ex)
@@ -119,15 +119,15 @@ internal static class DavXml
     /// <summary>The first <c>DAV:href</c> inside <paramref name="property"/>, resolved against <paramref name="baseUrl"/>.</summary>
     public static Uri? HrefIn(XElement? property, Uri baseUrl)
     {
-        var href = property?.Element(DavNames.Href)?.Value.Trim();
+        string? href = property?.Element(DavNames.Href)?.Value.Trim();
         return string.IsNullOrEmpty(href) ? null : new Uri(baseUrl, href);
     }
 
     /// <summary>Parses an HTTP status line such as <c>HTTP/1.1 200 OK</c>.</summary>
     private static int? ParseStatus(string? statusLine)
     {
-        var parts = statusLine?.Trim().Split(' ', 3);
-        return parts is { Length: >= 2 } && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var code)
+        string[]? parts = statusLine?.Trim().Split(' ', 3);
+        return parts is { Length: >= 2 } && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int code)
             ? code
             : null;
     }

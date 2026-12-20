@@ -25,20 +25,20 @@ public static class CompletedSection
     {
         ArgumentNullException.ThrowIfNull(isDone);
         ArgumentNullException.ThrowIfNull(completedAt);
-        var flat = TaskTree.Flatten(items, uid, parentUid);
+        IReadOnlyList<(T Item, int Depth)> flat = TaskTree.Flatten(items, uid, parentUid);
 
         // Each tree is a run in the flattened order, starting at depth 0.
-        var trees = new List<List<(T Item, int Depth)>>();
-        foreach (var entry in flat)
+        List<List<(T Item, int Depth)>> trees = new();
+        foreach ((T Item, int Depth) entry in flat)
         {
             if (entry.Depth == 0 || trees.Count == 0) trees.Add([]);
             trees[^1].Add(entry);
         }
 
-        var open = new List<(T, int)>();
-        var completed = new List<List<(T Item, int Depth)>>();
-        var deletable = new List<T>();
-        foreach (var tree in trees)
+        List<(T, int)> open = new();
+        List<List<(T Item, int Depth)>> completed = new();
+        List<T> deletable = new();
+        foreach (List<(T Item, int Depth)> tree in trees)
         {
             if (tree.All(e => isDone(e.Item))) completed.Add(tree);
             else open.AddRange(tree);
@@ -46,7 +46,7 @@ public static class CompletedSection
         }
 
         // Newest completion first; unknown dates last. Stable, so ties keep the list's own order.
-        var ordered = completed
+        List<(T Item, int Depth)> ordered = completed
             .OrderByDescending(t => completedAt(t[0].Item) ?? "", StringComparer.Ordinal)
             .SelectMany(t => t)
             .ToList();
@@ -56,13 +56,13 @@ public static class CompletedSection
     /// <summary>The tops of done subtrees within one tree (a done task under a done parent goes with it).</summary>
     private static void AddDeletable<T>(List<(T Item, int Depth)> tree, Func<T, bool> isDone, List<T> deletable)
     {
-        for (var i = 0; i < tree.Count; i++)
+        for (int i = 0; i < tree.Count; i++)
         {
-            var (item, depth) = tree[i];
-            var end = i + 1;
+            (T? item, int depth) = tree[i];
+            int end = i + 1;
             while (end < tree.Count && tree[end].Depth > depth) end++;
-            var allDone = true;
-            for (var j = i; j < end && allDone; j++) allDone = isDone(tree[j].Item);
+            bool allDone = true;
+            for (int j = i; j < end && allDone; j++) allDone = isDone(tree[j].Item);
             if (!allDone) continue;
             deletable.Add(item);
             i = end - 1; // its subtasks go with it

@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Norn.Core.Tasks;
 
 namespace Norn.Data;
@@ -19,7 +20,7 @@ public sealed partial class PimStore
     /// </summary>
     public IReadOnlyList<ReminderSource> GetReminders()
     {
-        using var command = Command("""
+        using SqliteCommand command = Command("""
             SELECT i.id, i.uid, t.summary, COALESCE(c.display_name, c.href), t.due, t.due_utc, t.dtstart, t.dtstart_utc,
                    a.related, a.offset_seconds, a.absolute_utc, a.action
             FROM alarms a
@@ -29,11 +30,11 @@ public sealed partial class PimStore
             WHERE COALESCE(t.status, '') NOT IN ('COMPLETED', 'CANCELLED') AND i.local_state <> 'deleted' AND i.uid IS NOT NULL
             ORDER BY i.id, a.position
             """);
-        using var reader = command.ExecuteReader();
-        var reminders = new List<ReminderSource>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<ReminderSource> reminders = new();
         while (reader.Read())
         {
-            var alarm = new TaskAlarm(
+            TaskAlarm alarm = new(
                 NullableString(reader, 8), reader.IsDBNull(9) ? null : reader.GetInt64(9), NullableString(reader, 10), reader.GetString(11));
             reminders.Add(new ReminderSource(
                 reader.GetInt64(0), reader.GetString(1), NullableString(reader, 2), reader.GetString(3),
@@ -48,14 +49,14 @@ public sealed partial class PimStore
     /// </summary>
     public IReadOnlySet<string> GetOpenTaskUids()
     {
-        using var command = Command("""
+        using SqliteCommand command = Command("""
             SELECT i.uid
             FROM items i
             JOIN tasks t ON t.item_id = i.id
             WHERE COALESCE(t.status, '') NOT IN ('COMPLETED', 'CANCELLED') AND i.local_state <> 'deleted' AND i.uid IS NOT NULL
             """);
-        using var reader = command.ExecuteReader();
-        var uids = new HashSet<string>(StringComparer.Ordinal);
+        using SqliteDataReader reader = command.ExecuteReader();
+        HashSet<string> uids = new(StringComparer.Ordinal);
         while (reader.Read()) uids.Add(reader.GetString(0));
         return uids;
     }

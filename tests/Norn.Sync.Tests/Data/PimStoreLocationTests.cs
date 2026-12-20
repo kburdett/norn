@@ -6,7 +6,7 @@ namespace Norn.Sync.Tests.Data;
 /// <summary>Tasks with a location: flagged for the list's pin, edited, and filled in on upgrade.</summary>
 public sealed class PimStoreLocationTests : IDisposable
 {
-    private static readonly DateTimeOffset Now = new(2026, 12, 2, 12, 0, 0, TimeSpan.FromHours(-5));
+    private static readonly DateTimeOffset s_now = new(2026, 12, 2, 12, 0, 0, TimeSpan.FromHours(-5));
 
     private readonly TempDatabase _db = new();
     private PimStore _store;
@@ -15,7 +15,7 @@ public sealed class PimStoreLocationTests : IDisposable
     public PimStoreLocationTests()
     {
         _store = PimStore.Open(_db.Path);
-        var account = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn", null, null);
+        StoredAccount account = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn", null, null);
         _list = _store.UpsertCollection(account.Id, "/cal/tasks/", "Tasks", null, true, false, false);
         _store.ApplyPull(_list.Id, [
             Item("geo", "GEO:38.8977;-77.0365"),
@@ -46,11 +46,11 @@ public sealed class PimStoreLocationTests : IDisposable
     [Fact]
     public void SettingAndRemovingCoordinatesUpdatesTheFlag()
     {
-        _store.EditTask(Task("none").ItemId, raw => Norn.Core.Ics.TaskEdits.SetGeo(raw, new Norn.Core.Tasks.GeoPoint(1.5, 2.5), Now));
+        _store.EditTask(Task("none").ItemId, raw => Norn.Core.Ics.TaskEdits.SetGeo(raw, new Norn.Core.Tasks.GeoPoint(1.5, 2.5), s_now));
         Assert.True(Task("none").HasLocation);
         Assert.Equal("dirty", Task("none").LocalState);
 
-        _store.EditTask(Task("geo").ItemId, raw => Norn.Core.Ics.TaskEdits.SetGeo(raw, null, Now));
+        _store.EditTask(Task("geo").ItemId, raw => Norn.Core.Ics.TaskEdits.SetGeo(raw, null, s_now));
         Assert.False(Task("geo").HasLocation);
     }
 
@@ -59,10 +59,10 @@ public sealed class PimStoreLocationTests : IDisposable
     {
         // Take the database back to schema 5, as an older Norn left it.
         _store.Dispose();
-        using (var connection = new SqliteConnection($"Data Source={_db.Path};Pooling=False"))
+        using (SqliteConnection connection = new($"Data Source={_db.Path};Pooling=False"))
         {
             connection.Open();
-            using var command = connection.CreateCommand();
+            using SqliteCommand command = connection.CreateCommand();
             command.CommandText = """
                 ALTER TABLE tasks DROP COLUMN geo_lat; ALTER TABLE tasks DROP COLUMN geo_lon; ALTER TABLE tasks DROP COLUMN location;
                 DROP TABLE agent_activity_items; DROP TABLE agent_activity; DROP TABLE alarms; PRAGMA user_version = 5;

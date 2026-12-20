@@ -92,7 +92,7 @@ internal static class HuginnJson
 
     private static JsonSerializerOptions Create()
     {
-        var options = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions)
+        JsonSerializerOptions options = new(McpJsonUtilities.DefaultOptions)
         {
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         };

@@ -28,7 +28,7 @@ public static class CalDavCalendarSync
 
     private const int MaxTruncatedRounds = 100;
 
-    private static readonly string StateQuery = DavXml.Propfind(DavNames.SyncToken, DavNames.GetCTag);
+    private static readonly string s_stateQuery = DavXml.Propfind(DavNames.SyncToken, DavNames.GetCTag);
 
     /// <summary>
     /// Changes since <paramref name="syncToken"/>, or every member if it is null. An expired
@@ -41,14 +41,14 @@ public static class CalDavCalendarSync
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(collectionUrl);
 
-        var isFullSync = syncToken is null;
-        var token = syncToken;
-        var changed = new Dictionary<string, CalDavMember>(StringComparer.Ordinal);
-        var deleted = new Dictionary<string, Uri>(StringComparer.Ordinal);
+        bool isFullSync = syncToken is null;
+        string? token = syncToken;
+        Dictionary<string, CalDavMember> changed = new(StringComparer.Ordinal);
+        Dictionary<string, Uri> deleted = new(StringComparer.Ordinal);
 
-        for (var round = 0; round < MaxTruncatedRounds; round++)
+        for (int round = 0; round < MaxTruncatedRounds; round++)
         {
-            var result = await client.ReportAsync(collectionUrl, depth: 0, SyncCollectionBody(token), cancellationToken).ConfigureAwait(false);
+            DavResult result = await client.ReportAsync(collectionUrl, depth: 0, SyncCollectionBody(token), cancellationToken).ConfigureAwait(false);
 
             if (token is not null && result.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Conflict
                 && DavXml.IsErrorCondition(result.Body, DavNames.ValidSyncToken))
@@ -62,9 +62,9 @@ public static class CalDavCalendarSync
             }
             EnsureMultiStatus(result, "asking for changes");
 
-            var multiStatus = DavXml.ParseMultiStatus(result.Body, result.Url);
-            var truncated = false;
-            foreach (var response in multiStatus.Responses)
+            DavMultiStatus multiStatus = DavXml.ParseMultiStatus(result.Body, result.Url);
+            bool truncated = false;
+            foreach (DavResponse response in multiStatus.Responses)
             {
                 if (SamePath(response.Url, collectionUrl))
                 {
@@ -72,7 +72,7 @@ public static class CalDavCalendarSync
                     continue;
                 }
 
-                var key = response.Url.AbsolutePath;
+                string key = response.Url.AbsolutePath;
                 if (response.Status == 404)
                 {
                     changed.Remove(key);
@@ -98,10 +98,10 @@ public static class CalDavCalendarSync
         CalDavClient client, Uri collectionUrl, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(client);
-        var result = await client.PropfindAsync(collectionUrl, depth: 0, StateQuery, cancellationToken).ConfigureAwait(false);
+        DavResult result = await client.PropfindAsync(collectionUrl, depth: 0, s_stateQuery, cancellationToken).ConfigureAwait(false);
         EnsureMultiStatus(result, "reading the list's state");
-        var responses = DavXml.ParseMultiStatus(result.Body, result.Url).Responses;
-        var response = responses.Count > 0 ? responses[0] : null;
+        IReadOnlyList<DavResponse> responses = DavXml.ParseMultiStatus(result.Body, result.Url).Responses;
+        DavResponse? response = responses.Count > 0 ? responses[0] : null;
         return new CalDavCollectionState(
             NonEmpty(response?[DavNames.SyncToken]?.Value),
             NonEmpty(response?[DavNames.GetCTag]?.Value));
@@ -112,7 +112,7 @@ public static class CalDavCalendarSync
         CalDavClient client, Uri collectionUrl, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(client);
-        var result = await client.ReportAsync(collectionUrl, depth: 1, CalendarQueryBody, cancellationToken).ConfigureAwait(false);
+        DavResult result = await client.ReportAsync(collectionUrl, depth: 1, s_calendarQueryBody, cancellationToken).ConfigureAwait(false);
         EnsureMultiStatus(result, "listing the tasks");
         return DavXml.ParseMultiStatus(result.Body, result.Url).Responses
             .Where(r => !SamePath(r.Url, collectionUrl))
@@ -130,19 +130,19 @@ public static class CalDavCalendarSync
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(members);
-        var found = new List<CalDavObject>();
-        var missing = new List<Uri>();
+        List<CalDavObject> found = new();
+        List<Uri> missing = new();
 
-        foreach (var batch in members.Chunk(MultigetBatchSize))
+        foreach (Uri[] batch in members.Chunk(MultigetBatchSize))
         {
-            var result = await client.ReportAsync(collectionUrl, depth: 1, MultigetBody(batch), cancellationToken).ConfigureAwait(false);
+            DavResult result = await client.ReportAsync(collectionUrl, depth: 1, MultigetBody(batch), cancellationToken).ConfigureAwait(false);
             EnsureMultiStatus(result, "downloading tasks");
 
-            var returned = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var response in DavXml.ParseMultiStatus(result.Body, result.Url).Responses)
+            HashSet<string> returned = new(StringComparer.Ordinal);
+            foreach (DavResponse response in DavXml.ParseMultiStatus(result.Body, result.Url).Responses)
             {
                 returned.Add(response.Url.AbsolutePath);
-                var data = RestoreCrlf(response[DavNames.CalendarData]?.Value);
+                string? data = RestoreCrlf(response[DavNames.CalendarData]?.Value);
                 if (response.Status == 404 || data is null || ETagOf(response) is not { } etag)
                 {
                     missing.Add(response.Url);
@@ -165,7 +165,7 @@ public static class CalDavCalendarSync
                 new XElement(DavNames.Dav + "prop", new XElement(DavNames.GetETag)))
             .ToString(SaveOptions.DisableFormatting);
 
-    private static readonly string CalendarQueryBody =
+    private static readonly string s_calendarQueryBody =
         """<?xml version="1.0" encoding="utf-8"?>"""
         + new XElement(DavNames.CalDav + "calendar-query",
                 new XAttribute(XNamespace.Xmlns + "d", DavNames.Dav.NamespaceName),
@@ -200,7 +200,7 @@ public static class CalDavCalendarSync
     private static void EnsureMultiStatus(DavResult result, string action)
     {
         if (result.StatusCode == HttpStatusCode.MultiStatus) return;
-        var hint = result.StatusCode == HttpStatusCode.Unauthorized ? " Check the user name and password." : "";
+        string hint = result.StatusCode == HttpStatusCode.Unauthorized ? " Check the user name and password." : "";
         throw new CalDavException($"The server returned {(int)result.StatusCode} {result.StatusCode} while {action} ({result.Url}).{hint}", result.StatusCode);
     }
 

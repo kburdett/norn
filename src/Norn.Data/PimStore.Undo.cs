@@ -1,3 +1,5 @@
+using Microsoft.Data.Sqlite;
+
 namespace Norn.Data;
 
 /// <summary>An item as it was before a change: enough to put it back (design: "Undo").</summary>
@@ -8,8 +10,8 @@ public sealed partial class PimStore
     /// <summary>The item (and, if asked, its subtasks at any depth) as they are now, parents first.</summary>
     public IReadOnlyList<ItemSnapshot> Snapshot(long itemId, bool withSubtasks)
     {
-        var item = GetItem(itemId);
-        var snapshots = new List<ItemSnapshot> { new(item.Id, item.CalendarId, item.Uid, item.RawIcs) };
+        StoredItem item = GetItem(itemId);
+        List<ItemSnapshot> snapshots = new() { new(item.Id, item.CalendarId, item.Uid, item.RawIcs) };
         if (withSubtasks && item.Uid is not null)
             snapshots.AddRange(Descendants(item.CalendarId, item.Uid, completedOnly: false).Select(s => new ItemSnapshot(s.Id, s.CalendarId, s.Uid, s.RawIcs)));
         return snapshots;
@@ -23,11 +25,11 @@ public sealed partial class PimStore
     public void RestoreEdits(IEnumerable<ItemSnapshot> snapshots, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(snapshots);
-        var edits = new List<(long, string)>();
-        foreach (var snapshot in snapshots)
+        List<(long, string)> edits = new();
+        foreach (ItemSnapshot snapshot in snapshots)
         {
             if (!ItemExists(snapshot.ItemId)) continue;
-            var item = GetItem(snapshot.ItemId);
+            StoredItem item = GetItem(snapshot.ItemId);
             if (item.LocalState is "deleted" or "conflict" || item.RawIcs == snapshot.RawIcs) continue;
             edits.Add((item.Id, Norn.Core.Ics.TaskEdits.AsNewRevision(snapshot.RawIcs, item.RawIcs, now)));
         }
@@ -42,13 +44,13 @@ public sealed partial class PimStore
     public void RestoreDeleted(IEnumerable<ItemSnapshot> snapshots, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(snapshots);
-        foreach (var snapshot in snapshots)
+        foreach (ItemSnapshot snapshot in snapshots)
         {
             if (ItemExists(snapshot.ItemId) && GetItem(snapshot.ItemId) is { LocalState: "deleted" })
             {
                 // Still waiting to be pushed: turn the delete back into an edit of the old text.
-                var restored = Norn.Core.Ics.TaskEdits.AsNewRevision(snapshot.RawIcs, GetItem(snapshot.ItemId).RawIcs, now);
-                using var transaction = _connection.BeginTransaction();
+                string restored = Norn.Core.Ics.TaskEdits.AsNewRevision(snapshot.RawIcs, GetItem(snapshot.ItemId).RawIcs, now);
+                using SqliteTransaction transaction = _connection.BeginTransaction();
                 Execute(transaction, "UPDATE outbox SET op = 'update', last_error = NULL, attempts = 0, next_attempt_at = NULL WHERE item_id = $id",
                     ("$id", snapshot.ItemId));
                 Execute(transaction, "UPDATE items SET raw_ics = $raw, local_state = 'dirty' WHERE id = $id",
@@ -70,16 +72,16 @@ public sealed partial class PimStore
     public void UndoMove(IEnumerable<ItemSnapshot> before)
     {
         ArgumentNullException.ThrowIfNull(before);
-        foreach (var snapshot in before)
+        foreach (ItemSnapshot snapshot in before)
         {
             if (!ItemExists(snapshot.ItemId)) continue;
-            var item = GetItem(snapshot.ItemId);
+            StoredItem item = GetItem(snapshot.ItemId);
             if (item.CalendarId == snapshot.CalendarId) continue;
 
             (long? source, string? sourceHref, bool uploaded) pending = (null, null, false);
-            using (var command = Command("SELECT source_collection_id, source_href, uploaded FROM outbox WHERE item_id = $id AND op = 'move'",
+            using (SqliteCommand command = Command("SELECT source_collection_id, source_href, uploaded FROM outbox WHERE item_id = $id AND op = 'move'",
                 ("$id", snapshot.ItemId)))
-            using (var reader = command.ExecuteReader())
+            using (SqliteDataReader reader = command.ExecuteReader())
             {
                 if (reader.Read())
                     pending = (reader.IsDBNull(0) ? null : reader.GetInt64(0), NullableString(reader, 1), reader.GetBoolean(2));
@@ -87,7 +89,7 @@ public sealed partial class PimStore
 
             if (pending.source == snapshot.CalendarId && !pending.uploaded && pending.sourceHref is { } oldHref)
             {
-                using var transaction = _connection.BeginTransaction();
+                using SqliteTransaction transaction = _connection.BeginTransaction();
                 Execute(transaction, """
                     UPDATE outbox SET op = 'update', source_collection_id = NULL, source_href = NULL, uploaded = 0 WHERE item_id = $id
                     """, ("$id", snapshot.ItemId));
@@ -104,7 +106,7 @@ public sealed partial class PimStore
 
     private bool ItemExists(long itemId)
     {
-        using var command = Command("SELECT COUNT(*) FROM items WHERE id = $id", ("$id", itemId));
+        using SqliteCommand command = Command("SELECT COUNT(*) FROM items WHERE id = $id", ("$id", itemId));
         return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) > 0;
     }
 }

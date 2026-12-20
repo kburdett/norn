@@ -40,18 +40,18 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        var settings = AppSettings.Current;
+        AppSettings settings = AppSettings.Current;
         AppLog.Start(settings.VerboseLogging);
-        var version = typeof(App).Assembly.GetName().Version?.ToString();
+        string? version = typeof(App).Assembly.GetName().Version?.ToString();
         AppLog.For("Norn").Starting(version);
 
         // Two connections: this one for the UI's reads, and the accounts service's for writes
         // (syncing runs off the UI thread). Both live as long as the window.
-        var store = PimStore.Open(AppPaths.Database);
-        var accounts = new AccountsService(AppPaths.Database, new WindowsCredentialStore());
+        PimStore store = PimStore.Open(AppPaths.Database);
+        AccountsService accounts = new(AppPaths.Database, new WindowsCredentialStore());
 
         // Muninn: every sync, background or manual, goes through the scheduler.
-        var scheduler = new SyncScheduler<SyncSummary>(
+        SyncScheduler<SyncSummary> scheduler = new(
             accounts.SyncAllAsync,
             succeeded: summary => summary.Succeeded,
             isOnline: NetworkInterface.GetIsNetworkAvailable,
@@ -65,29 +65,29 @@ public partial class App : Application
 
         // Reminders (design: "Reminders"): register for notifications before anything else reads
         // how Norn was launched, since clicking a reminder can be what launched it.
-        var notifier = new ReminderNotifier();
+        ReminderNotifier notifier = new();
         notifier.Register();
-        var launchedBy = ReminderNotifier.FromLaunch();
+        ReminderAction? launchedBy = ReminderNotifier.FromLaunch();
 
         // Huginn (design: "Huginn"): the MCP server agents reach through norn-mcp. Its own
         // connection, so agents never wait on the UI thread. Off until the user turns it on. Its
         // changes go through the accounts' writer, then show as a sync's would.
         MainViewModel? shown = null;
-        var closed = false;
-        var agentWriter = new AgentWriter(accounts, DispatcherQueue.GetForCurrentThread(), () =>
+        bool closed = false;
+        AgentWriter agentWriter = new(accounts, DispatcherQueue.GetForCurrentThread(), () =>
         {
             if (!closed) shown?.OnAgentChanged();
         });
         // Deletes and bulk changes ask first, in the window's dialog.
-        var agentConfirmer = new AgentConfirmer(DispatcherQueue.GetForCurrentThread(), () => closed ? null : _window);
-        var huginn = new Huginn(AppPaths.Database, HuginnPipe.NameFor(AppPaths.Database), TimeProvider.System, agentWriter, agentConfirmer, AppLog.For("Huginn"));
+        AgentConfirmer agentConfirmer = new(DispatcherQueue.GetForCurrentThread(), () => closed ? null : _window);
+        Huginn huginn = new(AppPaths.Database, HuginnPipe.NameFor(AppPaths.Database), TimeProvider.System, agentWriter, agentConfirmer, AppLog.For("Huginn"));
         if (settings.AgentAccess) huginn.Start();
 
-        var viewModel = new MainViewModel(store, accounts, scheduler, TimeProvider.System, huginn);
+        MainViewModel viewModel = new(store, accounts, scheduler, TimeProvider.System, huginn);
         shown = viewModel;
         _window = new MainWindow(viewModel);
-        var window = _window;
-        var reminders = new ReminderService(store, window.DispatcherQueue, TimeProvider.System, notifier);
+        MainWindow window = _window;
+        ReminderService reminders = new(store, window.DispatcherQueue, TimeProvider.System, notifier);
         viewModel.ListsChanged += (_, _) => reminders.Refresh(); // tasks changed: reschedule
         // Work queued on the UI thread can run after the window closed (a sync finishing as Norn
         // closes, a notification clicked then): it checks this first, as the store is gone.
@@ -95,12 +95,12 @@ public partial class App : Application
         {
             if (!closed) HandleReminderAsync(action, window, viewModel, reminders, notifier).Forget();
         });
-        var fallback = window.DispatcherQueue.CreateTimer();
+        DispatcherQueueTimer fallback = window.DispatcherQueue.CreateTimer();
 
         // The tray (design: "Background, reminders and Windows integration"): closing the window
         // hides it, and Norn carries on until quit from the icon's menu (or --quit).
-        var tray = new TrayIcon(window.DispatcherQueue, AppPaths.Icon, "Norn");
-        var quitting = false;
+        TrayIcon tray = new(window.DispatcherQueue, AppPaths.Icon, "Norn");
+        bool quitting = false;
         void Quit()
         {
             if (closed) return;
@@ -132,7 +132,7 @@ public partial class App : Application
         AppInstance.GetCurrent().Activated += (_, e) => window.DispatcherQueue.Run(() =>
         {
             if (closed) return;
-            var arguments = e.Data is Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs launch ? launch.Arguments : null;
+            string? arguments = e.Data is Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs launch ? launch.Arguments : null;
             if (Program.HasArgument(arguments, Program.Quit)) Quit();
             else if (!Program.HasArgument(arguments, Program.Background)) window.BringToFront();
         });
@@ -159,7 +159,7 @@ public partial class App : Application
         // The first reminder check waits for the startup sync (or a minute, offline): a reminder
         // set on another device while Norn was closed only arrives with it, and checking first
         // would mark its time as already checked.
-        var remindersStarted = false;
+        bool remindersStarted = false;
         void StartReminders()
         {
             if (remindersStarted || closed) return;
@@ -184,7 +184,7 @@ public partial class App : Application
         if (Environment.GetEnvironmentVariable("NORN_SMOKE_TEST") == "1")
         {
             UiErrors.Reported += (_, _) => Environment.ExitCode = 3;
-            var timer = _window.DispatcherQueue.CreateTimer();
+            DispatcherQueueTimer timer = _window.DispatcherQueue.CreateTimer();
             timer.Interval = TimeSpan.FromSeconds(2);
             timer.OnTick(() =>
             {

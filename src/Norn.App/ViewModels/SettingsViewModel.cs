@@ -55,7 +55,7 @@ public sealed partial class SyncLogRowViewModel(SyncLogEntry entry)
     public string Detail { get; } = entry.Detail ?? "";
 
     private static string Time(string iso) =>
-        DateTimeOffset.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var t)
+        DateTimeOffset.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset t)
             ? t.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)
             : iso;
 }
@@ -82,7 +82,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _settings = settings;
         _huginn = huginn;
         AgentAccess = settings.AgentAccess;
-        var chosen = IntervalChoices.ToList().IndexOf(settings.SyncIntervalMinutes);
+        int chosen = IntervalChoices.ToList().IndexOf(settings.SyncIntervalMinutes);
         IntervalIndex = chosen >= 0 ? chosen : 1; // 15 minutes if the file holds something else
         VerboseLogging = settings.VerboseLogging;
         MapIndex = (int)settings.MapProvider;
@@ -183,14 +183,14 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>Re-reads accounts, pending changes and history from the store.</summary>
     public void Refresh()
     {
-        var lists = _store.GetTaskLists();
+        IReadOnlyList<TaskListSummary> lists = _store.GetTaskLists();
         Accounts.Clear();
-        foreach (var account in _store.GetAccounts())
+        foreach (StoredAccount account in _store.GetAccounts())
             Accounts.Add(new AccountRowViewModel(account, lists.Count(l => l.AccountId == account.Id), _store.CountPendingChanges(account.Id)));
         Outbox.Clear();
-        foreach (var change in _store.GetOutbox()) Outbox.Add(new OutboxRowViewModel(change));
+        foreach (OutboxSummary change in _store.GetOutbox()) Outbox.Add(new OutboxRowViewModel(change));
         SyncLog.Clear();
-        foreach (var entry in _store.GetSyncLog(50)) SyncLog.Add(new SyncLogRowViewModel(entry));
+        foreach (SyncLogEntry entry in _store.GetSyncLog(50)) SyncLog.Add(new SyncLogRowViewModel(entry));
         OnPropertyChanged(nameof(HasOutbox));
         OnPropertyChanged(nameof(HasAccounts));
     }
@@ -201,24 +201,24 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// </summary>
     public string DiagnosticReport()
     {
-        var report = new StringBuilder();
+        StringBuilder report = new();
         report.AppendLine(CultureInfo.InvariantCulture, $"Norn {typeof(App).Assembly.GetName().Version}");
         report.AppendLine(CultureInfo.InvariantCulture, $".NET {Environment.Version}, {System.Runtime.InteropServices.RuntimeInformation.OSDescription}, {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
         report.AppendLine(CultureInfo.InvariantCulture, $"Database schema {_store.SchemaVersion}; logs in {AppLog.Folder}; verbose logging {(AppLog.Verbose ? "on" : "off")}");
         report.AppendLine(CultureInfo.InvariantCulture, $"Sync every {(AppPaths.IntervalOverride?.ToString() ?? $"{_settings.SyncIntervalMinutes} min")}");
         report.AppendLine(CultureInfo.InvariantCulture, $"AI agent access {(_huginn.IsRunning ? "on" : "off")}; norn-mcp {(File.Exists(McpCommand) ? "present" : "missing")}");
         report.AppendLine();
-        foreach (var account in Accounts)
+        foreach (AccountRowViewModel account in Accounts)
             report.AppendLine(CultureInfo.InvariantCulture, $"Account {account.Id} on {account.Server}: {account.Summary}");
-        var outbox = _store.GetOutbox();
-        var byKind = outbox.Count == 0 ? "" : $" ({string.Join(", ", outbox.GroupBy(o => o.Operation, StringComparer.Ordinal).Select(g => $"{g.Count()} {g.Key}"))})";
+        IReadOnlyList<OutboxSummary> outbox = _store.GetOutbox();
+        string byKind = outbox.Count == 0 ? "" : $" ({string.Join(", ", outbox.GroupBy(o => o.Operation, StringComparer.Ordinal).Select(g => $"{g.Count()} {g.Key}"))})";
         report.AppendLine(CultureInfo.InvariantCulture, $"Pending changes: {outbox.Count}{byKind}");
         report.AppendLine(CultureInfo.InvariantCulture, $"Conflicts: {outbox.Count(o => o.LocalState == "conflict")}");
-        foreach (var failing in outbox.Where(o => o.LastError is not null))
+        foreach (OutboxSummary? failing in outbox.Where(o => o.LastError is not null))
             report.AppendLine(CultureInfo.InvariantCulture, $"  {failing.Operation}: {failing.LastError}");
         report.AppendLine();
         report.AppendLine("Recent syncs:");
-        foreach (var entry in _store.GetSyncLog(15))
+        foreach (SyncLogEntry entry in _store.GetSyncLog(15))
             report.AppendLine(CultureInfo.InvariantCulture, $"  {entry.Finished} {entry.Result} {entry.Detail}");
         return report.ToString();
     }

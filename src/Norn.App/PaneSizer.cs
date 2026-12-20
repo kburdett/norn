@@ -43,7 +43,7 @@ public sealed partial class PaneSizer : ContentControl
     private void Resize(double width)
     {
         if (Target is null) return;
-        var max = Math.Max(MinimumWidth, MaximumWidth?.Invoke() ?? double.PositiveInfinity);
+        double max = Math.Max(MinimumWidth, MaximumWidth?.Invoke() ?? double.PositiveInfinity);
         Target.Width = Math.Clamp(width, MinimumWidth, max);
     }
 

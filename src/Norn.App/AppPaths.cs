@@ -5,7 +5,7 @@ namespace Norn.App;
 /// <summary>Where the app keeps its data (design: "%LOCALAPPDATA%\Norn").</summary>
 internal static class AppPaths
 {
-    private static readonly string Root = Path.Combine(
+    private static readonly string s_root = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Norn");
 
     /// <summary>
@@ -13,7 +13,7 @@ internal static class AppPaths
     /// until the app can add accounts itself).
     /// </summary>
     public static string Database =>
-        Environment.GetEnvironmentVariable("NORN_DB") is { Length: > 0 } path ? path : Path.Combine(Root, "pim.db");
+        Environment.GetEnvironmentVariable("NORN_DB") is { Length: > 0 } path ? path : Path.Combine(s_root, "pim.db");
 
     /// <summary>Norn's icon, beside the executable (also built into it, for Explorer).</summary>
     public static string Icon => Path.Combine(AppContext.BaseDirectory, "Assets", "Norn.ico");
@@ -27,7 +27,7 @@ internal static class AppPaths
 
     /// <summary><c>NORN_SYNC_INTERVAL_SECONDS</c>, if set (at least 10 seconds).</summary>
     public static TimeSpan? IntervalOverride =>
-        int.TryParse(Environment.GetEnvironmentVariable("NORN_SYNC_INTERVAL_SECONDS"), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) && seconds >= 10
+        int.TryParse(Environment.GetEnvironmentVariable("NORN_SYNC_INTERVAL_SECONDS"), NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) && seconds >= 10
             ? TimeSpan.FromSeconds(seconds)
             : null;
 
@@ -36,7 +36,7 @@ internal static class AppPaths
     {
         try
         {
-            var logs = Norn.App.Services.AppLog.Folder;
+            string logs = Norn.App.Services.AppLog.Folder;
             Directory.CreateDirectory(logs);
             File.AppendAllText(Path.Combine(logs, "crash.log"),
                 $"{DateTimeOffset.Now.ToString("o", CultureInfo.InvariantCulture)} {exception}{Environment.NewLine}{Environment.NewLine}");

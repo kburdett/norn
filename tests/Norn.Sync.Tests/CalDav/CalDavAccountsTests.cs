@@ -64,7 +64,7 @@ public sealed class CalDavAccountsTests : IDisposable
     [Fact]
     public async Task AddingAnAccountStoresItsListsAndKeepsThePasswordOutOfTheDatabase()
     {
-        var account = await CalDavAccounts.AddAsync(_store, _credentials, new Uri(Server), "norn", Password, Nextcloud(), Token);
+        StoredAccount account = await CalDavAccounts.AddAsync(_store, _credentials, new Uri(Server), "norn", Password, Nextcloud(), Token);
 
         Assert.Equal("norn@cloud.example.com", account.DisplayName);
         Assert.Equal(["Personal", "Tasks"], _store.GetCalendars(account.Id).Select(c => c.DisplayName).Order());
@@ -73,12 +73,12 @@ public sealed class CalDavAccountsTests : IDisposable
 
         // The password must not be anywhere in the SQLite files: the database and its WAL, read
         // while still open (shared the way SQLite shares them).
-        var files = Directory.GetFiles(Path.GetDirectoryName(_db.Path)!, Path.GetFileName(_db.Path) + "*");
+        string[] files = Directory.GetFiles(Path.GetDirectoryName(_db.Path)!, Path.GetFileName(_db.Path) + "*");
         Assert.NotEmpty(files);
-        foreach (var file in files)
+        foreach (string file in files)
         {
-            await using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var reader = new StreamReader(stream, Encoding.UTF8);
+            await using FileStream stream = new(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using StreamReader reader = new(stream, Encoding.UTF8);
             Assert.DoesNotContain(Password, await reader.ReadToEndAsync(Token), StringComparison.Ordinal);
         }
     }
@@ -86,7 +86,7 @@ public sealed class CalDavAccountsTests : IDisposable
     [Fact]
     public async Task AFailedLoginLeavesNothingBehind()
     {
-        var server = new FakeDavServer().Status("PROPFIND", $"{Server}/.well-known/caldav", HttpStatusCode.Unauthorized);
+        FakeDavServer server = new FakeDavServer().Status("PROPFIND", $"{Server}/.well-known/caldav", HttpStatusCode.Unauthorized);
 
         await Assert.ThrowsAsync<CalDavException>(() =>
             CalDavAccounts.AddAsync(_store, _credentials, new Uri(Server), "norn", "wrong", server, Token));
@@ -98,25 +98,25 @@ public sealed class CalDavAccountsTests : IDisposable
     [Fact]
     public void ConnectingWithoutASavedPasswordSaysSo()
     {
-        var account = _store.UpsertAccount(new Uri(Server), "norn", null, null);
+        StoredAccount account = _store.UpsertAccount(new Uri(Server), "norn", null, null);
 
-        var ex = Assert.Throws<CalDavException>(() => CalDavAccounts.Connect(account, _credentials));
+        CalDavException ex = Assert.Throws<CalDavException>(() => CalDavAccounts.Connect(account, _credentials));
         Assert.Contains("No password is saved", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task SyncPushesThenPullsEveryTaskListAndReportsEachOne()
     {
-        var server = new FakeCalendar();
+        FakeCalendar server = new();
         server.Put("a", "From the server");
-        var account = _store.UpsertAccount(new Uri(FakeCalendar.Origin), "norn", null, null);
-        var tasks = _store.UpsertCollection(account.Id, FakeCalendar.Path, "Tasks", null, true, false, false);
+        StoredAccount account = _store.UpsertAccount(new Uri(FakeCalendar.Origin), "norn", null, null);
+        StoredCalendar tasks = _store.UpsertCollection(account.Id, FakeCalendar.Path, "Tasks", null, true, false, false);
         _store.UpsertCollection(account.Id, FakeCalendar.OtherPath, "Other", null, true, false, false);
         _store.UpsertCollection(account.Id, "/remote.php/dav/calendars/norn/personal/", "Personal", null, false, true, false);
         _store.RecordLocalCreate(tasks.Id, "local", TaskEdits.NewTask("local", "Made in Norn", DateTimeOffset.UtcNow));
-        using var client = new CalDavClient(new Uri(FakeCalendar.Origin), new CalDavCredentials("norn", "pw"), server);
+        using CalDavClient client = new(new Uri(FakeCalendar.Origin), new CalDavCredentials("norn", "pw"), server);
 
-        var report = await CalDavAccounts.SyncAsync(client, _store, account, new SyncOptions(), cancellationToken: Token);
+        AccountSyncReport report = await CalDavAccounts.SyncAsync(client, _store, account, new SyncOptions(), cancellationToken: Token);
 
         Assert.Equal(["Other", "Tasks"], report.Lists.Select(l => l.Name).Order()); // no event calendars
         Assert.Equal(1, report.Lists.Single(l => l.Name == "Tasks").Push!.Pushed);
@@ -128,14 +128,14 @@ public sealed class CalDavAccountsTests : IDisposable
     [Fact]
     public async Task OneFailingListDoesNotStopTheOthers()
     {
-        var server = new FakeCalendar();
+        FakeCalendar server = new();
         server.Put("a", "A");
-        var account = _store.UpsertAccount(new Uri(FakeCalendar.Origin), "norn", null, null);
+        StoredAccount account = _store.UpsertAccount(new Uri(FakeCalendar.Origin), "norn", null, null);
         _store.UpsertCollection(account.Id, FakeCalendar.Path, "Tasks", null, true, false, false);
         _store.UpsertCollection(account.Id, "/remote.php/dav/calendars/norn/gone/", "Gone", null, true, false, false);
-        using var client = new CalDavClient(new Uri(FakeCalendar.Origin), new CalDavCredentials("norn", "pw"), server);
+        using CalDavClient client = new(new Uri(FakeCalendar.Origin), new CalDavCredentials("norn", "pw"), server);
 
-        var report = await CalDavAccounts.SyncAsync(client, _store, account, new SyncOptions(), cancellationToken: Token);
+        AccountSyncReport report = await CalDavAccounts.SyncAsync(client, _store, account, new SyncOptions(), cancellationToken: Token);
 
         Assert.NotNull(report.Lists.Single(l => l.Name == "Gone").Error);
         Assert.Null(report.Lists.Single(l => l.Name == "Tasks").Error);

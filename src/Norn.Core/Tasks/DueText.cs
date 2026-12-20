@@ -19,19 +19,19 @@ public static class DueText
     {
         ArgumentNullException.ThrowIfNull(culture);
         if (string.IsNullOrEmpty(value)) return null;
-        var due = TaskMoment.Parse(value, utc, now.Offset);
+        TaskMoment? due = TaskMoment.Parse(value, utc, now.Offset);
         if (due is null) return new DueDisplay(value, false, false);
 
-        var today = DateOnly.FromDateTime(now.DateTime);
-        var day = Day(due.Day, today, culture);
+        DateOnly today = DateOnly.FromDateTime(now.DateTime);
+        string day = Day(due.Day, today, culture);
         // Tasks.org writes :01 seconds on timed due dates; seconds never show.
-        var text = due.LocalTime is { } time ? $"{day}, {time.ToString(culture.DateTimeFormat.ShortTimePattern, culture)}" : day;
+        string text = due.LocalTime is { } time ? $"{day}, {time.ToString(culture.DateTimeFormat.ShortTimePattern, culture)}" : day;
         return new DueDisplay(text, due.IsOverdue(now), due.Day == today);
     }
 
     private static string Day(DateOnly date, DateOnly today, CultureInfo culture)
     {
-        var days = date.DayNumber - today.DayNumber;
+        int days = date.DayNumber - today.DayNumber;
         return days switch
         {
             0 => "Today",

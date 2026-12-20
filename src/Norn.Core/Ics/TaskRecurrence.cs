@@ -46,24 +46,24 @@ public static class TaskRecurrence
     /// </summary>
     internal static CalDateTime? NextOccurrence(Todo todo, DateOnly? completedOn)
     {
-        var rule = todo.RecurrenceRule;
-        var current = todo.Due ?? todo.DtStart;
+        RecurrenceRule? rule = todo.RecurrenceRule;
+        CalDateTime? current = todo.Due ?? todo.DtStart;
         if (rule is null || current is null) return null;
 
         // Re-anchor at the current occurrence (Tasks.org semantics): the rule's COUNT includes it.
-        var anchor = completedOn is { } day && RepeatsFromCompletion(todo)
+        CalDateTime anchor = completedOn is { } day && RepeatsFromCompletion(todo)
             ? WithDay(current, day)
             : current;
 
-        var probe = new Todo { DtStart = anchor, RecurrenceRule = Copy(rule) };
+        Todo probe = new() { DtStart = anchor, RecurrenceRule = Copy(rule) };
 
         // EXDATEs name DTSTART-based instances; the probe counts from DUE, so shift them by the gap.
-        var gap = todo.Due is { } due && todo.DtStart is { } start ? due.Value - start.Value : TimeSpan.Zero;
+        TimeSpan gap = todo.Due is { } due && todo.DtStart is { } start ? due.Value - start.Value : TimeSpan.Zero;
         probe.ExceptionDates.AddRange(todo.ExceptionDates.GetAllDates().Select(d => Rebuild(d, d.Value + gap)));
 
-        var calendar = new Calendar();
+        Calendar calendar = new();
         calendar.Todos.Add(probe);
-        var next = probe.GetOccurrences(anchor)
+        CalDateTime? next = probe.GetOccurrences(anchor)
             .Select(o => o.Period.StartTime)
             .FirstOrDefault(t => t.Value > anchor.Value);
         if (next is null) return null;
@@ -82,7 +82,7 @@ public static class TaskRecurrence
     {
         if (todo.Due is { } due)
         {
-            var gap = due.Value - (todo.DtStart?.Value ?? due.Value);
+            TimeSpan gap = due.Value - (todo.DtStart?.Value ?? due.Value);
             if (todo.DtStart is { } start)
                 todo.DtStart = Rebuild(start, next.Value - gap);
             todo.Due = next;
@@ -94,7 +94,7 @@ public static class TaskRecurrence
 
         if (todo.RecurrenceRule is { Count: { } count } rule && count > 1)
         {
-            var counted = Copy(rule);
+            RecurrenceRule counted = Copy(rule);
             counted.Count = count - 1;
             todo.RecurrenceRule = counted;
         }
@@ -103,14 +103,14 @@ public static class TaskRecurrence
     /// <summary>Ends the rule at the current occurrence (UNTIL, replacing any COUNT).</summary>
     internal static void EndAtCurrent(Todo todo)
     {
-        var current = todo.Due ?? todo.DtStart;
+        CalDateTime? current = todo.Due ?? todo.DtStart;
         if (todo.RecurrenceRule is not { } rule || current is null) return;
 
         // RFC 5545: UNTIL has DTSTART's value type: a date, a floating time, or UTC when zoned.
-        var until = !current.HasTime ? new CalDateTime(DateOnly.FromDateTime(current.Value))
+        CalDateTime until = !current.HasTime ? new CalDateTime(DateOnly.FromDateTime(current.Value))
             : current.TzId is null ? new CalDateTime(current.Value, null)
             : new CalDateTime(current.AsUtc, "UTC");
-        var ended = Copy(rule);
+        RecurrenceRule ended = Copy(rule);
         ended.Count = null;
         ended.Until = until;
         todo.RecurrenceRule = ended;

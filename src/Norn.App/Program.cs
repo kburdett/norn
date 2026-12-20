@@ -21,7 +21,7 @@ internal static partial class Program
     [STAThread]
     private static void Main()
     {
-        var running = AppInstance.FindOrRegisterForKey(InstanceKey(AppPaths.Database));
+        AppInstance running = AppInstance.FindOrRegisterForKey(InstanceKey(AppPaths.Database));
         if (HasArgument(Environment.CommandLine, Services.Uninstaller.Uninstall))
         {
             // The installer's cleanup: never shows anything, and never hands off to a running Norn.
@@ -53,11 +53,11 @@ internal static partial class Program
     private static void Redirect(AppInstance running)
     {
         Exception? failure = null;
-        var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
+        AppActivationArguments activation = AppInstance.GetCurrent().GetActivatedEventArgs();
         // This launch came from the user, so it may bring a window forward; pass that on.
         _ = AllowSetForegroundWindow(running.ProcessId);
         // Waiting on the redirect here would block this STA thread's COM calls; wait on another.
-        var thread = new Thread(() =>
+        Thread thread = new(() =>
         {
             try
             {

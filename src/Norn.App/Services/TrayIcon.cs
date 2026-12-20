@@ -26,7 +26,7 @@ internal sealed unsafe partial class TrayIcon : IDisposable
     private const uint CallbackMessage = 0x8000 + 1; // WM_APP + 1
     private const uint IconId = 1;
 
-    private static readonly uint TaskbarCreated = RegisterWindowMessageW("TaskbarCreated");
+    private static readonly uint s_taskbarCreated = RegisterWindowMessageW("TaskbarCreated");
     private static TrayIcon? s_current; // one icon per process; the window procedure finds it here
     private static bool s_classRegistered;
 
@@ -40,12 +40,12 @@ internal sealed unsafe partial class TrayIcon : IDisposable
     {
         _queue = queue;
         _tip = tip;
-        var instance = GetModuleHandleW(null);
+        nint instance = GetModuleHandleW(null);
         if (!s_classRegistered)
         {
             fixed (char* name = ClassName)
             {
-                var windowClass = new WindowClass
+                WindowClass windowClass = new()
                 {
                     Size = (uint)sizeof(WindowClass),
                     WindowProcedure = (nint)(delegate* unmanaged<nint, uint, nint, nint, nint>)&WindowProcedure,
@@ -78,7 +78,7 @@ internal sealed unsafe partial class TrayIcon : IDisposable
     public void ShowTip(string title, string text)
     {
         if (_disposed) return;
-        var data = Data(0x10 /* NIF_INFO */);
+        NotifyIconData data = Data(0x10 /* NIF_INFO */);
         Copy(title, data.InfoTitle, 64);
         Copy(text, data.Info, 256);
         data.InfoFlags = 0x80; // NIIF_NONE | NIIF_RESPECT_QUIET_TIME
@@ -89,7 +89,7 @@ internal sealed unsafe partial class TrayIcon : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        var data = Data(0);
+        NotifyIconData data = Data(0);
         _ = ShellNotifyIconW(2 /* NIM_DELETE */, &data);
         _ = DestroyWindow(_window);
         if (_icon != 0) _ = DestroyIcon(_icon);
@@ -98,7 +98,7 @@ internal sealed unsafe partial class TrayIcon : IDisposable
 
     private void Add()
     {
-        var data = Data(0x01 | 0x02 | 0x04 | 0x80); // NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP
+        NotifyIconData data = Data(0x01 | 0x02 | 0x04 | 0x80); // NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP
         data.CallbackMessage = CallbackMessage;
         data.Icon = _icon;
         Copy(_tip, data.Tip, 128);
@@ -118,7 +118,7 @@ internal sealed unsafe partial class TrayIcon : IDisposable
 
     private static void Copy(string text, char* destination, int capacity)
     {
-        var length = Math.Min(text.Length, capacity - 1);
+        int length = Math.Min(text.Length, capacity - 1);
         text.AsSpan(0, length).CopyTo(new Span<char>(destination, capacity));
         destination[length] = '\0';
     }
@@ -139,7 +139,7 @@ internal sealed unsafe partial class TrayIcon : IDisposable
             s_flushMenuThemes = GetProcAddress(s_uxTheme, 136);
         }
         if (s_setPreferredAppMode == 0 || s_flushMenuThemes == 0) return;
-        var light = Microsoft.Win32.Registry.GetValue(
+        bool light = Microsoft.Win32.Registry.GetValue(
             @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 1) is 1;
         _ = ((delegate* unmanaged<int, int>)s_setPreferredAppMode)(light ? 3 /* ForceLight */ : 2 /* ForceDark */);
         ((delegate* unmanaged<void>)s_flushMenuThemes)();
@@ -152,7 +152,7 @@ internal sealed unsafe partial class TrayIcon : IDisposable
     private void ShowMenu(int x, int y)
     {
         MatchMenuToTaskbar();
-        var menu = CreatePopupMenu();
+        nint menu = CreatePopupMenu();
         try
         {
             _ = AppendMenuW(menu, 0 /* MF_STRING */, (nuint)TrayCommand.Open, "&Open Norn");
@@ -163,8 +163,8 @@ internal sealed unsafe partial class TrayIcon : IDisposable
             _ = SetMenuDefaultItem(menu, (uint)TrayCommand.Open, 0);
             // The menu closes when clicked away from only if Norn is in the foreground.
             _ = SetForegroundWindow(_window);
-            var align = GetSystemMetrics(40 /* SM_MENUDROPALIGNMENT */) != 0 ? 0x8u /* TPM_RIGHTALIGN */ : 0u;
-            var chosen = TrackPopupMenuEx(menu, align | 0x20 /* TPM_BOTTOMALIGN */ | 0x2 /* TPM_RIGHTBUTTON */ | 0x100 /* TPM_RETURNCMD */,
+            uint align = GetSystemMetrics(40 /* SM_MENUDROPALIGNMENT */) != 0 ? 0x8u /* TPM_RIGHTALIGN */ : 0u;
+            int chosen = TrackPopupMenuEx(menu, align | 0x20 /* TPM_BOTTOMALIGN */ | 0x2 /* TPM_RIGHTBUTTON */ | 0x100 /* TPM_RETURNCMD */,
                 x, y, _window, 0);
             _ = PostMessageW(_window, 0 /* WM_NULL */, 0, 0); // documented: lets the menu close properly
             if (chosen != 0) Raise((TrayCommand)chosen);
@@ -202,7 +202,7 @@ internal sealed unsafe partial class TrayIcon : IDisposable
                     }
                     return 0;
                 }
-                if (message == TaskbarCreated)
+                if (message == s_taskbarCreated)
                 {
                     tray.Add(); // Explorer restarted: the icon went with it
                     return 0;

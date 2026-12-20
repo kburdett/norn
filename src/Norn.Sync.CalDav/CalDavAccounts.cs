@@ -33,10 +33,10 @@ public static class CalDavAccounts
     public static Uri ParseServerUrl(string input)
     {
         ArgumentNullException.ThrowIfNull(input);
-        var text = input.Trim();
+        string text = input.Trim();
         if (text.Length == 0) throw new ArgumentException("Enter the server's address, for example cloud.example.com.", nameof(input));
         if (!text.Contains("://", StringComparison.Ordinal)) text = "https://" + text;
-        if (!Uri.TryCreate(text, UriKind.Absolute, out var url) || url.Host.Length == 0 || url.Scheme is not ("https" or "http"))
+        if (!Uri.TryCreate(text, UriKind.Absolute, out Uri? url) || url.Host.Length == 0 || url.Scheme is not ("https" or "http"))
             throw new ArgumentException($"'{input.Trim()}' isn't a server address Norn can use.", nameof(input));
         return url;
     }
@@ -60,11 +60,11 @@ public static class CalDavAccounts
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(credentials);
-        using var client = new CalDavClient(serverUrl, new CalDavCredentials(userName, password), handler);
-        var discovery = await CalDavDiscovery.DiscoverAsync(client, cancellationToken).ConfigureAwait(false);
+        using CalDavClient client = new(serverUrl, new CalDavCredentials(userName, password), handler);
+        CalDavDiscoveryResult discovery = await CalDavDiscovery.DiscoverAsync(client, cancellationToken).ConfigureAwait(false);
 
-        var account = Remember(store, client, discovery);
-        var reference = CredentialReference(serverUrl);
+        StoredAccount account = Remember(store, client, discovery);
+        string reference = CredentialReference(serverUrl);
         credentials.Save(reference, userName, password);
         store.SetCredentialReference(account.Id, reference);
         return account with { CredentialReference = reference };
@@ -78,7 +78,7 @@ public static class CalDavAccounts
     public static async Task<CalDavDiscoveryResult> TestAsync(
         Uri serverUrl, string userName, string password, HttpMessageHandler? handler = null, CancellationToken cancellationToken = default)
     {
-        using var client = new CalDavClient(serverUrl, new CalDavCredentials(userName, password), handler);
+        using CalDavClient client = new(serverUrl, new CalDavCredentials(userName, password), handler);
         return await CalDavDiscovery.DiscoverAsync(client, cancellationToken).ConfigureAwait(false);
     }
 
@@ -88,7 +88,7 @@ public static class CalDavAccounts
     {
         ArgumentNullException.ThrowIfNull(account);
         ArgumentNullException.ThrowIfNull(credentials);
-        var password = account.CredentialReference is { } reference ? credentials.GetPassword(reference, account.UserName) : null;
+        string? password = account.CredentialReference is { } reference ? credentials.GetPassword(reference, account.UserName) : null;
         if (password is null)
             throw new CalDavException($"No password is saved for {account.DisplayName}. Add the account again to enter it.");
         return new CalDavClient(account.ServerUrl, new CalDavCredentials(account.UserName, password), handler);
@@ -110,28 +110,28 @@ public static class CalDavAccounts
 
         if (options.Rediscover)
         {
-            var discovery = await CalDavDiscovery.DiscoverAsync(client, cancellationToken).ConfigureAwait(false);
+            CalDavDiscoveryResult discovery = await CalDavDiscovery.DiscoverAsync(client, cancellationToken).ConfigureAwait(false);
             Remember(store, client, discovery);
         }
 
-        var lists = store.GetCalendars(account.Id).Where(c => c.SupportsTasks).ToList();
-        var reports = lists.ToDictionary(l => l.Id, l => new ListSyncReport(l.DisplayName ?? l.Href, null, null, null));
+        List<StoredCalendar> lists = store.GetCalendars(account.Id).Where(c => c.SupportsTasks).ToList();
+        Dictionary<long, ListSyncReport> reports = lists.ToDictionary(l => l.Id, l => new ListSyncReport(l.DisplayName ?? l.Href, null, null, null));
 
         if (options.Push)
         {
             if (options.RetryFailedNow) store.RetryNow();
-            foreach (var list in lists)
+            foreach (StoredCalendar list in lists)
             {
-                var push = await CalDavPusher.PushAsync(client, store, list, UrlOf(client, list), clock, cancellationToken).ConfigureAwait(false);
+                PushReport push = await CalDavPusher.PushAsync(client, store, list, UrlOf(client, list), clock, cancellationToken).ConfigureAwait(false);
                 reports[list.Id] = reports[list.Id] with { Push = push };
             }
         }
 
         if (options.Pull)
         {
-            foreach (var list in lists)
+            foreach (StoredCalendar list in lists)
             {
-                var current = store.GetCollection(list.AccountId, list.Href)!;
+                StoredCalendar current = store.GetCollection(list.AccountId, list.Href)!;
                 if (options.Full)
                 {
                     store.ResetSyncState(current.Id);
@@ -139,7 +139,7 @@ public static class CalDavAccounts
                 }
                 try
                 {
-                    var pull = await CalDavPuller.PullAsync(client, store, current, UrlOf(client, list), cancellationToken).ConfigureAwait(false);
+                    PullReport pull = await CalDavPuller.PullAsync(client, store, current, UrlOf(client, list), cancellationToken).ConfigureAwait(false);
                     reports[list.Id] = reports[list.Id] with { Pull = pull };
                 }
                 catch (CalDavException ex)
@@ -156,8 +156,8 @@ public static class CalDavAccounts
 
     private static StoredAccount Remember(PimStore store, CalDavClient client, CalDavDiscoveryResult discovery)
     {
-        var account = store.UpsertAccount(client.ServerUrl, client.Credentials.UserName, discovery.PrincipalUrl, discovery.CalendarHomeUrl);
-        foreach (var calendar in discovery.Calendars)
+        StoredAccount account = store.UpsertAccount(client.ServerUrl, client.Credentials.UserName, discovery.PrincipalUrl, discovery.CalendarHomeUrl);
+        foreach (CalDavCalendar calendar in discovery.Calendars)
         {
             store.UpsertCollection(account.Id, calendar.Url.AbsolutePath, calendar.DisplayName, calendar.Color,
                 calendar.SupportsTasks, calendar.SupportsEvents, calendar.IsReadOnly);

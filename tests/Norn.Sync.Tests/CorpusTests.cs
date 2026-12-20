@@ -8,8 +8,8 @@ public class CorpusTests
 {
     public static TheoryData<string> CorpusFiles()
     {
-        var data = new TheoryData<string>();
-        foreach (var path in Directory.EnumerateFiles(CorpusRoot, "*.ics", SearchOption.AllDirectories))
+        TheoryData<string> data = new();
+        foreach (string path in Directory.EnumerateFiles(CorpusRoot, "*.ics", SearchOption.AllDirectories))
         {
             data.Add(Path.GetRelativePath(CorpusRoot, path));
         }
@@ -28,7 +28,7 @@ public class CorpusTests
     [MemberData(nameof(CorpusFiles))]
     public void CorpusFileIsAVCalendarWithTasks(string relativePath)
     {
-        var text = File.ReadAllText(Path.Combine(CorpusRoot, relativePath));
+        string text = File.ReadAllText(Path.Combine(CorpusRoot, relativePath));
 
         Assert.StartsWith("BEGIN:VCALENDAR", text, StringComparison.Ordinal);
         Assert.Contains("END:VCALENDAR", text, StringComparison.Ordinal);

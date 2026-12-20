@@ -6,7 +6,7 @@ namespace Norn.Sync.Tests.Data;
 /// <summary>Putting things back: edits, deletes and moves (design: "Undo").</summary>
 public sealed class PimStoreUndoTests : IDisposable
 {
-    private static readonly DateTimeOffset Now = new(2026, 12, 2, 9, 0, 0, TimeSpan.FromHours(-5));
+    private static readonly DateTimeOffset s_now = new(2026, 12, 2, 9, 0, 0, TimeSpan.FromHours(-5));
 
     private readonly TempDatabase _db = new();
     private readonly PimStore _store;
@@ -16,7 +16,7 @@ public sealed class PimStoreUndoTests : IDisposable
     public PimStoreUndoTests()
     {
         _store = PimStore.Open(_db.Path);
-        var account = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn", null, null);
+        StoredAccount account = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn", null, null);
         _list = _store.UpsertCollection(account.Id, "/cal/tasks/", "Tasks", null, true, false, false);
         _other = _store.UpsertCollection(account.Id, "/cal/other/", "Other", null, true, false, false);
         _store.ApplyPull(_list.Id, [
@@ -40,12 +40,12 @@ public sealed class PimStoreUndoTests : IDisposable
     [Fact]
     public void UndoingARecurringCompletionPutsBackTheDateAndTheSubtask()
     {
-        var before = _store.Snapshot(Get("parent").Id, withSubtasks: true);
-        _store.CompleteTask(Get("parent").Id, Now); // moves on a week; reopens the child
+        IReadOnlyList<ItemSnapshot> before = _store.Snapshot(Get("parent").Id, withSubtasks: true);
+        _store.CompleteTask(Get("parent").Id, s_now); // moves on a week; reopens the child
         Assert.Equal("2026-12-09", Fields("parent").Due!.Value);
         Assert.Equal("NEEDS-ACTION", Fields("child").Status);
 
-        _store.RestoreEdits(before, Now);
+        _store.RestoreEdits(before, s_now);
 
         Assert.Equal("2026-12-02", Fields("parent").Due!.Value);
         Assert.Equal("COMPLETED", Fields("child").Status);
@@ -57,35 +57,35 @@ public sealed class PimStoreUndoTests : IDisposable
     [Fact]
     public void UndoingAnUnpushedDeleteCancelsIt()
     {
-        var before = _store.Snapshot(Get("parent").Id, withSubtasks: true);
+        IReadOnlyList<ItemSnapshot> before = _store.Snapshot(Get("parent").Id, withSubtasks: true);
         _store.DeleteTask(Get("parent").Id);
         Assert.Empty(_store.FindItemsByUid("parent"));
 
-        _store.RestoreDeleted(before, Now);
+        _store.RestoreDeleted(before, s_now);
 
         Assert.Equal("dirty", Get("parent").LocalState);
         Assert.Equal("COMPLETED", Fields("child").Status);
-        Assert.All(_store.GetPendingChanges(_list.Id, Now), c => Assert.IsType<OutboxOperation.Update>(c.Operation));
+        Assert.All(_store.GetPendingChanges(_list.Id, s_now), c => Assert.IsType<OutboxOperation.Update>(c.Operation));
     }
 
     [Fact]
     public void UndoingADeleteAlreadyOnTheServerRecreatesTheTask()
     {
-        var before = _store.Snapshot(Get("parent").Id, withSubtasks: false);
+        IReadOnlyList<ItemSnapshot> before = _store.Snapshot(Get("parent").Id, withSubtasks: false);
         _store.DeleteTask(Get("parent").Id);
-        foreach (var change in _store.GetPendingChanges(_list.Id, Now)) _store.CompleteDelete(change); // pushed
+        foreach (OutboxEntry change in _store.GetPendingChanges(_list.Id, s_now)) _store.CompleteDelete(change); // pushed
 
-        _store.RestoreDeleted(before.Take(1), Now);
+        _store.RestoreDeleted(before.Take(1), s_now);
 
         Assert.Equal("new", Get("parent").LocalState);
-        Assert.IsType<OutboxOperation.Create>(Assert.Single(_store.GetPendingChanges(_list.Id, Now), c => c.ItemId == Get("parent").Id).Operation);
+        Assert.IsType<OutboxOperation.Create>(Assert.Single(_store.GetPendingChanges(_list.Id, s_now), c => c.ItemId == Get("parent").Id).Operation);
     }
 
     [Fact]
     public void UndoingAnUnpushedMoveCancelsIt()
     {
-        var before = _store.Snapshot(Get("parent").Id, withSubtasks: true);
-        var oldHref = Get("parent").Href;
+        IReadOnlyList<ItemSnapshot> before = _store.Snapshot(Get("parent").Id, withSubtasks: true);
+        string oldHref = Get("parent").Href;
         _store.MoveTask(Get("parent").Id, _other.Id);
 
         _store.UndoMove(before);
@@ -93,14 +93,14 @@ public sealed class PimStoreUndoTests : IDisposable
         Assert.Equal(_list.Id, Get("parent").CalendarId);
         Assert.Equal(oldHref, Get("parent").Href);
         Assert.Equal(_list.Id, Get("child").CalendarId);
-        Assert.DoesNotContain(_store.GetPendingChanges(_list.Id, Now), c => c.Operation is OutboxOperation.Move);
+        Assert.DoesNotContain(_store.GetPendingChanges(_list.Id, s_now), c => c.Operation is OutboxOperation.Move);
     }
 
     [Fact]
     public void RestoringTheSameTextAgainDoesNothing()
     {
-        var before = _store.Snapshot(Get("parent").Id, withSubtasks: false);
-        _store.RestoreEdits(before, Now);
+        IReadOnlyList<ItemSnapshot> before = _store.Snapshot(Get("parent").Id, withSubtasks: false);
+        _store.RestoreEdits(before, s_now);
         Assert.Equal("clean", Get("parent").LocalState);
     }
 }

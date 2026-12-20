@@ -1,0 +1,16 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <!-- Spikes are short-lived experiments: no linting. The trim and AOT analyzers stay on,
+       since measuring those is what the spikes are for. -->
+  <PropertyGroup>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <AnalysisMode>None</AnalysisMode>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Remove="Roslynator.Analyzers" />
+    <PackageReference Remove="Meziantou.Analyzer" />
+  </ItemGroup>
+</Project>

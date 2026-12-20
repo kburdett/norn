@@ -53,7 +53,7 @@ public sealed partial class AccountsService : IDisposable
     public Task<SyncSummary> AddAccountAsync(Uri serverUrl, string userName, string password, CancellationToken cancellationToken = default) =>
         RunAsync(async () =>
         {
-            var account = await CalDavAccounts.AddAsync(_writer, _credentials, serverUrl, userName, password, Handler(), cancellationToken).ConfigureAwait(false);
+            StoredAccount account = await CalDavAccounts.AddAsync(_writer, _credentials, serverUrl, userName, password, Handler(), cancellationToken).ConfigureAwait(false);
             _log.AccountAdded(account.Id, serverUrl.Host);
             return await SyncCoreAsync(new[] { account }, new SyncOptions(), cancellationToken).ConfigureAwait(false);
         });
@@ -65,7 +65,7 @@ public sealed partial class AccountsService : IDisposable
     /// </summary>
     public Task<SyncSummary> SyncAllAsync(SyncTrigger trigger, CancellationToken cancellationToken = default)
     {
-        var options = new SyncOptions(
+        SyncOptions options = new(
             Rediscover: trigger is SyncTrigger.Startup or SyncTrigger.Manual,
             RetryFailedNow: trigger == SyncTrigger.Manual);
         return RunAsync(() => SyncCoreAsync(_writer.GetAccounts(), options, cancellationToken));
@@ -76,7 +76,7 @@ public sealed partial class AccountsService : IDisposable
     public Task<string> AddTaskAsync(long listId, Norn.Core.Tasks.QuickAddResult fields, string localTimeZone) =>
         RunAsync(() =>
         {
-            var uid = Guid.NewGuid().ToString("D");
+            string uid = Guid.NewGuid().ToString("D");
             _writer.RecordLocalCreate(listId, uid, TaskEdits.NewTask(uid, fields, localTimeZone, DateTimeOffset.Now));
             return Task.FromResult(uid);
         });
@@ -99,7 +99,7 @@ public sealed partial class AccountsService : IDisposable
     public Task DeleteByUidAsync(string uid) =>
         RunAsync(() => Edit(() =>
         {
-            foreach (var item in _writer.FindItemsByUid(uid)) _writer.DeleteTask(item.Id);
+            foreach (StoredItem item in _writer.FindItemsByUid(uid)) _writer.DeleteTask(item.Id);
         }));
 
     /// <summary>Completes a task: a repeating one moves on to its next date (saved locally; the next sync sends it).</summary>
@@ -110,7 +110,7 @@ public sealed partial class AccountsService : IDisposable
     public Task EditTaskAsync(long itemId, Func<string, DateTimeOffset, string> edit) =>
         RunAsync(() => Edit(() =>
         {
-            var now = DateTimeOffset.Now;
+            DateTimeOffset now = DateTimeOffset.Now;
             _writer.EditTask(itemId, raw => edit(raw, now));
         }));
 
@@ -122,7 +122,7 @@ public sealed partial class AccountsService : IDisposable
     public Task DeleteTasksAsync(IReadOnlyList<long> itemIds) =>
         RunAsync(() => Edit(() =>
         {
-            foreach (var itemId in itemIds) _writer.DeleteTask(itemId);
+            foreach (long itemId in itemIds) _writer.DeleteTask(itemId);
         }));
 
     /// <summary>Moves a task and its subtasks to another list of the same account.</summary>
@@ -175,7 +175,7 @@ public sealed partial class AccountsService : IDisposable
         {
             _log.Rebuilding(accountId);
             _writer.RebuildAccount(accountId);
-            var account = _writer.GetAccounts().Where(a => a.Id == accountId).ToList();
+            List<StoredAccount> account = _writer.GetAccounts().Where(a => a.Id == accountId).ToList();
             return await SyncCoreAsync(account, new SyncOptions(Rediscover: true), CancellationToken.None).ConfigureAwait(false);
         });
 
@@ -183,8 +183,8 @@ public sealed partial class AccountsService : IDisposable
     public Task RemoveAccountAsync(long accountId) =>
         RunAsync(() => Edit(() =>
         {
-            var account = _writer.GetAccounts().FirstOrDefault(a => a.Id == accountId);
-            var reference = _writer.DeleteAccount(accountId);
+            StoredAccount? account = _writer.GetAccounts().FirstOrDefault(a => a.Id == accountId);
+            string? reference = _writer.DeleteAccount(accountId);
             if (reference is not null && account is not null) _credentials.Delete(reference, account.UserName);
             _log.AccountRemoved(accountId);
         }));
@@ -207,23 +207,23 @@ public sealed partial class AccountsService : IDisposable
     public Task UpdateAccountAsync(long accountId, string displayName, string userName, string? password) =>
         RunAsync(async () =>
         {
-            var account = _writer.GetAccounts().FirstOrDefault(a => a.Id == accountId)
+            StoredAccount account = _writer.GetAccounts().FirstOrDefault(a => a.Id == accountId)
                 ?? throw new InvalidOperationException("That account no longer exists.");
             userName = userName.Trim();
-            var userChanged = userName != account.UserName;
-            var passwordChanged = !string.IsNullOrEmpty(password);
+            bool userChanged = userName != account.UserName;
+            bool passwordChanged = !string.IsNullOrEmpty(password);
             if (userChanged || passwordChanged)
             {
-                var check = await CheckAsync(accountId, userName, password).ConfigureAwait(false);
+                ConnectionCheck check = await CheckAsync(accountId, userName, password).ConfigureAwait(false);
                 if (!check.SameAccount)
                     throw new InvalidOperationException($"{userName} is a different account on this server. To use it, add it as a new account.");
             }
 
-            var newPassword = passwordChanged ? password! : _credentials.GetPassword(account.CredentialReference ?? "", account.UserName);
+            string? newPassword = passwordChanged ? password! : _credentials.GetPassword(account.CredentialReference ?? "", account.UserName);
             _writer.UpdateAccount(accountId, displayName, userName);
             if ((userChanged || passwordChanged) && newPassword is not null)
             {
-                var reference = account.CredentialReference ?? CalDavAccounts.CredentialReference(account.ServerUrl);
+                string reference = account.CredentialReference ?? CalDavAccounts.CredentialReference(account.ServerUrl);
                 _credentials.Save(reference, userName, newPassword);
                 if (userChanged && account.CredentialReference is not null) _credentials.Delete(account.CredentialReference, account.UserName);
                 _writer.SetCredentialReference(accountId, reference);
@@ -234,15 +234,15 @@ public sealed partial class AccountsService : IDisposable
 
     private async Task<ConnectionCheck> CheckAsync(long accountId, string userName, string? password)
     {
-        var account = _writer.GetAccounts().FirstOrDefault(a => a.Id == accountId)
+        StoredAccount account = _writer.GetAccounts().FirstOrDefault(a => a.Id == accountId)
             ?? throw new InvalidOperationException("That account no longer exists.");
-        var secret = !string.IsNullOrEmpty(password) ? password
+        string? secret = !string.IsNullOrEmpty(password) ? password
             : account.CredentialReference is { } reference ? _credentials.GetPassword(reference, account.UserName) : null;
         if (secret is null) throw new CalDavException("No password is saved for this account. Enter it to test the connection.");
 
-        var discovery = await CalDavAccounts.TestAsync(account.ServerUrl, userName.Trim(), secret, Handler()).ConfigureAwait(false);
-        var known = _writer.GetPrincipalUrl(accountId);
-        var same = known is null || string.Equals(known.AbsolutePath.TrimEnd('/'), discovery.PrincipalUrl.AbsolutePath.TrimEnd('/'), StringComparison.Ordinal);
+        CalDavDiscoveryResult discovery = await CalDavAccounts.TestAsync(account.ServerUrl, userName.Trim(), secret, Handler()).ConfigureAwait(false);
+        Uri? known = _writer.GetPrincipalUrl(accountId);
+        bool same = known is null || string.Equals(known.AbsolutePath.TrimEnd('/'), discovery.PrincipalUrl.AbsolutePath.TrimEnd('/'), StringComparison.Ordinal);
         return new ConnectionCheck(discovery.Calendars.Count(c => c.SupportsTasks), same);
     }
 
@@ -260,13 +260,13 @@ public sealed partial class AccountsService : IDisposable
 
     private async Task<SyncSummary> SyncCoreAsync(IReadOnlyList<StoredAccount> accounts, SyncOptions options, CancellationToken cancellationToken)
     {
-        var reports = new List<AccountSyncReport>();
-        var errors = new List<string>();
-        foreach (var account in accounts)
+        List<AccountSyncReport> reports = new();
+        List<string> errors = new();
+        foreach (StoredAccount account in accounts)
         {
             try
             {
-                using var client = CalDavAccounts.Connect(account, _credentials, Handler());
+                using CalDavClient client = CalDavAccounts.Connect(account, _credentials, Handler());
                 reports.Add(await CalDavAccounts.SyncAsync(client, _writer, account, options, cancellationToken: cancellationToken).ConfigureAwait(false));
             }
             catch (CalDavException ex)
@@ -275,12 +275,12 @@ public sealed partial class AccountsService : IDisposable
                 _log.AccountSyncFailed(account.Id, ex.Message);
             }
         }
-        foreach (var failed in reports.SelectMany(r => r.Lists.Where(l => l.Error is not null)))
+        foreach (ListSyncReport? failed in reports.SelectMany(r => r.Lists.Where(l => l.Error is not null)))
         {
             errors.Add($"{failed.Name}: {failed.Error}");
             _log.ListSyncFailed(failed.Error);
         }
-        var summary = new SyncSummary(reports, errors);
+        SyncSummary summary = new(reports, errors);
         _log.Synced(reports.Count, summary.Changes, summary.Conflicts, summary.KeptAside, errors.Count);
         return summary;
     }

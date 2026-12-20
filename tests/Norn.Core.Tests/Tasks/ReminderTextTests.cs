@@ -5,11 +5,11 @@ namespace Norn.Core.Tests.Tasks;
 
 public class ReminderTextTests
 {
-    private static readonly DateOnly Today = new(2026, 12, 1);
-    private static readonly CultureInfo Us = CultureInfo.GetCultureInfo("en-US");
-    private static readonly TimeZoneInfo Eastern = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+    private static readonly DateOnly s_today = new(2026, 12, 1);
+    private static readonly CultureInfo s_us = CultureInfo.GetCultureInfo("en-US");
+    private static readonly TimeZoneInfo s_eastern = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
 
-    private static string Describe(TaskAlarm alarm) => ReminderText.Describe(alarm, Eastern, Today, Us);
+    private static string Describe(TaskAlarm alarm) => ReminderText.Describe(alarm, s_eastern, s_today, s_us);
 
     [Theory]
     [InlineData("END", 0, "At due time")]
@@ -39,8 +39,8 @@ public class ReminderTextTests
     public void Summary()
     {
         TaskAlarm a = new("END", -900, null, "DISPLAY"), b = new("END", 0, null, "DISPLAY");
-        Assert.Equal("None", ReminderText.Summary([], Eastern, Today, Us));
-        Assert.Equal("15 minutes before due", ReminderText.Summary([a], Eastern, Today, Us));
-        Assert.Equal("15 minutes before due and 1 more", ReminderText.Summary([a, b], Eastern, Today, Us));
+        Assert.Equal("None", ReminderText.Summary([], s_eastern, s_today, s_us));
+        Assert.Equal("15 minutes before due", ReminderText.Summary([a], s_eastern, s_today, s_us));
+        Assert.Equal("15 minutes before due and 1 more", ReminderText.Summary([a, b], s_eastern, s_today, s_us));
     }
 }

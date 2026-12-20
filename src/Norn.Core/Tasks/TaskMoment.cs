@@ -22,15 +22,15 @@ public sealed record TaskMoment(DateOnly Day, DateTime? LocalTime)
         if (string.IsNullOrEmpty(value)) return null;
         if (value.Length == 10)
         {
-            return DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            return DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly date)
                 ? new TaskMoment(date, null)
                 : null;
         }
 
         DateTime local;
-        if (utc is not null && DateTimeOffset.TryParse(utc, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var instant))
+        if (utc is not null && DateTimeOffset.TryParse(utc, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset instant))
             local = instant.ToOffset(localOffset).DateTime;
-        else if (DateTime.TryParseExact(value.TrimEnd('Z'), "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var wall))
+        else if (DateTime.TryParseExact(value.TrimEnd('Z'), "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime wall))
             local = wall;
         else
             return null;

@@ -36,10 +36,10 @@ public static class CalDavPuller
         ArgumentNullException.ThrowIfNull(calendar);
         ArgumentNullException.ThrowIfNull(calendarUrl);
 
-        var started = DateTimeOffset.UtcNow;
+        DateTimeOffset started = DateTimeOffset.UtcNow;
         try
         {
-            var report = await PullCoreAsync(client, store, calendar, calendarUrl, cancellationToken).ConfigureAwait(false);
+            PullReport report = await PullCoreAsync(client, store, calendar, calendarUrl, cancellationToken).ConfigureAwait(false);
             store.LogSync(calendar.Id, started, "ok",
                 $"{report.Method}: listed {report.Listed}, downloaded {report.Downloaded}, "
                 + $"added {report.Applied.Added}, updated {report.Applied.Updated}, deleted {report.Applied.Deleted}, "
@@ -56,18 +56,18 @@ public static class CalDavPuller
     private static async Task<PullReport> PullCoreAsync(
         CalDavClient client, PimStore store, StoredCalendar calendar, Uri calendarUrl, CancellationToken cancellationToken)
     {
-        var known = store.GetItemStates(calendar.Id);
+        IReadOnlyDictionary<string, ItemState> known = store.GetItemStates(calendar.Id);
 
-        var state = await CalDavCalendarSync.GetStateAsync(client, calendarUrl, cancellationToken).ConfigureAwait(false);
+        CalDavCollectionState state = await CalDavCalendarSync.GetStateAsync(client, calendarUrl, cancellationToken).ConfigureAwait(false);
         if (state.SyncToken is not null)
         {
-            var changes = await CalDavCalendarSync.SyncCollectionAsync(client, calendarUrl, calendar.SyncToken, cancellationToken).ConfigureAwait(false);
+            CalDavChanges changes = await CalDavCalendarSync.SyncCollectionAsync(client, calendarUrl, calendar.SyncToken, cancellationToken).ConfigureAwait(false);
 
             // A full sync lists every member: anything Norn has that isn't listed was deleted.
-            var deleted = changes.Deleted.Select(u => u.AbsolutePath).ToList();
+            List<string> deleted = changes.Deleted.Select(u => u.AbsolutePath).ToList();
             if (changes.IsFullSync)
             {
-                var listed = changes.Changed.Select(m => m.Url.AbsolutePath).ToHashSet(StringComparer.Ordinal);
+                HashSet<string> listed = changes.Changed.Select(m => m.Url.AbsolutePath).ToHashSet(StringComparer.Ordinal);
                 deleted.AddRange(known.Keys.Where(href => !listed.Contains(href)));
             }
 
@@ -80,13 +80,13 @@ public static class CalDavPuller
 
         if (state.CTag is not null && state.CTag == calendar.CTag)
         {
-            var unchanged = store.ApplyPull(calendar.Id, [], [], new CollectionSyncState(null, state.CTag));
+            PullApplied unchanged = store.ApplyPull(calendar.Id, [], [], new CollectionSyncState(null, state.CTag));
             return new PullReport(PullMethod.CTagUnchanged, 0, 0, unchanged);
         }
 
-        var members = await CalDavCalendarSync.ListMembersAsync(client, calendarUrl, cancellationToken).ConfigureAwait(false);
-        var memberPaths = members.Select(m => m.Url.AbsolutePath).ToHashSet(StringComparer.Ordinal);
-        var gone = known.Keys.Where(href => !memberPaths.Contains(href)).ToList();
+        IReadOnlyList<CalDavMember> members = await CalDavCalendarSync.ListMembersAsync(client, calendarUrl, cancellationToken).ConfigureAwait(false);
+        HashSet<string> memberPaths = members.Select(m => m.Url.AbsolutePath).ToHashSet(StringComparer.Ordinal);
+        List<string> gone = known.Keys.Where(href => !memberPaths.Contains(href)).ToList();
         return await DownloadAndApplyAsync(
             client, store, calendar, calendarUrl, known, members, gone,
             new CollectionSyncState(null, state.CTag), PullMethod.ETagListing, cancellationToken).ConfigureAwait(false);
@@ -98,15 +98,15 @@ public static class CalDavPuller
         CollectionSyncState newState, PullMethod method, CancellationToken cancellationToken)
     {
         // Only download what Norn doesn't already have at that ETag.
-        var toFetch = listed
-            .Where(m => !known.TryGetValue(m.Url.AbsolutePath, out var item) || item.ETag != m.ETag)
+        List<Uri> toFetch = listed
+            .Where(m => !known.TryGetValue(m.Url.AbsolutePath, out ItemState? item) || item.ETag != m.ETag)
             .Select(m => m.Url)
             .ToList();
 
-        var (found, missing) = await CalDavCalendarSync.MultigetAsync(client, calendarUrl, toFetch, cancellationToken).ConfigureAwait(false);
+        (IReadOnlyList<CalDavObject>? found, IReadOnlyList<Uri>? missing) = await CalDavCalendarSync.MultigetAsync(client, calendarUrl, toFetch, cancellationToken).ConfigureAwait(false);
         deleted.AddRange(missing.Select(u => u.AbsolutePath));
 
-        var applied = store.ApplyPull(
+        PullApplied applied = store.ApplyPull(
             calendar.Id,
             found.Select(o => new ItemFromServer(o.Url.AbsolutePath, o.ETag, o.CalendarData)).ToList(),
             deleted.Distinct(StringComparer.Ordinal).ToList(),

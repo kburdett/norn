@@ -6,21 +6,21 @@ namespace Norn.Sync.Tests.Fidelity;
 /// </summary>
 public class FidelityTests
 {
-    private static readonly IReadOnlyList<FidelityInput> Inputs = FidelityChecks.LoadInputs(AppContext.BaseDirectory);
+    private static readonly IReadOnlyList<FidelityInput> s_inputs = FidelityChecks.LoadInputs(AppContext.BaseDirectory);
 
     public static TheoryData<string> InputNames()
     {
-        var data = new TheoryData<string>();
-        foreach (var input in Inputs) data.Add(input.Name);
+        TheoryData<string> data = new();
+        foreach (FidelityInput input in s_inputs) data.Add(input.Name);
         return data;
     }
 
     public static TheoryData<string, string> InputsAndEdits()
     {
-        var data = new TheoryData<string, string>();
-        foreach (var input in Inputs)
+        TheoryData<string, string> data = new();
+        foreach (FidelityInput input in s_inputs)
         {
-            foreach (var edit in TodoEdits.All) data.Add(input.Name, edit.Name);
+            foreach (TodoEdit edit in TodoEdits.All) data.Add(input.Name, edit.Name);
         }
         return data;
     }
@@ -28,8 +28,8 @@ public class FidelityTests
     [Fact]
     public void InputsIncludeCorpusAndFixtures()
     {
-        Assert.Contains(Inputs, i => i.Name.StartsWith("corpus/", StringComparison.Ordinal));
-        Assert.Contains(Inputs, i => i.Name.StartsWith("fixtures/", StringComparison.Ordinal));
+        Assert.Contains(s_inputs, i => i.Name.StartsWith("corpus/", StringComparison.Ordinal));
+        Assert.Contains(s_inputs, i => i.Name.StartsWith("fixtures/", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -46,7 +46,7 @@ public class FidelityTests
         AssertNoFailures(FidelityChecks.CheckEdit(Find(input), TodoEdits.Get(edit)));
     }
 
-    private static FidelityInput Find(string name) => Inputs.Single(i => i.Name == name);
+    private static FidelityInput Find(string name) => s_inputs.Single(i => i.Name == name);
 
     private static void AssertNoFailures(IReadOnlyList<string> failures) =>
         Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));

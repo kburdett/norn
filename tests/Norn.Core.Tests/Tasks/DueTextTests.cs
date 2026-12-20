@@ -6,15 +6,15 @@ namespace Norn.Core.Tests.Tasks;
 public class DueTextTests
 {
     // Friday Nov 27, 2026, 3:00 PM in New York (UTC-5).
-    private static readonly DateTimeOffset Now = new(2026, 11, 27, 15, 0, 0, TimeSpan.FromHours(-5));
-    private static readonly CultureInfo Us = CultureInfo.GetCultureInfo("en-US");
+    private static readonly DateTimeOffset s_now = new(2026, 11, 27, 15, 0, 0, TimeSpan.FromHours(-5));
+    private static readonly CultureInfo s_us = CultureInfo.GetCultureInfo("en-US");
 
-    private static DueDisplay Describe(string value, string? utc = null) => DueText.Describe(value, utc, Now, Us)!;
+    private static DueDisplay Describe(string value, string? utc = null) => DueText.Describe(value, utc, s_now, s_us)!;
 
     // The culture's own clock format: ICU versions differ in the space before AM/PM (Linux uses
     // U+202F NARROW NO-BREAK SPACE, Windows an ordinary space).
     private static string Time(int hour, int minute) =>
-        new DateTime(2026, 1, 1, hour, minute, 0).ToString(Us.DateTimeFormat.ShortTimePattern, Us);
+        new DateTime(2026, 1, 1, hour, minute, 0).ToString(s_us.DateTimeFormat.ShortTimePattern, s_us);
 
     [Theory]
     [InlineData("2026-11-27", "Today")]
@@ -31,7 +31,7 @@ public class DueTextTests
     [Fact]
     public void DateOnlyTaskDueTodayIsNotOverdue()
     {
-        var due = Describe("2026-11-27");
+        DueDisplay due = Describe("2026-11-27");
         Assert.True(due.IsToday);
         Assert.False(due.IsOverdue);
         Assert.True(Describe("2026-11-26").IsOverdue);
@@ -41,14 +41,14 @@ public class DueTextTests
     public void ZonedTimeShowsInLocalTimeWithoutSeconds()
     {
         // 13:00:01 in Chicago is 14:00:01 in New York.
-        var due = Describe("2026-12-08T13:00:01", "2026-12-08T19:00:01Z");
+        DueDisplay due = Describe("2026-12-08T13:00:01", "2026-12-08T19:00:01Z");
         Assert.Equal($"Dec 8, {Time(14, 0)}", due.Text);
     }
 
     [Fact]
     public void TimedTaskEarlierTodayIsOverdue()
     {
-        var due = Describe("2026-11-27T09:00:00", "2026-11-27T14:00:00Z");
+        DueDisplay due = Describe("2026-11-27T09:00:00", "2026-11-27T14:00:00Z");
         Assert.Equal($"Today, {Time(9, 0)}", due.Text);
         Assert.True(due.IsOverdue);
         Assert.True(due.IsToday);
@@ -63,6 +63,6 @@ public class DueTextTests
     [Fact]
     public void NoDueDateIsNull()
     {
-        Assert.Null(DueText.Describe(null, null, Now, Us));
+        Assert.Null(DueText.Describe(null, null, s_now, s_us));
     }
 }

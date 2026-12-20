@@ -41,8 +41,8 @@ public sealed partial class EditAccountDialog : ContentDialog
         SetBusy(true, "Connecting…");
         try
         {
-            var check = await _accounts.TestConnectionAsync(_account.Id, UserBox.Text, PasswordInput.Password);
-            var lists = check.TaskLists == 1 ? "1 task list" : $"{check.TaskLists} task lists";
+            ConnectionCheck check = await _accounts.TestConnectionAsync(_account.Id, UserBox.Text, PasswordInput.Password);
+            string lists = check.TaskLists == 1 ? "1 task list" : $"{check.TaskLists} task lists";
             if (check.SameAccount) Show(InfoBarSeverity.Success, "Connected", $"Signed in and found {lists}.");
             else Show(InfoBarSeverity.Warning, "Connected to a different account",
                 $"Signed in and found {lists}, but this isn't the account Norn has. To use it, add it as a new account.");
@@ -60,7 +60,7 @@ public sealed partial class EditAccountDialog : ContentDialog
     private async void OnSaveClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
         // Keep the dialog open while checking; it closes when the deferral completes, unless cancelled.
-        var deferral = args.GetDeferral();
+        ContentDialogButtonClickDeferral deferral = args.GetDeferral();
         SetBusy(true, "Saving…");
         try
         {

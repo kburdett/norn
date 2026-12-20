@@ -53,16 +53,16 @@ internal sealed class HuginnSession : IAsyncDisposable
     /// <param name="confirmer">With the confirmed tools (deletes, bulk changes), answered by this; needs <paramref name="writable"/>.</param>
     public static async Task<HuginnSession> StartAsync(bool writable = false, FakeConfirmer? confirmer = null)
     {
-        var database = Path.Combine(Path.GetTempPath(), "norn-tests", Guid.NewGuid().ToString("N") + ".db");
-        var ids = Seed(database);
-        var clock = new FakeTimeProvider(Now.ToUniversalTime());
+        string database = Path.Combine(Path.GetTempPath(), "norn-tests", Guid.NewGuid().ToString("N") + ".db");
+        (long Personal, long Work, long HomePersonal) ids = Seed(database);
+        FakeTimeProvider clock = new(Now.ToUniversalTime());
         // Europe/Paris is UTC+1 in December, like the seeded times assume, and has an IANA ID to write.
         clock.SetLocalTimeZone(TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris"));
-        var pipeName = "norn-test-" + Guid.NewGuid().ToString("N");
-        var writer = writable ? new DirectWriter(PimStore.Open(database)) : null;
-        var huginn = new Huginn(database, pipeName, clock, writer, confirmer);
+        string pipeName = "norn-test-" + Guid.NewGuid().ToString("N");
+        DirectWriter? writer = writable ? new DirectWriter(PimStore.Open(database)) : null;
+        Huginn huginn = new(database, pipeName, clock, writer, confirmer);
         huginn.Start();
-        var client = await ConnectAsync(pipeName);
+        McpClient client = await ConnectAsync(pipeName);
         return new HuginnSession(database, pipeName, huginn, client, writer, clock)
         {
             PersonalId = ids.Personal,
@@ -73,34 +73,34 @@ internal sealed class HuginnSession : IAsyncDisposable
 
     public static async Task<McpClient> ConnectAsync(string pipeName, int timeoutMs = 5000)
     {
-        var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        NamedPipeClientStream pipe = new(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         await pipe.ConnectAsync(timeoutMs, TestContext.Current.CancellationToken);
-        var transport = new StreamClientTransport(pipe, pipe, NullLoggerFactory.Instance);
-        var options = new McpClientOptions { ClientInfo = new Implementation { Name = "test-agent", Title = "Test Agent", Version = "1" } };
+        StreamClientTransport transport = new(pipe, pipe, NullLoggerFactory.Instance);
+        McpClientOptions options = new() { ClientInfo = new Implementation { Name = "test-agent", Title = "Test Agent", Version = "1" } };
         return await McpClient.CreateAsync(transport, options, NullLoggerFactory.Instance, TestContext.Current.CancellationToken);
     }
 
     /// <summary>Calls a tool with arguments written as JSON, so nothing needs reflection.</summary>
     public async Task<CallToolResult> CallAsync(string tool, string arguments = "{}")
     {
-        using var json = JsonDocument.Parse(arguments);
-        var args = json.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.Clone());
+        using JsonDocument json = JsonDocument.Parse(arguments);
+        Dictionary<string, JsonElement> args = json.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.Clone());
         return await Client.CallToolAsync(new CallToolRequestParams { Name = tool, Arguments = args }, TestContext.Current.CancellationToken);
     }
 
     /// <summary>A successful call's JSON result.</summary>
     public async Task<JsonElement> ResultAsync(string tool, string arguments = "{}")
     {
-        var result = await CallAsync(tool, arguments);
+        CallToolResult result = await CallAsync(tool, arguments);
         Assert.True(result.IsError is not true, Text(result));
-        using var json = JsonDocument.Parse(Text(result));
+        using JsonDocument json = JsonDocument.Parse(Text(result));
         return json.RootElement.Clone();
     }
 
     /// <summary>A refused call's message.</summary>
     public async Task<string> ErrorAsync(string tool, string arguments)
     {
-        var result = await CallAsync(tool, arguments);
+        CallToolResult result = await CallAsync(tool, arguments);
         Assert.True(result.IsError, "Expected an error, got: " + Text(result));
         return Text(result);
     }
@@ -121,7 +121,7 @@ internal sealed class HuginnSession : IAsyncDisposable
     private void SqliteCleanup()
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        foreach (var suffix in new[] { "", "-wal", "-shm" })
+        foreach (string? suffix in new[] { "", "-wal", "-shm" })
         {
             try { File.Delete(_database + suffix); }
             catch (IOException) { /* best effort */ }
@@ -130,12 +130,12 @@ internal sealed class HuginnSession : IAsyncDisposable
 
     private static (long Personal, long Work, long HomePersonal) Seed(string database)
     {
-        using var store = PimStore.Open(database);
-        var cloud = store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn", null, null);
-        var home = store.UpsertAccount(new Uri("https://home.example.com/"), "norn", null, null);
-        var personal = store.UpsertCollection(cloud.Id, "/cal/personal/", "Personal", "#B52A2A", true, false, false);
-        var work = store.UpsertCollection(cloud.Id, "/cal/work/", "Work", null, true, false, false);
-        var homePersonal = store.UpsertCollection(home.Id, "/cal/personal/", "Personal", null, true, false, true);
+        using PimStore store = PimStore.Open(database);
+        StoredAccount cloud = store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn", null, null);
+        StoredAccount home = store.UpsertAccount(new Uri("https://home.example.com/"), "norn", null, null);
+        StoredCalendar personal = store.UpsertCollection(cloud.Id, "/cal/personal/", "Personal", "#B52A2A", true, false, false);
+        StoredCalendar work = store.UpsertCollection(cloud.Id, "/cal/work/", "Work", null, true, false, false);
+        StoredCalendar homePersonal = store.UpsertCollection(home.Id, "/cal/personal/", "Personal", null, true, false, true);
 
         Pull(store, personal,
             Todo("milk", "Buy milk", "DUE;VALUE=DATE:20261219", "PRIORITY:9", "CATEGORIES:Errand"),

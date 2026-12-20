@@ -32,7 +32,7 @@ public static class SmartLists
     public static bool Includes(SmartList list, bool isOpen, TaskMoment? due, TaskMoment? start, DateTimeOffset now)
     {
         if (!isOpen) return false;
-        var today = DateOnly.FromDateTime(now.DateTime);
+        DateOnly today = DateOnly.FromDateTime(now.DateTime);
         return list switch
         {
             SmartList.Today => due is not null && due.Day <= today,
