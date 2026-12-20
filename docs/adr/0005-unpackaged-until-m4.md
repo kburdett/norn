@@ -4,7 +4,10 @@ Date: 2026-11-28
 
 ## Status
 
-Accepted
+Accepted. Its end date is lifted (Dec 19, 2026): Norn stays unpackaged for good. Both reasons for
+packaging turned out to work without identity (app notifications register their own activator;
+start at sign-in is a Run key), MSIX must be signed, and the Store isn't wanted. Norn ships with
+a per-user Inno Setup installer; see the design doc's "Installing".
 
 ## Context
 

@@ -22,6 +22,12 @@ internal static partial class Program
     private static void Main()
     {
         var running = AppInstance.FindOrRegisterForKey(InstanceKey(AppPaths.Database));
+        if (HasArgument(Environment.CommandLine, Services.Uninstaller.Uninstall))
+        {
+            // The installer's cleanup: never shows anything, and never hands off to a running Norn.
+            Services.Uninstaller.Run(HasArgument(Environment.CommandLine, Services.Uninstaller.DeleteData), inUse: !running.IsCurrent);
+            return;
+        }
         if (!running.IsCurrent)
         {
             Redirect(running);

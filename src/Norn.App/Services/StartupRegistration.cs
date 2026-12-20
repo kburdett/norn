@@ -38,6 +38,20 @@ internal static class StartupRegistration
         }
     }
 
+    /// <summary>Removes the entry if it starts this copy of Norn (uninstalling one copy leaves another's alone).</summary>
+    public static void RemoveIfThisCopy()
+    {
+        try
+        {
+            using var run = Registry.CurrentUser.OpenSubKey(RunKey);
+            if (run?.GetValue(Name) is string command && string.Equals(command, Command, StringComparison.OrdinalIgnoreCase)) Set(false);
+        }
+        catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException)
+        {
+            // Left behind: Windows skips an entry whose program is gone.
+        }
+    }
+
     /// <summary>Turns starting at sign-in on or off; false if the registry refused.</summary>
     public static bool Set(bool enabled)
     {

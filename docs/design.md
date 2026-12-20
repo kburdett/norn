@@ -360,7 +360,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
   - A right-click opens a menu: **Open Norn** (the default), **Add a task…** (the window with quick add open), **Sync now**, and **Quit Norn**. Commands run queued on the UI thread, never inside the menu's own message loop.
   - The menu is Win32's, which is light unless told otherwise. Before it opens, Norn matches it to the taskbar's theme ("Windows mode", `SystemUsesLightTheme`) with uxtheme's undocumented `SetPreferredAppMode` and `FlushMenuThemes` (ordinals 135 and 136, as Notepad++ and Windows Terminal use). It's read each time, so a theme change applies. If the exports ever go, the menu is simply light.
 - **Closing** (`AppWindow.Closing`) hides the window when **Keep running in the notification area** is on (the default; `CloseToTray`). The first time, a tip explains that Norn is still running and how to quit (`TrayTipShown`). Quit Norn closes the window for real, which runs the usual shutdown and removes the icon. So does Windows signing out (`WM_ENDSESSION`), since nothing queued would run then.
-- **Start Norn when you sign in** (off by default): a `Norn` value under `HKCU\…\CurrentVersion\Run`, `"<exe>" --background`. Norn then starts with only the tray icon, unless a reminder launched it. The registry is the record, not `settings.json`: the switch reads it, and counts the entry as off if Windows' Startup apps page turned it off (`StartupApproved\Run`). Turning it on in Norn clears that. With an MSIX package (M4), this becomes the package's startup task.
+- **Start Norn when you sign in** (off by default): a `Norn` value under `HKCU\…\CurrentVersion\Run`, `"<exe>" --background`. Norn then starts with only the tray icon, unless a reminder launched it. The registry is the record, not `settings.json`: the switch reads it, and counts the entry as off if Windows' Startup apps page turned it off (`StartupApproved\Run`). Turning it on in Norn clears that. Uninstalling removes it (see "Installing").
 - **Icon** (Dec 2, 2026): a rust-red ball of yarn, for the Norns who weave fate, with the rune ᚾ (*naudiz*, "N") hand-drawn on it in parchment cream (`#8A3A2B` yarn, `#F1E2C2` rune).
   - `tools\make-icon.ps1` draws it and packs `src\Norn.App\Assets\Norn.ico` (PNG entries at 16, 20, 24, 32, 40, 48, 64 and 256 px); `-Preview` adds a sheet of every size on dark and light.
   - Each size is drawn for its size, not scaled down: fewer wound strands as it shrinks, no shading at 32 px and below, and below 40 px the rune is straight strokes on the pixel grid. At 16 and 20 px each pixel of the cross-bar is rounded to full, half or none coverage, so it stays crisp.
@@ -379,7 +379,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
   - **Complete**, **Snooze** and **Dismiss** buttons, in the Reminder scenario, so it stays on screen until acted on.
   - Clicking the body opens the task in its list. Complete is recorded in undo like ticking the task, and takes the notification away.
 - **Kept in Norn only** (decided Dec 2, 2026). Dismissing or snoozing never edits the task: no ACKNOWLEDGED or X-MOZ-LASTACK, no sync traffic, no conflicts. Snoozes live in `reminders.json`. A snooze for a task completed or deleted since is dropped.
-- **No package needed.** App notifications work unpackaged: Norn registers its own activator, and clicking a notification launches Norn if it isn't running. That corrects ADR 0005's assumption; MSIX is still wanted for the startup task. Notifications take Norn's icon from the exe (`ApplicationIcon`).
+- **No package needed.** App notifications work unpackaged: Norn registers its own activator, and clicking a notification launches Norn if it isn't running. That corrects ADR 0005's assumption. Norn stays unpackaged (see "Installing"). Notifications take Norn's icon from the exe (`ApplicationIcon`).
 - **Editing** (detail pane). A Reminders row under Due shows "None", the reminder ("15 minutes before due"), or "… and 2 more".
   - **The flyout** lists each reminder with a remove button. A relative one whose date is gone says so ("(no due date)"), since it can't fire.
   - **Quick choices:** at the time, then 5, 15 and 30 minutes, 1 hour and 1 day before. They're relative to the due date (`RELATED=END`, as Tasks.org writes), or to the start date when there's no due date. Without either, the flyout says to set a due date.
@@ -473,7 +473,7 @@ Todoist's sections (`/`) and assignees (`+`) have no CalDAV equivalent and aren'
 
 ## Security, packaging and testing
 
-Credentials stay in Credential Manager, the app ships as a signed MSIX, and a corpus of real VTODOs drives the sync tests.
+Credentials stay in Credential Manager, the app ships as a per-user installer through GitHub releases and WinGet, and a corpus of real VTODOs drives the sync tests.
 
 ### Security
 
@@ -485,7 +485,14 @@ Credentials stay in Credential Manager, the app ships as a signed MSIX, and a co
 
 ### Packaging and updates
 
-- A self-signed MSIX for personal use, sideloaded at first. Microsoft Store or winget later if it's ever shared.
+**Installing** (Dec 19, 2026; `installer/Norn.iss`, `.github/workflows/release.yml`, `Uninstaller`). Decided against MSIX: it must be signed, and the Store isn't wanted. An Inno Setup installer instead, unsigned, chosen over an MSI because what Norn needs is a line or two in Inno and a custom action in WiX. It's built on GitHub's Windows runners, since Norn itself needs Windows to build (Native AOT, the XAML compiler).
+
+- **Per user, no admin:** `PrivilegesRequired=lowest`, into `%LOCALAPPDATA%\Programs\Norn`, with a Start menu shortcut (a desktop one if asked for) and "Launch Norn" at the end. Each install replaces the whole folder, so no files are left from an older version.
+- **Upgrades** quit a running Norn first (`Norn.exe --quit`, waiting up to 10 s; the Restart Manager catches anything left), and a silent upgrade (`winget upgrade`) starts it again in the tray if it was running.
+- **Uninstalling** quits Norn, then runs `Norn.exe --uninstall`, which takes back what Norn registered itself: its notification registration and its start-at-sign-in entry (only if that entry starts this copy). An interactive uninstall asks whether to delete the user's data too (default No): `--delete-data` deletes the saved passwords of the accounts in the database, then Norn's own files beside it (database, settings, reminder state, logs), and the folder if that leaves it empty. Nothing on the server is touched. A silent uninstall keeps the data, as WinGet expects. If a Norn still has the database open, its data is left alone.
+- **Releases:** pushing a tag `v1.2.3` builds Norn 1.2.3 (Native AOT, `-p:Version`), smoke-tests it, builds `Norn-1.2.3-setup-x64.exe`, and publishes a GitHub release with it and its SHA-256. Run by hand, the workflow builds the installer as an artifact only.
+- **WinGet:** a manifest (installer type `inno`, scope `user`) pointing at the release, submitted to `microsoft/winget-pkgs`. WinGet knows Inno's silent switches and finds the installed version by the `AppId`, which must never change.
+- **Unsigned:** a browser download gets SmartScreen's "unknown publisher" warning. Signing (for example Azure Trusted Signing) can be added later without changing the installer.
 - Native AOT with trimming. Startup time, memory and install size are tracked in CI, and a regression fails the build.
 - The database lives in `%LOCALAPPDATA%\Norn`, with a simple export and backup of `pim.db`.
 
@@ -509,7 +516,7 @@ Finish milestones M1 through M4 for tasks before starting any other module. Each
 | **M1 Sync harness** | Console app, no UI. Discover, pull, push. VTODO corpus tests. | Corpus round-trips cleanly |
 | **M2 Read-only app** | WinUI shell and lists. Smart lists, search. Background sync. | Viewing tasks daily in Norn |
 | **M3 Editing** | Quick add, detail pane. Outbox and conflicts. Recurring complete. | Matches Tasks.org recurrence |
-| **M4 Daily driver** | ~~Reminders, tray~~ (done Dec 2, 2026). Huginn MCP server: ~~transport and read tools, write tools with an activity feed, destructive and bulk tools with confirmation, prompts~~ (done Dec 19, 2026). Signed MSIX. | Thunderbird retired for tasks |
+| **M4 Daily driver** | ~~Reminders, tray~~ (done Dec 2, 2026). Huginn MCP server: ~~transport and read tools, write tools with an activity feed, destructive and bulk tools with confirmation, prompts~~ (done Dec 19, 2026). Per-user installer (Inno Setup) on GitHub releases and WinGet. | Thunderbird retired for tasks |
 
 ### Later
 
@@ -544,4 +551,4 @@ M4 is the target: once it's met, Norn replaces Thunderbird for tasks on Windows.
 - [x] Does Ical.Net work under Native AOT and trimming? Yes, but only when the assembly is excluded from trimming (`TrimmerRootAssembly`). Out of the box it breaks: under Native AOT every RRULE, VALARM and EXDATE fails to parse. Rooted, both trimmed and Native AOT builds produce output identical to JIT, for about 0.5 MB more. Answered Nov 27, 2026 (Ical.Net 5.2.4); see [spikes/IcalNetAot](../spikes/IcalNetAot/README.md) and [ADR 0003](adr/0003-ical-net-reads-and-writes.md).
 - [x] Dual-stack connection delays: does Norn need Happy Eyeballs (RFC 8305)? No (Dec 2, 2026): the real server is dual-stack and answers on IPv6, and IPv6 first is the preferred behavior, so .NET's default stays. The delay below came from a test server bound to IPv4 only. While testing discovery against a local Nextcloud bound to IPv4 only, `localhost` (which tries `::1` first) took about 21 s per new connection, in Norn and in PowerShell alike, against 184 ms for `127.0.0.1`. A homelab server whose IPv6 address doesn't answer could do the same. If it reproduces against a real server, race IPv6 and IPv4 in a `SocketsHttpHandler.ConnectCallback`. Check before M2.
 - [x] Does the MCP C# SDK work under Native AOT, over a named pipe reached through a stdio launcher? Yes, with no workarounds (Dec 19, 2026, ModelContextProtocol.Core 2.5.0): no trim or AOT warnings, and tools, resources, resource templates, prompts, generated schemas (`DateOnly?`, enums, defaults) and structured output all give responses byte-identical to JIT, over stdio and over the pipe relay. An AOT session starts about 4× faster than JIT (initialize ~80 ms vs ~310 ms). See [spikes/McpAot](../spikes/McpAot/README.md).
-- [x] Packaged MSIX? Yes, from M4, when reminder notifications and the startup task need package identity. Until then the app is unpackaged, for a quicker development loop. See [ADR 0005](adr/0005-unpackaged-until-m4.md).
+- [x] Packaged MSIX? First yes, from M4 (see [ADR 0005](adr/0005-unpackaged-until-m4.md)). Then no (Dec 19, 2026): notifications and start at sign-in work unpackaged, MSIX must be signed, and the Store isn't wanted. Norn ships with a per-user Inno Setup installer instead; see "Installing".

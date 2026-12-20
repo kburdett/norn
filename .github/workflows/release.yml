@@ -1,0 +1,91 @@
+name: Release
+
+# Pushing a tag like v1.2.3 builds Norn 1.2.3 (Native AOT), smoke-tests it, builds the per-user
+# installer (installer/Norn.iss) and publishes a GitHub release with it and its SHA-256, which
+# the WinGet manifest points at. Run by hand (workflow_dispatch), it builds the installer as an
+# artifact and publishes nothing.
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to stamp on the test build (nothing is published)
+        default: 0.0.0
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  release:
+    name: Build and publish the installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Put vswhere on PATH
+        # The Native AOT linker setup calls vswhere.exe, which isn't always on PATH.
+        shell: pwsh
+        run: Add-Content $env:GITHUB_PATH "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
+
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '${{ inputs.version }}' }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "'$version' isn't a version like 1.2.3." }
+          "value=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Publish app (Native AOT)
+        run: dotnet publish src/Norn.App -c Release -o out/app -p:Version=${{ steps.version.outputs.value }}
+
+      - name: Smoke-test app
+        # NORN_SMOKE_TEST=1: the app renders its window, then exits 0. A crash exits non-zero.
+        shell: pwsh
+        run: |
+          $env:NORN_SMOKE_TEST = '1'
+          $env:NORN_DB = Join-Path $env:RUNNER_TEMP 'smoke/pim.db'
+          $p = Start-Process ./out/app/Norn.exe -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'The app did not exit within 2 minutes.' }
+          if ($p.ExitCode -ne 0) { throw ('The app exited with 0x{0:X8}.' -f $p.ExitCode) }
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --yes --no-progress }
+          if (-not (Test-Path $iscc)) { throw 'Inno Setup did not install.' }
+          Add-Content $env:GITHUB_PATH (Split-Path $iscc)
+
+      - name: Build installer
+        run: iscc installer/Norn.iss /DAppVersion=${{ steps.version.outputs.value }} /DSourceDir=..\out\app /DOutputDir=..\out\installer
+
+      - name: Checksum
+        shell: pwsh
+        run: |
+          Get-ChildItem out/installer/*.exe | ForEach-Object {
+            "$((Get-FileHash $_ -Algorithm SHA256).Hash)  $($_.Name)" | Set-Content "$($_.FullName).sha256" -NoNewline
+            Get-Content "$($_.FullName).sha256"
+          }
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: norn-installer-${{ steps.version.outputs.value }}
+          path: out/installer
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create ${{ github.ref_name }} out/installer/* --title "Norn ${{ steps.version.outputs.value }}" --generate-notes --verify-tag
