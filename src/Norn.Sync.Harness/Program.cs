@@ -124,13 +124,13 @@ try
     using var client = new CalDavClient(serverUrl, new CalDavCredentials(user, password));
     if (verbose) client.Log = line => Console.Error.WriteLine($"  > {line}");
 
-    if (command == "discover") return PrintDiscovery(await CalDavDiscovery.DiscoverAsync(client));
+    if (command == "discover") return PrintDiscovery(await CalDavDiscovery.DiscoverAsync(client).ConfigureAwait(false));
     return await Sync(client, dbPath, new SyncOptions(
         Push: command is "push" or "sync",
         Pull: command is "pull" or "sync",
         Rediscover: true,
         Full: full,
-        RetryFailedNow: true));
+        RetryFailedNow: true)).ConfigureAwait(false);
 }
 catch (CalDavException ex)
 {
@@ -150,7 +150,7 @@ static async Task<int> Sync(CalDavClient client, string dbPath, SyncOptions opti
     var account = store.UpsertAccount(client.ServerUrl, client.Credentials.UserName, null, null);
     Console.WriteLine($"Account {account.DisplayName}, database {Path.GetFullPath(dbPath)}");
 
-    var report = await CalDavAccounts.SyncAsync(client, store, account, options);
+    var report = await CalDavAccounts.SyncAsync(client, store, account, options).ConfigureAwait(false);
     if (report.Lists.Count == 0) Console.WriteLine("No task lists found.");
 
     foreach (var list in report.Lists)
@@ -260,7 +260,7 @@ static int PrintTasks(string dbPath, bool showUids)
     if (!File.Exists(dbPath)) return Fail($"No database at {dbPath}. Run pull first.");
     using var store = PimStore.Open(dbPath);
     var tasks = store.GetTasks();
-    foreach (var group in tasks.GroupBy(t => t.ListName))
+    foreach (var group in tasks.GroupBy(t => t.ListName, StringComparer.Ordinal))
     {
         Console.WriteLine($"{group.Key} ({group.Count()})");
         foreach (var t in group)

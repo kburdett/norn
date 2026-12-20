@@ -119,7 +119,7 @@ public static class CalDavDiscovery
             .Select(c => (string?)c.Attribute("name"))
             .OfType<string>()
             .Select(n => n.ToUpperInvariant())
-            .ToHashSet();
+            .ToHashSet(StringComparer.Ordinal);
 
         return new CalDavCalendar(
             Url: response.Url,

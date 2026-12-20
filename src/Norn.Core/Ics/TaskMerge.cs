@@ -115,7 +115,7 @@ public static class TaskMerge
         var serverFields = Fields(server);
         var conflicts = new List<MergeConflict>();
 
-        foreach (var field in localFields.Keys.Union(serverFields.Keys).Union(baseFields.Keys).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal))
+        foreach (var field in localFields.Keys.Union(serverFields.Keys, StringComparer.Ordinal).Union(baseFields.Keys, StringComparer.Ordinal).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal))
         {
             var b = Text(baseFields, field);
             var l = Text(localFields, field);

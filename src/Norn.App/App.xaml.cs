@@ -213,7 +213,7 @@ public partial class App : Application
             case "snooze" when action.Uid is { } uid:
                 reminders.Snooze(uid, action.SnoozeMinutes);
                 break;
-            // "dismiss": nothing to do; the reminder has fired and won't again.
+                // "dismiss": nothing to do; the reminder has fired and won't again.
         }
     }
 }

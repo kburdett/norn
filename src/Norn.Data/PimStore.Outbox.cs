@@ -430,7 +430,8 @@ public sealed partial class PimStore
                 var other => throw new InvalidOperationException($"Unknown outbox operation '{other}'."),
             };
             entries.Add(new OutboxEntry(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetString(3),
-                reader.GetString(4), operation, reader.GetInt32(9), NullableString(reader, 10)) { BaseIcs = NullableString(reader, 11) });
+                reader.GetString(4), operation, reader.GetInt32(9), NullableString(reader, 10))
+            { BaseIcs = NullableString(reader, 11) });
         }
         return entries;
     }

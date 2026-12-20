@@ -193,7 +193,7 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         catch (Exception e) when (e is not OperationCanceledException)
         {
             logger.ToolFailed(tool, e);
-            throw new McpException("Norn couldn't save that change. The details are in Norn's log.");
+            throw new McpException("Norn couldn't save that change. The details are in Norn's log.", e);
         }
         finally
         {

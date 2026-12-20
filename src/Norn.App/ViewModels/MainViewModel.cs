@@ -564,7 +564,7 @@ public sealed partial class MainViewModel : ObservableObject
     private (QuickAddResult Fields, TaskListViewModel? List) ResolveQuickAdd(string text)
     {
         var writable = Lists.Where(l => !l.IsReadOnly).ToList();
-        var fields = QuickAdd.Parse(text, Today, writable.Select(l => l.Name).Distinct().ToList());
+        var fields = QuickAdd.Parse(text, Today, writable.Select(l => l.Name).Distinct(StringComparer.Ordinal).ToList());
 
         if (fields.Due is null && CurrentView is TaskView.Smart(SmartList.Today))
             fields = fields with { Due = new TaskDate(Today) }; // a repeating task always has a date already

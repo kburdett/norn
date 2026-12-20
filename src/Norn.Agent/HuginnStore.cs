@@ -44,7 +44,7 @@ internal sealed class HuginnStore : IDisposable
         catch (Exception e) when (e is not OperationCanceledException)
         {
             _logger.ToolFailed(tool, e);
-            throw new McpException("Norn couldn't read your tasks just now. The details are in Norn's log.");
+            throw new McpException("Norn couldn't read your tasks just now. The details are in Norn's log.", e);
         }
         finally
         {

@@ -101,7 +101,7 @@ public static partial class Notes
                 foreach (var child in quote) AddBlock(blocks, child, listDepth, quoted: true, maps);
                 break;
             case ListBlock list:
-                var number = int.TryParse(list.OrderedStart, out var start) ? start : 1;
+                var number = int.TryParse(list.OrderedStart, System.Globalization.CultureInfo.InvariantCulture, out var start) ? start : 1;
                 foreach (var item in list.OfType<ListItemBlock>())
                 {
                     var marker = list.IsOrdered ? $"{number++}." : "•";

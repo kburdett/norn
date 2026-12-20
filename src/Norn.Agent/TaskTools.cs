@@ -193,7 +193,7 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
         return named.Count switch
         {
             1 => named[0].Id,
-            0 => throw new McpException($"There's no list called \"{text}\". The lists are: {string.Join(", ", lists.Select(l => l.Name).Distinct())}."),
+            0 => throw new McpException($"There's no list called \"{text}\". The lists are: {string.Join(", ", lists.Select(l => l.Name).Distinct(StringComparer.Ordinal))}."),
             _ => throw new McpException($"Several lists are called \"{text}\": "
                 + string.Join("; ", named.Select(l => $"id {l.Id.ToString(CultureInfo.InvariantCulture)} in {l.AccountName}"))
                 + ". Pass the id instead."),

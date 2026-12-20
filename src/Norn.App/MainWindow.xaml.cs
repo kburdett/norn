@@ -673,7 +673,9 @@ public sealed partial class MainWindow : Window
         }
         Add("Text", new TextBlock
         {
-            Style = caption, Foreground = secondary, TextWrapping = TextWrapping.Wrap,
+            Style = caption,
+            Foreground = secondary,
+            TextWrapping = TextWrapping.Wrap,
             Text = "Only the first date counts. Put words in \"quotes\" to keep them in the title.",
         });
     }

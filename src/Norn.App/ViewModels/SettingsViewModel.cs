@@ -211,7 +211,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         foreach (var account in Accounts)
             report.AppendLine(CultureInfo.InvariantCulture, $"Account {account.Id} on {account.Server}: {account.Summary}");
         var outbox = _store.GetOutbox();
-        var byKind = outbox.Count == 0 ? "" : $" ({string.Join(", ", outbox.GroupBy(o => o.Operation).Select(g => $"{g.Count()} {g.Key}"))})";
+        var byKind = outbox.Count == 0 ? "" : $" ({string.Join(", ", outbox.GroupBy(o => o.Operation, StringComparer.Ordinal).Select(g => $"{g.Count()} {g.Key}"))})";
         report.AppendLine(CultureInfo.InvariantCulture, $"Pending changes: {outbox.Count}{byKind}");
         report.AppendLine(CultureInfo.InvariantCulture, $"Conflicts: {outbox.Count(o => o.LocalState == "conflict")}");
         foreach (var failing in outbox.Where(o => o.LastError is not null))

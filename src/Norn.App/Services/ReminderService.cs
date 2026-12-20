@@ -73,7 +73,7 @@ public sealed partial class ReminderService : IDisposable
         // First run ever: start from now, so a new install doesn't replay every old reminder.
         var checkedUntil = _state.CheckedUntilUtc ?? now;
         var due = Reminders.Due(sources, s => s.FireAt(zone), checkedUntil, now)
-            .GroupBy(s => s.Uid).Select(g => g.Last()) // two reminders of one task at once: one notification
+            .GroupBy(s => s.Uid, StringComparer.Ordinal).Select(g => g.Last()) // two reminders of one task at once: one notification
             .ToList();
 
         // Snoozes that ran out, for tasks still open (completed or deleted since: dropped).

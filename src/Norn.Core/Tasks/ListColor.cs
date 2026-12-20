@@ -1,8 +1,10 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 
 namespace Norn.Core.Tasks;
 
 /// <summary>An RGBA color.</summary>
+[StructLayout(LayoutKind.Auto)]
 public readonly record struct Rgba(byte R, byte G, byte B, byte A);
 
 /// <summary>Parses a list's Apple <c>calendar-color</c>: <c>#RRGGBB</c> or <c>#RRGGBBAA</c>.</summary>
