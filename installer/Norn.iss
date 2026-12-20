@@ -52,6 +52,10 @@ Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm
 ; A clean copy each time: no files left over from an older version.
 Type: filesandordirs; Name: "{app}\*"
 
+[UninstallDelete]
+; Inno leaves the folder itself when an upgrade found it already there.
+Type: dirifempty; Name: "{app}"
+
 [Files]
 Source: "{#SourceDir}\*"; Excludes: "*.pdb"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
