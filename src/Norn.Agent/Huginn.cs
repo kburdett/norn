@@ -85,6 +85,7 @@ public sealed class Huginn : IDisposable
             ServerInstructions = About + (confirmed is not null ? ConfirmedTools : writes is not null ? ReadWriteTools : ReadOnlyTools) + Conventions,
             ToolCollection = [.. tools.Tools(), .. writes?.Tools() ?? [], .. confirmed?.Tools() ?? []],
             ResourceCollection = [.. tools.Resources()],
+            PromptCollection = [.. new TaskPrompts(_store, tools, _clock, canWrite: writes is not null, canConfirm: confirmed is not null).Prompts()],
         };
         _stopping = new CancellationTokenSource();
         _listener = ListenAsync(options, _stopping.Token);

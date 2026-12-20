@@ -71,10 +71,10 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
     [Description("One task, by uid: everything get_task returns.")]
     private string TaskResource(string uid) => HuginnJson.Serialize(store.Read("norn://tasks", s => Details(s, Uri.UnescapeDataString(uid))));
 
-    private static TaskListInfo[] Lists(PimStore s) =>
+    internal static TaskListInfo[] Lists(PimStore s) =>
         [.. s.GetTaskLists().Select(l => new TaskListInfo(l.Id, l.Name, l.AccountName, l.Color, l.IsReadOnly, l.OpenTasks))];
 
-    private TaskResults Search(PimStore s, string? query, string? list, string? view, string? category, bool includeCompleted, int limit)
+    internal TaskResults Search(PimStore s, string? query, string? list, string? view, string? category, bool includeCompleted, int limit)
     {
         if (limit is < 1 or > MaxResults) throw new McpException($"limit must be from 1 to {MaxResults}.");
         var kind = ParseView(view);
