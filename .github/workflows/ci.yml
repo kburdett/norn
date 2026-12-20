@@ -41,7 +41,14 @@ jobs:
       - name: Restore
         run: dotnet restore ${{ matrix.solution }}
 
+      - name: Check formatting
+        # Whitespace, code style and analyzer fixes per .editorconfig. Windows only: it has the
+        # full solution, so Linux would check a subset again.
+        if: matrix.os == 'windows-latest'
+        run: dotnet format ${{ matrix.solution }} --verify-no-changes --no-restore
+
       - name: Build
+        # Directory.Build.props: analyzers, code style in build and warnings as errors.
         run: dotnet build ${{ matrix.solution }} --no-restore -c Release
 
       - name: Test
