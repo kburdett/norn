@@ -5,15 +5,41 @@
 A native, offline-first Windows 11 app for CalDAV tasks — the Windows counterpart to
 [Tasks.org](https://tasks.org), syncing cleanly with Nextcloud.
 
-> **Status:** early development (milestone 1: sync engine and recurrence, no UI yet).
+> **Status:** early development. Sync, the task views, editing, reminders, the tray and AI agent
+> access (MCP) work; see the roadmap in the design doc.
 
 See [docs/design.md](docs/design.md) for the design, and [docs/adr/](docs/adr/) for
 architecture decisions.
 
+## Installing
+
+Norn runs on Windows 11 (or Windows 10 version 1809 or later), x64.
+
+1. Download `Norn-<version>-setup-x64.exe` from the [latest release](https://github.com/kburdett/norn/releases/latest).
+2. Run it. It installs for your account only, with no administrator prompt, into
+   `%LOCALAPPDATA%\Programs\Norn`, and adds Norn to the Start menu.
+
+The installer isn't signed yet, so Windows may show "Windows protected your PC": choose
+**More info**, then **Run anyway**. To check the download first, compare its hash with the
+`.sha256` file beside it in the release:
+
+```powershell
+Get-FileHash .\Norn-0.1.0-setup-x64.exe -Algorithm SHA256
+```
+
+- **Updating:** run a newer installer. It closes Norn first (and, installing silently, starts it
+  again if it was running). Your tasks and settings stay.
+- **Silent install:** `Norn-<version>-setup-x64.exe /VERYSILENT /SUPPRESSMSGBOXES`.
+- **Uninstalling:** Settings > Apps > Installed apps > Norn > Uninstall. Norn asks whether to
+  delete your data too: its copy of your tasks, its settings, and your saved account passwords.
+  Your tasks on your server are never touched. Changes Norn hasn't synced yet are lost if you
+  delete the data. A silent uninstall keeps the data.
+- **AI agents:** the MCP launcher is `norn-mcp.exe` beside `Norn.exe`. Turn on access, and copy
+  its path, in Norn's Settings under AI agents.
 ## Building
 
 Requires the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0).
-Everything except the WinUI app (`Norn.App`, coming in a later milestone) also builds on Linux.
+Everything except the WinUI app (`Norn.App`) also builds on Linux.
 
 ```sh
 dotnet build

@@ -342,7 +342,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
   - **Links found in plain text:** web addresses, email addresses (mailto), phone numbers (tel; North American or `+` international) and US-style street addresses, which open a search in the map chosen in settings. Clicking an address sends it to that map's website.
   - **Safety:** notes are untrusted (they come from the server and other apps). Only `http`, `https`, `mailto` and `tel` links are clickable, never `file:`, `javascript:` or custom protocols, and HTML is shown as text.
   - **Switching windows** while editing saves the notes but keeps the box open.
-- **Shown but not editable yet:** the repeat rule, described in words ("Every month on the 2nd Tue · until 12/31/2026"). The recurrence editor is a later slice. Reminders are M4.
+- **Shown but not editable yet:** the repeat rule, described in words ("Every month on the 2nd Tue · until 12/31/2026"). The recurrence editor is a later slice. (Reminders became editable in M4; see "Reminders".)
 
 ### Background, reminders and Windows integration
 
