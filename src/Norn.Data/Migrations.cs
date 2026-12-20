@@ -194,7 +194,7 @@ internal static class Migrations
             tool        TEXT NOT NULL,
             arguments   TEXT NOT NULL,     -- JSON, as the agent sent them
             description TEXT NOT NULL,     -- "Added “Book dentist” to Personal"
-            undo        TEXT NOT NULL,     -- restore-edits, delete-created or move-back
+            undo        TEXT NOT NULL,     -- restore-edits, delete-created, move-back or restore-deleted
             undone_at   TEXT,
             seen        INTEGER NOT NULL DEFAULT 0
         );

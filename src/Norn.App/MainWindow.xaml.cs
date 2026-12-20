@@ -267,6 +267,48 @@ public sealed partial class MainWindow : Window
         Activate();
     }
 
+    private bool _askingForAgent;
+
+    /// <summary>
+    /// Asks the user to allow an agent's delete or bulk change (design: "Huginn", safety rules):
+    /// the window comes forward with a dialog worded by Norn, defaulting to "Don't allow". Waits
+    /// while another dialog is open (only one can be); cancelling withdraws the dialog.
+    /// </summary>
+    public async Task<bool> ConfirmAgentAsync(Norn.Agent.AgentConfirmation request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        BringToFront();
+        while (_askingForAgent || Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(Content.XamlRoot).Any(p => p.Child is ContentDialog))
+            await Task.Delay(500, cancellationToken);
+
+        var tasks = new StackPanel { Spacing = 4 };
+        foreach (var line in request.Tasks) tasks.Children.Add(new TextBlock { Text = line, TextWrapping = TextWrapping.Wrap });
+        var content = new StackPanel { Spacing = 12 };
+        content.Children.Add(new TextBlock { Text = request.Message, TextWrapping = TextWrapping.Wrap });
+        content.Children.Add(new ScrollViewer { Content = tasks, MaxHeight = 280 });
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot,
+            Title = request.Title,
+            Content = content,
+            PrimaryButtonText = request.Action,
+            CloseButtonText = "Don't allow",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        _askingForAgent = true;
+        try
+        {
+            using var withdraw = cancellationToken.Register(() => DispatcherQueue.Run(dialog.Hide));
+            var answer = await dialog.ShowAsync();
+            cancellationToken.ThrowIfCancellationRequested();
+            return answer == ContentDialogResult.Primary;
+        }
+        finally
+        {
+            _askingForAgent = false;
+        }
+    }
+
     /// <summary>Opens a task from its reminder: its list, with the task selected in the detail pane.</summary>
     public void ShowTask(string uid)
     {

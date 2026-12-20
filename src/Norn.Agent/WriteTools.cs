@@ -169,12 +169,16 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
     /// store's <see cref="InvalidOperationException"/>: a read-only list, a conflict) reach the
     /// agent as they are; anything else is logged and reported without details.
     /// </summary>
-    private async Task<ChangeResult> WriteAsync(string tool, Func<PimStore, ChangeResult> write)
+    private Task<ChangeResult> WriteAsync(string tool, Func<PimStore, ChangeResult> write) =>
+        GuardAsync(logger, tool, () => writer.WriteAsync(write));
+
+    /// <inheritdoc cref="WriteAsync"/>
+    internal static async Task<T> GuardAsync<T>(ILogger logger, string tool, Func<Task<T>> call)
     {
         var started = Stopwatch.GetTimestamp();
         try
         {
-            return await writer.WriteAsync(write).ConfigureAwait(false);
+            return await call().ConfigureAwait(false);
         }
         catch (McpException)
         {
@@ -203,13 +207,16 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         PimStore s, McpServer server, string tool, string arguments, string description, AgentUndo undo,
         IReadOnlyList<ItemSnapshot> before, IReadOnlyList<ItemSnapshot> after, long itemId, DateTimeOffset now)
     {
-        var client = server.ClientInfo is { } info ? (string.IsNullOrWhiteSpace(info.Title) ? info.Name : info.Title) : "An agent";
-        s.RecordAgentActivity(client, tool, arguments, description, undo, before, after, now);
+        s.RecordAgentActivity(ClientName(server), tool, arguments, description, undo, before, after, now);
         var task = s.GetTasks(after[0].CalendarId).First(t => t.ItemId == itemId);
         return new ChangeResult(description, TaskTools.Summary(task, now));
     }
 
-    private static StoredItem FindItem(PimStore s, string uid) =>
+    /// <summary>The agent as it named itself ("Claude Code"), for the activity feed and confirmations.</summary>
+    internal static string ClientName(McpServer server) =>
+        server.ClientInfo is { } info ? (string.IsNullOrWhiteSpace(info.Title) ? info.Name : info.Title) : "An agent";
+
+    internal static StoredItem FindItem(PimStore s, string uid) =>
         string.IsNullOrWhiteSpace(uid) ? throw new McpException("uid is required: use one from search_tasks.")
         : s.FindItemsByUid(uid) is [var item, ..] ? item
         : throw new McpException($"There's no task with uid \"{uid}\". It may have been deleted; search_tasks finds current ones.");
@@ -219,7 +226,9 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         ?? throw new McpException("There's no list Norn can add tasks to.");
 
     /// <summary>The IANA zone new times are written in, like the app's (CalDAV clients expect IANA IDs).</summary>
-    private string ZoneId =>
+    private string ZoneId => ZoneIdOf(clock);
+
+    internal static string ZoneIdOf(TimeProvider clock) =>
         clock.LocalTimeZone.HasIanaId ? clock.LocalTimeZone.Id
         : TimeZoneInfo.TryConvertWindowsIdToIanaId(clock.LocalTimeZone.Id, out var iana) ? iana
         : "UTC";
@@ -262,12 +271,12 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         return rule;
     }
 
-    private static string[] Categories(string[]? categories) =>
+    internal static string[] Categories(string[]? categories) =>
         categories is null ? [] : [.. categories.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim()).Distinct(StringComparer.CurrentCultureIgnoreCase)];
 
-    private static bool IsClear(string text) => string.Equals(text.Trim(), Clear, StringComparison.OrdinalIgnoreCase);
+    internal static bool IsClear(string text) => string.Equals(text.Trim(), Clear, StringComparison.OrdinalIgnoreCase);
 
-    private static string Quoted(string rawIcs)
+    internal static string Quoted(string rawIcs)
     {
         try
         {
@@ -280,11 +289,11 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
     }
 
     /// <summary>"title", "title and due date", "title, due date and priority".</summary>
-    private static string Join(List<string> parts) =>
+    internal static string Join(List<string> parts) =>
         parts.Count == 1 ? parts[0] : string.Join(", ", parts[..^1]) + " and " + parts[^1];
 
     /// <summary>The arguments as the agent sent them, as JSON (written by hand: no reflection under Native AOT).</summary>
-    private static string Arguments(Action<Utf8JsonWriter> write)
+    internal static string Arguments(Action<Utf8JsonWriter> write)
     {
         using var buffer = new MemoryStream();
         using (var w = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
@@ -296,12 +305,12 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         return Encoding.UTF8.GetString(buffer.ToArray());
     }
 
-    private static void Put(Utf8JsonWriter w, string name, string? value)
+    internal static void Put(Utf8JsonWriter w, string name, string? value)
     {
         if (value is not null) w.WriteString(name, value);
     }
 
-    private static void Put(Utf8JsonWriter w, string name, string[]? values)
+    internal static void Put(Utf8JsonWriter w, string name, string[]? values)
     {
         if (values is null) return;
         w.WriteStartArray(name);

@@ -13,6 +13,17 @@ public enum AgentUndo
 
     /// <summary>The tasks go back to the list they were in.</summary>
     MoveBack,
+
+    /// <summary>The tasks the agent deleted are put back.</summary>
+    RestoreDeleted,
+}
+
+/// <summary>What an agent wants to do to a task, for <see cref="PimStore.WhyAgentCannot"/>.</summary>
+public enum AgentChange
+{
+    Edit,
+    Move,
+    Delete,
 }
 
 /// <summary>A change an AI agent made (design: "Huginn", safety rules).</summary>
@@ -115,6 +126,12 @@ public sealed partial class PimStore
         if (entry.UndoneAt is not null) throw new InvalidOperationException("That change has already been undone.");
 
         var items = GetAgentActivityItems(activityId);
+        if (entry.Undo == AgentUndo.RestoreDeleted)
+        {
+            UndoAgentDelete(items, now);
+            MarkUndone(activityId, now);
+            return;
+        }
         foreach (var item in items)
         {
             var current = ItemExists(item.ItemId) ? GetItem(item.ItemId) : null;
@@ -144,9 +161,63 @@ public sealed partial class PimStore
                 }
                 break;
         }
+        MarkUndone(activityId, now);
+    }
 
+    /// <summary>
+    /// Puts back what an agent deleted, parents first. Refused if any of it is back already (the
+    /// user's own undo, or a task with that UID synced since), or its list is gone.
+    /// </summary>
+    private void UndoAgentDelete(List<AgentActivityItem> items, DateTimeOffset now)
+    {
+        var lists = GetTaskLists().ToDictionary(l => l.Id);
+        foreach (var item in items)
+        {
+            var current = ItemExists(item.ItemId) ? GetItem(item.ItemId) : null;
+            var back = current is not null ? current.LocalState != "deleted"
+                : item.Uid is { } uid && FindItemsByUid(uid).Any(i => i.LocalState != "deleted");
+            if (back) throw new InvalidOperationException($"{Title(item.RawAfter)} is back already, so there's nothing to undo.");
+            var listId = item.CalendarBefore ?? item.CalendarAfter;
+            if (!lists.TryGetValue(listId, out var list))
+                throw new InvalidOperationException($"The list {Title(item.RawAfter)} was in is gone, so it can't be put back.");
+            if (list.IsReadOnly)
+                throw new InvalidOperationException($"“{list.Name}” is read-only now, so {Title(item.RawAfter)} can't be put back.");
+        }
+        RestoreDeleted([.. items.Select(i => new ItemSnapshot(i.ItemId, i.CalendarBefore ?? i.CalendarAfter, i.Uid, i.RawBefore ?? i.RawAfter))], now);
+    }
+
+    private void MarkUndone(long activityId, DateTimeOffset now)
+    {
         using var command = Command("UPDATE agent_activity SET undone_at = $at, seen = 1 WHERE id = $id", ("$at", Format(now)), ("$id", activityId));
         command.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Why an agent can't make this change to a task (and the subtasks a move or delete takes
+    /// along), in words for the agent; null if it can. A bulk change checks every task first, so
+    /// it's made in full or not at all.
+    /// </summary>
+    public string? WhyAgentCannot(long itemId, AgentChange change, long? targetListId = null)
+    {
+        var item = GetItem(itemId);
+        List<StoredItem> affected = change == AgentChange.Edit || item.Uid is null ? [item]
+            : [item, .. Descendants(item.CalendarId, item.Uid, completedOnly: false).Select(d => GetItem(d.Id))];
+        var source = GetCalendarById(item.CalendarId);
+        if (source.IsReadOnly) return $"{Title(item.RawIcs)} is in “{source.DisplayName ?? source.Href}”, which is read-only.";
+        if (change == AgentChange.Move && targetListId is { } targetId)
+        {
+            var target = GetCalendarById(targetId);
+            if (target.IsReadOnly) return $"“{target.DisplayName ?? target.Href}” is read-only.";
+            if (target.AccountId != source.AccountId) return $"{Title(item.RawIcs)} is in another account; tasks can only move between lists of the same account.";
+        }
+        foreach (var each in affected)
+        {
+            if (each.LocalState == "deleted") return $"{Title(each.RawIcs)} has been deleted.";
+            if (each.LocalState == "conflict") return $"{Title(each.RawIcs)} has a conflict with the server's version; the user needs to resolve it in Norn first.";
+            if (change != AgentChange.Edit && PendingOperation(each.Id) == "move")
+                return $"{Title(each.RawIcs)} has a move waiting to be sent to the server; try again after Norn syncs.";
+        }
+        return null;
     }
 
     private sealed record AgentActivityItem(long ItemId, string? Uid, long? CalendarBefore, string? RawBefore, long CalendarAfter, string RawAfter);
@@ -198,6 +269,7 @@ public sealed partial class PimStore
         AgentUndo.RestoreEdits => "restore-edits",
         AgentUndo.DeleteCreated => "delete-created",
         AgentUndo.MoveBack => "move-back",
+        AgentUndo.RestoreDeleted => "restore-deleted",
         _ => throw new ArgumentOutOfRangeException(nameof(undo)),
     };
 
@@ -205,6 +277,7 @@ public sealed partial class PimStore
     {
         "delete-created" => AgentUndo.DeleteCreated,
         "move-back" => AgentUndo.MoveBack,
+        "restore-deleted" => AgentUndo.RestoreDeleted,
         _ => AgentUndo.RestoreEdits,
     };
 

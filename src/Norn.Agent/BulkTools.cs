@@ -1,0 +1,318 @@
+using System.ComponentModel;
+using System.Globalization;
+using Microsoft.Extensions.Logging;
+using ModelContextProtocol;
+using ModelContextProtocol.Server;
+using Norn.Core.Ics;
+using Norn.Data;
+
+namespace Norn.Agent;
+
+/// <summary>
+/// The Tasks module's confirmed tools (design: "Huginn", safety rules: confirmation tier):
+/// deleting, and changing several tasks at once. Each asks the user first, in a dialog Norn
+/// words from its own data, then checks nothing changed while they decided, and checks every
+/// task before changing any, so a change is made in full or not at all. Like the write tools,
+/// each change goes in the agent activity feed with an Undo.
+/// </summary>
+internal sealed class BulkTools(HuginnStore store, IAgentWriter writer, IAgentConfirmer confirmer, TimeProvider clock, ILogger logger)
+{
+    /// <summary>How many tasks one call may name.</summary>
+    internal const int MaxTasks = 100;
+
+    /// <summary>How long the user has to answer before the request is withdrawn (and declined).</summary>
+    internal static readonly TimeSpan AnswerTime = TimeSpan.FromMinutes(2);
+
+    public IEnumerable<McpServerTool> Tools()
+    {
+        var json = HuginnJson.Options;
+        McpServerToolCreateOptions Options(string name, string title, bool destructive) =>
+            new() { Name = name, Title = title, ReadOnly = false, Destructive = destructive, Idempotent = false, OpenWorld = false, SerializerOptions = json };
+        yield return McpServerTool.Create(DeleteTasks, Options("delete_tasks", "Delete tasks", destructive: true));
+        yield return McpServerTool.Create(CompleteTasks, Options("complete_tasks", "Complete several tasks", destructive: false));
+        yield return McpServerTool.Create(MoveTasks, Options("move_tasks", "Move several tasks", destructive: false));
+        yield return McpServerTool.Create(UpdateTasks, Options("update_tasks", "Change several tasks", destructive: false));
+    }
+
+    [Description("Deletes tasks, with their subtasks, here and on the server. Norn asks the user to allow it first, and waits up to 2 minutes for an answer; if they don't allow it, nothing is deleted. The change is listed in Norn's agent activity, where the user can undo it.")]
+    private Task<BulkResult> DeleteTasks(
+        McpServer server,
+        [Description("The tasks' uids, from search_tasks (one or more).")] string[] uids,
+        CancellationToken cancellationToken)
+    {
+        var arguments = WriteTools.Arguments(w => WriteTools.Put(w, "uids", uids));
+        return RunAsync(server, "delete_tasks", arguments, uids, AgentChange.Delete, null, cancellationToken: cancellationToken,
+            ask: (client, targets) =>
+            {
+                var subtasks = targets.Sum(t => t.Snapshot.Count - 1);
+                var one = targets.Count == 1;
+                return new AgentConfirmation(client,
+                    one ? "Delete this task?" : $"Delete {targets.Count} tasks?",
+                    $"{client} wants to delete {(one ? "this task" : "these tasks")} here and on the server"
+                    + (subtasks == 0 ? "." : $", with {Count(subtasks, "subtask")}.") + " You can undo it in Agent activity.",
+                    Lines(targets, withSubtasks: true),
+                    one ? "Delete task" : $"Delete {targets.Count} tasks");
+            },
+            apply: (s, targets, now) =>
+            {
+                foreach (var target in targets) s.DeleteTask(target.Item.Id);
+                var subtasks = targets.Sum(t => t.Snapshot.Count - 1);
+                var description = $"Deleted {Names(targets)}" + (subtasks == 0 ? "" : $" (and {Count(subtasks, "subtask")})");
+                var before = Before(targets);
+                return (description, AgentUndo.RestoreDeleted, before, before);
+            });
+    }
+
+    [Description("Completes several tasks at once. Repeating tasks move on to their next date instead. Norn asks the user to allow it first, and waits up to 2 minutes for an answer. For one task, use complete_task. The change is listed in Norn's agent activity, where the user can undo it.")]
+    private Task<BulkResult> CompleteTasks(
+        McpServer server,
+        [Description("The tasks' uids, from search_tasks.")] string[] uids,
+        CancellationToken cancellationToken)
+    {
+        var arguments = WriteTools.Arguments(w => WriteTools.Put(w, "uids", uids));
+        return RunAsync(server, "complete_tasks", arguments, uids, AgentChange.Edit, null, cancellationToken: cancellationToken,
+            check: (s, target) => s.GetTaskDetail(target.Item.Id)?.Task is { Status: "COMPLETED" or "CANCELLED", SeriesCompletedEarly: false } task
+                ? $"{WriteTools.Quoted(target.Item.RawIcs)} is already {TaskTools.StatusName(task.Status)}; leave it out."
+                : null,
+            ask: (client, targets) => new AgentConfirmation(client,
+                $"Complete {Count(targets.Count, "task")}?",
+                $"{client} wants to complete {(targets.Count == 1 ? "this task" : "these tasks")}. Repeating tasks move on to their next date. You can undo it in Agent activity.",
+                Lines(targets, withSubtasks: false),
+                $"Complete {Count(targets.Count, "task")}"),
+            apply: (s, targets, now) =>
+            {
+                var before = Before(targets);
+                foreach (var target in targets) s.CompleteTask(target.Item.Id, now);
+                return ($"Completed {Names(targets)}", AgentUndo.RestoreEdits, before, After(s, targets));
+            });
+    }
+
+    [Description("Moves several tasks, with their subtasks, to another list of the same account. Norn asks the user to allow it first, and waits up to 2 minutes for an answer. For one task, use move_task. The change is listed in Norn's agent activity, where the user can undo it.")]
+    private Task<BulkResult> MoveTasks(
+        McpServer server,
+        [Description("The tasks' uids, from search_tasks.")] string[] uids,
+        [Description("The list to move them to: a name or id from list_task_lists.")] string list,
+        CancellationToken cancellationToken)
+    {
+        var arguments = WriteTools.Arguments(w => { WriteTools.Put(w, "uids", uids); WriteTools.Put(w, "list", list); });
+        var listName = "";
+        return RunAsync(server, "move_tasks", arguments, uids, AgentChange.Move, s =>
+            {
+                var id = TaskTools.ResolveList(s, list);
+                listName = s.GetTaskLists().First(l => l.Id == id).Name;
+                return id;
+            }, cancellationToken: cancellationToken,
+            check: (s, target) => null,
+            ask: (client, targets) =>
+            {
+                var subtasks = targets.Sum(t => t.Snapshot.Count - 1);
+                return new AgentConfirmation(client,
+                    $"Move {Count(targets.Count, "task")} to “{listName}”?",
+                    $"{client} wants to move {(targets.Count == 1 ? "this task" : "these tasks")}"
+                    + (subtasks == 0 ? "" : $", with {Count(subtasks, "subtask")},") + $" to “{listName}”. You can undo it in Agent activity.",
+                    Lines(targets, withSubtasks: true),
+                    $"Move {Count(targets.Count, "task")}");
+            },
+            apply: (s, targets, now) =>
+            {
+                var before = Before(targets);
+                var listId = TaskTools.ResolveList(s, list);
+                foreach (var target in targets) s.MoveTask(target.Item.Id, listId);
+                var subtasks = targets.Sum(t => t.Snapshot.Count - 1);
+                var description = $"Moved {Names(targets)} to {listName}" + (subtasks == 0 ? "" : $" (with {Count(subtasks, "subtask")})");
+                return (description, AgentUndo.MoveBack, before, After(s, targets));
+            });
+    }
+
+    [Description("Makes the same change to several tasks at once: their due or start date, priority, or categories; only what's passed changes. Pass \"none\" to clear due or start. Norn asks the user to allow it first, and waits up to 2 minutes for an answer. For one task, use update_task. The change is listed in Norn's agent activity, where the user can undo it.")]
+    private Task<BulkResult> UpdateTasks(
+        McpServer server,
+        [Description("The tasks' uids, from search_tasks.")] string[] uids,
+        [Description("When they're due, in local time: 2026-12-24 or 2026-12-24T15:00; or none.")] string? due = null,
+        [Description("When they start, in the same form; or none.")] string? start = null,
+        [Description("none, low, medium or high.")] string? priority = null,
+        [Description("Categories (tags) to add to each task.")] string[]? addCategories = null,
+        [Description("Categories to take off each task.")] string[]? removeCategories = null,
+        CancellationToken cancellationToken = default)
+    {
+        var arguments = WriteTools.Arguments(w =>
+        {
+            WriteTools.Put(w, "uids", uids); WriteTools.Put(w, "due", due); WriteTools.Put(w, "start", start); WriteTools.Put(w, "priority", priority);
+            WriteTools.Put(w, "addCategories", addCategories); WriteTools.Put(w, "removeCategories", removeCategories);
+        });
+        var dueDate = WriteTools.ParseDate(due, nameof(due), allowClear: true);
+        var startDate = WriteTools.ParseDate(start, nameof(start), allowClear: true);
+        var rfcPriority = priority is null ? null : WriteTools.ParsePriority(priority);
+        var add = WriteTools.Categories(addCategories);
+        var remove = WriteTools.Categories(removeCategories);
+
+        var changes = new List<string>();
+        var fields = new List<string>();
+        if (due is not null) { changes.Add(dueDate is null ? "Clear the due date" : $"Due {Moment(dueDate)}"); fields.Add("due date"); }
+        if (start is not null) { changes.Add(startDate is null ? "Clear the start date" : $"Start {Moment(startDate)}"); fields.Add("start date"); }
+        if (priority is not null) { changes.Add($"Priority {TaskTools.PriorityName(rfcPriority)}"); fields.Add("priority"); }
+        if (add.Length > 0) changes.Add($"Add the {(add.Length == 1 ? "category" : "categories")} {string.Join(", ", add)}");
+        if (remove.Length > 0) changes.Add($"Remove the {(remove.Length == 1 ? "category" : "categories")} {string.Join(", ", remove)}");
+        if (add.Length > 0 || remove.Length > 0) fields.Add("categories");
+        if (changes.Count == 0) throw new McpException("Nothing to change: pass at least one of due, start, priority, addCategories or removeCategories.");
+
+        return RunAsync(server, "update_tasks", arguments, uids, AgentChange.Edit, null, cancellationToken: cancellationToken,
+            check: (s, target) => null,
+            ask: (client, targets) => new AgentConfirmation(client,
+                $"Change {Count(targets.Count, "task")}?",
+                $"{client} wants to change {(targets.Count == 1 ? "this task" : "these tasks")}:\n• {string.Join("\n• ", changes)}\nYou can undo it in Agent activity.",
+                Lines(targets, withSubtasks: false),
+                $"Change {Count(targets.Count, "task")}"),
+            apply: (s, targets, now) =>
+            {
+                var before = Before(targets);
+                var zone = WriteTools.ZoneIdOf(clock);
+                foreach (var target in targets)
+                {
+                    var raw = target.Item.RawIcs;
+                    if (due is not null) raw = TaskEdits.SetDue(raw, dueDate, zone, now);
+                    if (start is not null) raw = TaskEdits.SetStart(raw, startDate, zone, now);
+                    if (priority is not null) raw = TaskEdits.SetPriority(raw, rfcPriority, now);
+                    if (add.Length > 0 || remove.Length > 0)
+                    {
+                        IReadOnlyList<string> current = s.GetTaskDetail(target.Item.Id)?.Task?.Categories ?? [];
+                        var next = current.Where(c => !remove.Contains(c, StringComparer.CurrentCultureIgnoreCase)).ToList();
+                        next.AddRange(add.Where(a => !next.Contains(a, StringComparer.CurrentCultureIgnoreCase)));
+                        raw = TaskEdits.SetCategories(raw, next, now);
+                    }
+                    if (raw != target.Item.RawIcs) s.RecordLocalEdit(target.Item.Id, raw);
+                }
+                return ($"Changed the {WriteTools.Join(fields)} of {Names(targets)}", AgentUndo.RestoreEdits, before, After(s, targets));
+            });
+    }
+
+    // ---- The confirmed change: plan, ask, check, apply, record ----
+
+    /// <summary>A task named in the call, with the items the change touches as they were when the user was asked.</summary>
+    private sealed record Target(StoredItem Item, IReadOnlyList<ItemSnapshot> Snapshot);
+
+    private delegate (string Description, AgentUndo Undo, IReadOnlyList<ItemSnapshot> Before, IReadOnlyList<ItemSnapshot> After) Apply(
+        PimStore s, IReadOnlyList<Target> targets, DateTimeOffset now);
+
+    private async Task<BulkResult> RunAsync(
+        McpServer server, string tool, string arguments, string[]? uids, AgentChange change, Func<PimStore, long>? targetList,
+        Func<string, IReadOnlyList<Target>, AgentConfirmation> ask, Apply apply, Func<PimStore, Target, string?>? check = null,
+        CancellationToken cancellationToken = default)
+    {
+        var named = Uids(uids);
+        var client = WriteTools.ClientName(server);
+        // A move or delete takes subtasks along; the record keeps a completion's subtasks too, since a
+        // repeating task's next date reopens them.
+        var withSubtasks = change != AgentChange.Edit || tool == "complete_tasks";
+
+        List<Target> Plan(PimStore s)
+        {
+            var listId = targetList?.Invoke(s);
+            var targets = named.Select(uid => WriteTools.FindItem(s, uid)).DistinctBy(i => i.Id)
+                .Select(item => new Target(item, s.Snapshot(item.Id, withSubtasks))).ToList();
+            if (change != AgentChange.Edit)
+            {
+                // A task whose parent is named too goes along with it.
+                var covered = targets.SelectMany(t => t.Snapshot.Skip(1)).Select(i => i.ItemId).ToHashSet();
+                targets.RemoveAll(t => covered.Contains(t.Item.Id));
+            }
+            foreach (var target in targets)
+            {
+                if (change == AgentChange.Move && listId == target.Item.CalendarId)
+                    throw new McpException($"{WriteTools.Quoted(target.Item.RawIcs)} is already in {target.Item.ListName}; leave it out.");
+                var why = s.WhyAgentCannot(target.Item.Id, change, listId) ?? check?.Invoke(s, target);
+                if (why is not null) throw new McpException(why + (targets.Count > 1 ? " Nothing was changed." : ""));
+            }
+            return targets;
+        }
+
+        return await WriteTools.GuardAsync(logger, tool, async () =>
+        {
+            var planned = store.Read(tool, Plan);
+            if (!await AskAsync(tool, ask(client, planned), cancellationToken).ConfigureAwait(false))
+                throw new McpException("The user didn't allow it, so nothing was changed. Don't try again unless they ask.");
+
+            return await writer.WriteAsync(s =>
+            {
+                var now = clock.GetLocalNow();
+                var current = Plan(s);
+                if (!SameTargets(planned, current))
+                    throw new McpException("The tasks changed while the user was deciding, so nothing was changed. Look at them again before asking.");
+                var (description, undo, before, after) = apply(s, current, now);
+                s.RecordAgentActivity(client, tool, arguments, description, undo, before, after, now);
+                var tasks = undo == AgentUndo.RestoreDeleted ? [] : Summaries(s, current, now);
+                return new BulkResult(description, current.Count, tasks);
+            }).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>Asks the user; no answer within <see cref="AnswerTime"/> is a no.</summary>
+    private async Task<bool> AskAsync(string tool, AgentConfirmation request, CancellationToken cancellationToken)
+    {
+        using var timeout = new CancellationTokenSource(AnswerTime, clock);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);
+        try
+        {
+            var allowed = await confirmer.ConfirmAsync(request, either.Token).ConfigureAwait(false);
+            if (!allowed) logger.ToolDeclined(tool);
+            return allowed;
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            logger.ToolDeclined(tool);
+            throw new McpException($"The user didn't answer within {AnswerTime.TotalMinutes:0} minutes, so nothing was changed.");
+        }
+    }
+
+    private static string[] Uids(string[]? uids)
+    {
+        var named = (uids ?? []).Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u.Trim()).Distinct(StringComparer.Ordinal).ToArray();
+        if (named.Length == 0) throw new McpException("uids is required: one or more uids from search_tasks.");
+        if (named.Length > MaxTasks) throw new McpException($"At most {MaxTasks} tasks at a time; this call named {named.Length}.");
+        return named;
+    }
+
+    /// <summary>The same tasks, with the same text, in the same lists as when the user was asked.</summary>
+    private static bool SameTargets(List<Target> planned, List<Target> current) =>
+        planned.Count == current.Count
+        && planned.Zip(current).All(p => p.First.Item.Id == p.Second.Item.Id
+            && p.First.Snapshot.Count == p.Second.Snapshot.Count
+            && p.First.Snapshot.Zip(p.Second.Snapshot).All(s => s.First.ItemId == s.Second.ItemId
+                && s.First.CalendarId == s.Second.CalendarId && s.First.RawIcs == s.Second.RawIcs));
+
+    private static List<ItemSnapshot> Before(IReadOnlyList<Target> targets) =>
+        [.. targets.SelectMany(t => t.Snapshot).DistinctBy(i => i.ItemId)];
+
+    private static List<ItemSnapshot> After(PimStore s, IReadOnlyList<Target> targets) =>
+        [.. targets.SelectMany(t => s.Snapshot(t.Item.Id, withSubtasks: t.Snapshot.Count > 1)).DistinctBy(i => i.ItemId)];
+
+    private static List<TaskSummary> Summaries(PimStore s, IReadOnlyList<Target> targets, DateTimeOffset now)
+    {
+        var ids = targets.Select(t => t.Item.Id).ToHashSet();
+        var tasks = s.GetTasks().Where(t => ids.Contains(t.ItemId)).ToDictionary(t => t.ItemId);
+        return [.. targets.Where(t => tasks.ContainsKey(t.Item.Id)).Select(t => TaskTools.Summary(tasks[t.Item.Id], now))];
+    }
+
+    /// <summary>"“Buy milk” · Personal · with 2 subtasks", one per task, for the dialog.</summary>
+    private static List<string> Lines(IReadOnlyList<Target> targets, bool withSubtasks) =>
+        [.. targets.Select(t => $"{WriteTools.Quoted(t.Item.RawIcs)} · {t.Item.ListName}"
+            + (withSubtasks && t.Snapshot.Count > 1 ? $" · with {Count(t.Snapshot.Count - 1, "subtask")}" : ""))];
+
+    /// <summary>"“Buy milk”", "2 tasks: “Buy milk” and “Call Mom”", "5 tasks: “A”, “B”, “C” and 2 more".</summary>
+    private static string Names(IReadOnlyList<Target> targets)
+    {
+        var names = targets.Select(t => WriteTools.Quoted(t.Item.RawIcs)).ToList();
+        if (names.Count == 1) return names[0];
+        var shown = names.Count <= 4 ? names : [.. names.Take(3), $"{names.Count - 3} more"];
+        return $"{names.Count} tasks: {WriteTools.Join(shown)}";
+    }
+
+    private static string Count(int n, string noun) => n == 1 ? $"1 {noun}" : $"{n} {noun}s";
+
+    /// <summary>"Thu, Dec 24, 2026" or "Thu, Dec 24, 2026, 3:00 PM", in the user's culture.</summary>
+    private static string Moment(TaskDate date)
+    {
+        var day = date.Day.ToString("ddd, MMM d, yyyy", CultureInfo.CurrentCulture);
+        return date.Time is { } time ? $"{day}, {time.ToString("t", CultureInfo.CurrentCulture)}" : day;
+    }
+}

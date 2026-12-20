@@ -33,6 +33,9 @@ internal static partial class HuginnLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Agent call to {Tool} refused")]
     public static partial void ToolRefused(this ILogger logger, string tool);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Agent call to {Tool} not allowed by the user")]
+    public static partial void ToolDeclined(this ILogger logger, string tool);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Agent call to {Tool} failed")]
     public static partial void ToolFailed(this ILogger logger, string tool, Exception exception);
 }

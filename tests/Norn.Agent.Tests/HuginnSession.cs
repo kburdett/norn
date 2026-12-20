@@ -19,8 +19,9 @@ internal sealed class HuginnSession : IAsyncDisposable
 
     private readonly string _database;
 
-    private HuginnSession(string database, string pipeName, Huginn huginn, McpClient client, DirectWriter? writer)
+    private HuginnSession(string database, string pipeName, Huginn huginn, McpClient client, DirectWriter? writer, FakeTimeProvider clock)
     {
+        Clock = clock;
         _database = database;
         Writer = writer;
         PipeName = pipeName;
@@ -29,6 +30,8 @@ internal sealed class HuginnSession : IAsyncDisposable
     }
 
     public string PipeName { get; }
+
+    public FakeTimeProvider Clock { get; }
 
     public Huginn Huginn { get; }
 
@@ -47,7 +50,8 @@ internal sealed class HuginnSession : IAsyncDisposable
     public long HomePersonalId { get; private set; }
 
     /// <param name="writable">With the write tools (through a <see cref="DirectWriter"/>), or read-only.</param>
-    public static async Task<HuginnSession> StartAsync(bool writable = false)
+    /// <param name="confirmer">With the confirmed tools (deletes, bulk changes), answered by this; needs <paramref name="writable"/>.</param>
+    public static async Task<HuginnSession> StartAsync(bool writable = false, FakeConfirmer? confirmer = null)
     {
         var database = Path.Combine(Path.GetTempPath(), "norn-tests", Guid.NewGuid().ToString("N") + ".db");
         var ids = Seed(database);
@@ -56,10 +60,10 @@ internal sealed class HuginnSession : IAsyncDisposable
         clock.SetLocalTimeZone(TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris"));
         var pipeName = "norn-test-" + Guid.NewGuid().ToString("N");
         var writer = writable ? new DirectWriter(PimStore.Open(database)) : null;
-        var huginn = new Huginn(database, pipeName, clock, writer);
+        var huginn = new Huginn(database, pipeName, clock, writer, confirmer);
         huginn.Start();
         var client = await ConnectAsync(pipeName);
-        return new HuginnSession(database, pipeName, huginn, client, writer)
+        return new HuginnSession(database, pipeName, huginn, client, writer, clock)
         {
             PersonalId = ids.Personal,
             WorkId = ids.Work,
@@ -171,4 +175,24 @@ internal sealed class DirectWriter(PimStore store) : IAgentWriter, IDisposable
     });
 
     public void Dispose() => Store.Dispose();
+}
+/// <summary>Stands in for the app's dialog: records each request and answers as the test says.</summary>
+internal sealed class FakeConfirmer : IAgentConfirmer
+{
+    private readonly TaskCompletionSource<AgentConfirmation> _asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public List<AgentConfirmation> Requests { get; } = [];
+
+    /// <summary>The answer; by default, allowed.</summary>
+    public Func<AgentConfirmation, CancellationToken, Task<bool>> Answer { get; set; } = (_, _) => Task.FromResult(true);
+
+    /// <summary>Completes when the first request arrives.</summary>
+    public Task<AgentConfirmation> Asked => _asked.Task;
+
+    public async Task<bool> ConfirmAsync(AgentConfirmation request, CancellationToken cancellationToken)
+    {
+        Requests.Add(request);
+        _asked.TrySetResult(request);
+        return await Answer(request, cancellationToken);
+    }
 }

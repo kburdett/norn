@@ -24,6 +24,11 @@ public sealed class Huginn : IDisposable
         "These tools read and change the user's tasks. Every change is listed in Norn's agent activity, where the user can see and undo it; "
         + "deleting tasks isn't possible. Make the changes the user asked for, and say what you changed. ";
 
+    private const string ConfirmedTools =
+        "These tools read and change the user's tasks. Every change is listed in Norn's agent activity, where the user can see and undo it. "
+        + "Deleting tasks, and changing several at once, needs the user's permission: Norn asks them in its window and the tool waits for the answer. "
+        + "If they don't allow it, nothing changes; don't ask again unless they say so. Make the changes the user asked for, and say what you changed. ";
+
     private const string Conventions =
         "Dates and times are in the user's local time zone, and every list of results says what today's date is there. "
         + "A task's uid identifies it in every tool. "
@@ -33,6 +38,7 @@ public sealed class Huginn : IDisposable
     private readonly string _pipeName;
     private readonly TimeProvider _clock;
     private readonly IAgentWriter? _writer;
+    private readonly IAgentConfirmer? _confirmer;
     private readonly ILogger _logger;
     private readonly Lock _sessionsLock = new();
     private readonly HashSet<Task> _sessions = [];
@@ -44,7 +50,8 @@ public sealed class Huginn : IDisposable
     /// <param name="database">The database to read (Norn's own).</param>
     /// <param name="pipeName">Normally <see cref="HuginnPipe.NameFor"/> of the database.</param>
     /// <param name="writer">How agents change tasks (the app's writer); without one, agents can only read.</param>
-    public Huginn(string database, string pipeName, TimeProvider clock, IAgentWriter? writer = null, ILogger? logger = null)
+    /// <param name="confirmer">How the user allows deletes and bulk changes; without one (or a writer), agents can't make them.</param>
+    public Huginn(string database, string pipeName, TimeProvider clock, IAgentWriter? writer = null, IAgentConfirmer? confirmer = null, ILogger? logger = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(database);
         ArgumentException.ThrowIfNullOrEmpty(pipeName);
@@ -53,6 +60,7 @@ public sealed class Huginn : IDisposable
         _pipeName = pipeName;
         _clock = clock;
         _writer = writer;
+        _confirmer = confirmer;
         _logger = logger ?? NullLogger.Instance;
     }
 
@@ -65,6 +73,7 @@ public sealed class Huginn : IDisposable
         _store = new HuginnStore(_database, _logger);
         var tools = new TaskTools(_store, _clock);
         var writes = _writer is null ? null : new WriteTools(_writer, _clock, _logger);
+        var confirmed = _writer is null || _confirmer is null ? null : new BulkTools(_store, _writer, _confirmer, _clock, _logger);
         var options = new McpServerOptions
         {
             ServerInfo = new Implementation
@@ -73,8 +82,8 @@ public sealed class Huginn : IDisposable
                 Title = "Norn",
                 Version = typeof(Huginn).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0",
             },
-            ServerInstructions = About + (writes is null ? ReadOnlyTools : ReadWriteTools) + Conventions,
-            ToolCollection = [.. tools.Tools(), .. writes?.Tools() ?? []],
+            ServerInstructions = About + (confirmed is not null ? ConfirmedTools : writes is not null ? ReadWriteTools : ReadOnlyTools) + Conventions,
+            ToolCollection = [.. tools.Tools(), .. writes?.Tools() ?? [], .. confirmed?.Tools() ?? []],
             ResourceCollection = [.. tools.Resources()],
         };
         _stopping = new CancellationTokenSource();

@@ -78,7 +78,9 @@ public partial class App : Application
         {
             if (!closed) shown?.OnAgentChanged();
         });
-        var huginn = new Huginn(AppPaths.Database, HuginnPipe.NameFor(AppPaths.Database), TimeProvider.System, agentWriter, AppLog.For("Huginn"));
+        // Deletes and bulk changes ask first, in the window's dialog.
+        var agentConfirmer = new AgentConfirmer(DispatcherQueue.GetForCurrentThread(), () => closed ? null : _window);
+        var huginn = new Huginn(AppPaths.Database, HuginnPipe.NameFor(AppPaths.Database), TimeProvider.System, agentWriter, agentConfirmer, AppLog.For("Huginn"));
         if (settings.AgentAccess) huginn.Start();
 
         var viewModel = new MainViewModel(store, accounts, scheduler, TimeProvider.System, huginn);

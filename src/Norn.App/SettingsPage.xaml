@@ -73,7 +73,7 @@
         </Grid.RowDefinitions>
         <StackPanel Spacing="2" VerticalAlignment="Center">
           <TextBlock Text="Let AI agents use your tasks" />
-          <TextBlock Text="Agents that support MCP, such as Claude, can find, add and change your tasks while Norn is running. They can't delete anything. Their changes appear under Agent activity in the status bar, each with its own Undo. Only programs running as you can connect." TextWrapping="Wrap"
+          <TextBlock Text="Agents that support MCP, such as Claude, can find, add and change your tasks while Norn is running. Before deleting tasks, or changing several at once, Norn asks you. Their changes appear under Agent activity in the status bar, each with its own Undo. Only programs running as you can connect." TextWrapping="Wrap"
                      Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </StackPanel>
         <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.AgentAccess, Mode=TwoWay}" AutomationProperties.Name="Let AI agents use your tasks" />

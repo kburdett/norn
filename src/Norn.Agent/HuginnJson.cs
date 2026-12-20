@@ -68,8 +68,12 @@ public sealed record TaskDetails(
 /// <param name="Done">The change, as Norn's agent activity lists it (where the user can undo it).</param>
 public sealed record ChangeResult(string Done, TaskSummary Task);
 
+/// <summary>What a confirmed change did, in words, and the tasks as they are now (none after a delete).</summary>
+public sealed record BulkResult(string Done, int Count, IReadOnlyList<TaskSummary> Tasks);
+
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(ChangeResult))]
+[JsonSerializable(typeof(BulkResult))]
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(TaskListInfo[]))]
 [JsonSerializable(typeof(TaskResults))]

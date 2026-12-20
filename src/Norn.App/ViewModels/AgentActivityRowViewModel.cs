@@ -32,11 +32,15 @@ public sealed partial class AgentActivityRowViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanUndo))]
+    [NotifyPropertyChangedFor(nameof(AutomationName))]
     public partial bool IsUndone { get; set; }
 
     public bool CanUndo => !IsUndone;
 
     public string UndoName => $"Undo: {Description}";
+
+    /// <summary>What a screen reader says for the entry; changes when it's undone.</summary>
+    public string AutomationName => ToString();
 
     public override string ToString() => IsUndone ? $"{Header}: {Description}, undone" : $"{Header}: {Description}";
 }

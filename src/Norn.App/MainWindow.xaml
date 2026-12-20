@@ -651,7 +651,7 @@
                 <ItemsControl ItemsSource="{x:Bind ViewModel.AgentActivity}" Margin="0,0,16,0">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:AgentActivityRowViewModel">
-                      <Grid ColumnSpacing="10" Padding="0,6" AutomationProperties.Name="{x:Bind}">
+                      <Grid ColumnSpacing="10" Padding="0,6" AutomationProperties.Name="{x:Bind AutomationName, Mode=OneWay}">
                         <Grid.ColumnDefinitions>
                           <ColumnDefinition Width="*" />
                           <ColumnDefinition Width="Auto" />
