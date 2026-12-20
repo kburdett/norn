@@ -381,7 +381,7 @@ public sealed partial class MainWindow : Window
         {
             button.Padding = open ? new Thickness(12, 8, 12, 8) : new Thickness(0, 8, 0, 8);
             button.Width = open ? double.NaN : 40;
-            button.HorizontalContentAlignment = open && button == SettingsButton ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+            button.HorizontalContentAlignment = open && ReferenceEquals(button, SettingsButton) ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         }
         SettingsButton.HorizontalAlignment = open ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
         SettingsText.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
