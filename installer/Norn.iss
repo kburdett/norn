@@ -127,7 +127,8 @@ begin
     Exec(NornPath(), '--background', '', SW_SHOWNORMAL, ewNoWait, Code);
 end;
 
-function InitializeUninstall(): Boolean;
+{ Asked once the user has confirmed removing Norn; a silent uninstall (winget) keeps the data. }
+procedure AskAboutData();
 begin
   DeleteData := False;
   if not UninstallSilent() then
@@ -136,7 +137,6 @@ begin
       + 'Your tasks on your server aren''t affected, but changes Norn hasn''t synced yet are lost.' + #13#10#13#10
       + 'Choose No to keep them, for example to reinstall later.',
       mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
-  Result := True;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -145,6 +145,7 @@ var
   Arguments: String;
 begin
   if CurUninstallStep <> usUninstall then Exit;
+  AskAboutData();
   QuitNorn();
   Arguments := '--uninstall';
   if DeleteData then Arguments := Arguments + ' --delete-data';
