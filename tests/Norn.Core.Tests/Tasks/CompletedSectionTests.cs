@@ -15,7 +15,7 @@ public class CompletedSectionTests
     [Fact]
     public void DoneTreesMoveDownNewestFirst()
     {
-        var split = Split(
+        CompletedSplit<T> split = Split(
             new T("a", null, false),
             new T("old", null, true, "2026-11-01T10:00:00Z"),
             new T("new", null, true, "2026-12-01T10:00:00Z"),
@@ -29,7 +29,7 @@ public class CompletedSectionTests
     [Fact]
     public void ADoneSubtaskStaysUnderItsOpenParentButCanBeDeleted()
     {
-        var split = Split(new T("p", null, false), new T("c", "p", true), new T("d", "p", false));
+        CompletedSplit<T> split = Split(new T("p", null, false), new T("c", "p", true), new T("d", "p", false));
 
         Assert.Equal("p -c -d", Names(split.Open));
         Assert.Empty(split.Completed);
@@ -39,7 +39,7 @@ public class CompletedSectionTests
     [Fact]
     public void AnOpenSubtaskKeepsItsDoneParentInTheOpenSectionAndUndeleted()
     {
-        var split = Split(new T("p", null, true), new T("c", "p", false), new T("e", "p", true));
+        CompletedSplit<T> split = Split(new T("p", null, true), new T("c", "p", false), new T("e", "p", true));
 
         Assert.Equal("p -c -e", Names(split.Open));
         Assert.Empty(split.Completed);
@@ -49,7 +49,7 @@ public class CompletedSectionTests
     [Fact]
     public void AWhollyDoneTreeMovesTogetherAndIsDeletedFromItsTop()
     {
-        var split = Split(new T("p", null, true, "2026-12-01T10:00:00Z"), new T("c", "p", true), new T("g", "c", true));
+        CompletedSplit<T> split = Split(new T("p", null, true, "2026-12-01T10:00:00Z"), new T("c", "p", true), new T("g", "c", true));
 
         Assert.Empty(split.Open);
         Assert.Equal("p -c --g", Names(split.Completed));

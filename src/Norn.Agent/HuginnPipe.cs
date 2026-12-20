@@ -23,7 +23,7 @@ public static class HuginnPipe
     public static string NameFor(string database)
     {
         ArgumentException.ThrowIfNullOrEmpty(database);
-        var key = Encoding.UTF8.GetBytes(Path.GetFullPath(database).ToUpperInvariant());
+        byte[] key = Encoding.UTF8.GetBytes(Path.GetFullPath(database).ToUpperInvariant());
         return "Norn-Huginn-" + Convert.ToHexString(SHA256.HashData(key))[..32];
     }
 }

@@ -66,7 +66,7 @@ public sealed class AppSettings
     {
         try
         {
-            var temp = FilePath + ".tmp";
+            string temp = FilePath + ".tmp";
             File.WriteAllText(temp, JsonSerializer.Serialize(this, SettingsJson.Default.AppSettings));
             File.Move(temp, FilePath, overwrite: true);
         }

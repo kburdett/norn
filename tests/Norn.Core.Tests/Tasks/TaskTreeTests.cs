@@ -31,7 +31,7 @@ public class TaskTreeTests
     [Fact]
     public void ACycleIsShownOnceNotLost()
     {
-        var result = Ordered(new("x", "y"), new("y", "x"));
+        List<string> result = Ordered(new("x", "y"), new("y", "x"));
         Assert.Equal(2, result.Count);
         Assert.Contains("x", result.Select(r => r.TrimStart('-')));
         Assert.Contains("y", result.Select(r => r.TrimStart('-')));

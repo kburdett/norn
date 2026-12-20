@@ -12,7 +12,7 @@ internal sealed class AgentWriter(AccountsService accounts, DispatcherQueue ui, 
 {
     public async Task<T> WriteAsync<T>(Func<PimStore, T> write)
     {
-        var result = await accounts.AgentWriteAsync(write).ConfigureAwait(false);
+        T? result = await accounts.AgentWriteAsync(write).ConfigureAwait(false);
         ui.Run(changed);
         return result;
     }

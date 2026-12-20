@@ -16,11 +16,11 @@ internal static class Program
 {
     private static async Task<int> Main()
     {
-        var pipeName = HuginnPipe.NameFor(HuginnPipe.DefaultDatabase);
-        var pipe = await TryConnectAsync(pipeName, TimeSpan.FromMilliseconds(500)).ConfigureAwait(false);
+        string pipeName = HuginnPipe.NameFor(HuginnPipe.DefaultDatabase);
+        NamedPipeClientStream? pipe = await TryConnectAsync(pipeName, TimeSpan.FromMilliseconds(500)).ConfigureAwait(false);
         if (pipe is null)
         {
-            var norn = Path.Combine(AppContext.BaseDirectory, "Norn.exe");
+            string norn = Path.Combine(AppContext.BaseDirectory, "Norn.exe");
             if (IsNornRunning())
             {
                 // Running, but not listening: agent access is switched off (it's off by default).
@@ -57,17 +57,17 @@ internal static class Program
     /// </summary>
     private static async Task RelayAsync(NamedPipeClientStream pipe)
     {
-        var stdin = Console.OpenStandardInput();
-        var stdout = Console.OpenStandardOutput();
+        Stream stdin = Console.OpenStandardInput();
+        Stream stdout = Console.OpenStandardOutput();
         await using (stdin.ConfigureAwait(false))
         await using (stdout.ConfigureAwait(false))
         {
-            var up = Task.Run(async () =>
+            Task up = Task.Run(async () =>
             {
                 await stdin.CopyToAsync(pipe).ConfigureAwait(false);
                 pipe.WaitForPipeDrain();
             });
-            var down = pipe.CopyToAsync(stdout);
+            Task down = pipe.CopyToAsync(stdout);
             try
             {
                 await Task.WhenAny(up, down).ConfigureAwait(false);
@@ -82,7 +82,7 @@ internal static class Program
 
     private static async Task<NamedPipeClientStream?> TryConnectAsync(string pipeName, TimeSpan timeout)
     {
-        var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        NamedPipeClientStream pipe = new(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         try
         {
             await pipe.ConnectAsync((int)timeout.TotalMilliseconds).ConfigureAwait(false);
@@ -97,8 +97,8 @@ internal static class Program
 
     private static bool IsNornRunning()
     {
-        var processes = Process.GetProcessesByName("Norn");
-        foreach (var process in processes) process.Dispose();
+        Process[] processes = Process.GetProcessesByName("Norn");
+        foreach (Process process in processes) process.Dispose();
         return processes.Length > 0;
     }
 

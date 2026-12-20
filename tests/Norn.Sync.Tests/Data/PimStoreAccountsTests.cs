@@ -37,13 +37,13 @@ public sealed class PimStoreAccountsTests : IDisposable
     {
         _store.UpdateAccount(_account.Id, " Home ", "norn@example.com");
 
-        var updated = _store.GetAccounts().Single(a => a.Id == _account.Id);
+        StoredAccount updated = _store.GetAccounts().Single(a => a.Id == _account.Id);
         Assert.Equal("Home", updated.DisplayName);
         Assert.Equal("norn@example.com", updated.UserName);
         Assert.Single(_store.GetTasks(_list.Id), t => t.Uid == "a"); // its tasks stay
 
         // Rediscovery finds the same row by server and the new user name, and keeps the chosen name.
-        var again = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn@example.com", new Uri("https://cloud.example.com/p/norn/"), null);
+        StoredAccount again = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn@example.com", new Uri("https://cloud.example.com/p/norn/"), null);
         Assert.Equal(_account.Id, again.Id);
         Assert.Equal("Home", again.DisplayName);
         Assert.Equal(new Uri("https://cloud.example.com/p/norn/"), _store.GetPrincipalUrl(_account.Id));
@@ -52,8 +52,8 @@ public sealed class PimStoreAccountsTests : IDisposable
     [Fact]
     public void AUserNameAnotherAccountUsesOnTheSameServerIsRefused()
     {
-        var second = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "other", null, null);
-        var ex = Assert.Throws<InvalidOperationException>(() => _store.UpdateAccount(second.Id, "Other", "norn"));
+        StoredAccount second = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "other", null, null);
+        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => _store.UpdateAccount(second.Id, "Other", "norn"));
         Assert.Contains("already signs in", ex.Message, StringComparison.Ordinal);
         Assert.Equal("other", _store.GetAccounts().Single(a => a.Id == second.Id).UserName);
     }
@@ -72,7 +72,7 @@ public sealed class PimStoreAccountsTests : IDisposable
 
         Assert.Empty(_store.GetTasks(_list.Id));
         Assert.Empty(_store.GetOutbox());
-        var list = _store.GetCollection(_account.Id, "/cal/tasks/")!;
+        StoredCalendar list = _store.GetCollection(_account.Id, "/cal/tasks/")!;
         Assert.Null(list.SyncToken);
         Assert.Null(list.CTag);
         Assert.Empty(_store.SearchTasks("water")); // the full-text index forgot them too
@@ -86,7 +86,7 @@ public sealed class PimStoreAccountsTests : IDisposable
     {
         _store.SetCredentialReference(_account.Id, "Norn CalDAV https://cloud.example.com/");
 
-        var reference = _store.DeleteAccount(_account.Id);
+        string? reference = _store.DeleteAccount(_account.Id);
 
         Assert.Equal("Norn CalDAV https://cloud.example.com/", reference);
         Assert.DoesNotContain(_store.GetAccounts(), a => a.Id == _account.Id);
@@ -101,7 +101,7 @@ public sealed class PimStoreAccountsTests : IDisposable
         _store.LogSync(_list.Id, DateTimeOffset.UtcNow, "ok", "first");
         _store.LogSync(_list.Id, DateTimeOffset.UtcNow, "error", "second");
 
-        var log = _store.GetSyncLog();
+        IReadOnlyList<SyncLogEntry> log = _store.GetSyncLog();
 
         Assert.Equal(["second", "first"], log.Take(2).Select(e => e.Detail));
         Assert.Equal("Tasks", log[0].ListName);

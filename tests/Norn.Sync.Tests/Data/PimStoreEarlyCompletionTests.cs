@@ -16,7 +16,7 @@ public sealed class PimStoreEarlyCompletionTests : IDisposable
     public PimStoreEarlyCompletionTests()
     {
         _store = PimStore.Open(_db.Path);
-        var account = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn", null, null);
+        StoredAccount account = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn", null, null);
         _list = _store.UpsertCollection(account.Id, "/cal/tasks/", "Tasks", null, true, false, false);
         _store.ApplyPull(_list.Id, [
             // Round 5, task S: what Thunderbird leaves.
@@ -55,7 +55,7 @@ public sealed class PimStoreEarlyCompletionTests : IDisposable
     {
         _store.RepairEarlyCompletion(Task("s").ItemId, Now);
 
-        var repaired = Task("s");
+        StoredTask repaired = Task("s");
         Assert.False(repaired.SeriesCompletedEarly);
         Assert.Equal("NEEDS-ACTION", repaired.Status);
         Assert.Equal("2026-12-10", repaired.Due);
@@ -68,7 +68,7 @@ public sealed class PimStoreEarlyCompletionTests : IDisposable
     {
         _store.ConfirmSeriesEnded(Task("s").ItemId, Now);
 
-        var ended = Task("s");
+        StoredTask ended = Task("s");
         Assert.False(ended.SeriesCompletedEarly);
         Assert.Equal("COMPLETED", ended.Status);
         Assert.Equal("2026-12-03", ended.Due);
@@ -82,10 +82,10 @@ public sealed class PimStoreEarlyCompletionTests : IDisposable
     {
         // Take the database back to schema 3, as an older Norn left it.
         _store.Dispose();
-        using (var connection = new SqliteConnection($"Data Source={_db.Path};Pooling=False"))
+        using (SqliteConnection connection = new($"Data Source={_db.Path};Pooling=False"))
         {
             connection.Open();
-            using var command = connection.CreateCommand();
+            using SqliteCommand command = connection.CreateCommand();
             command.CommandText = "DROP TABLE conflict_copies; ALTER TABLE tasks DROP COLUMN completed_early; " +
                 "ALTER TABLE tasks DROP COLUMN geo_lat; ALTER TABLE tasks DROP COLUMN geo_lon; ALTER TABLE tasks DROP COLUMN location; DROP TABLE agent_activity_items; DROP TABLE agent_activity; DROP TABLE alarms; PRAGMA user_version = 3;";
             command.ExecuteNonQuery();

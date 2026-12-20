@@ -25,10 +25,10 @@ internal static class StartupRegistration
         {
             try
             {
-                using var run = Registry.CurrentUser.OpenSubKey(RunKey);
+                using RegistryKey? run = Registry.CurrentUser.OpenSubKey(RunKey);
                 if (run?.GetValue(Name) is not string command || !string.Equals(command, Command, StringComparison.OrdinalIgnoreCase))
                     return false;
-                using var approved = Registry.CurrentUser.OpenSubKey(ApprovedKey);
+                using RegistryKey? approved = Registry.CurrentUser.OpenSubKey(ApprovedKey);
                 return approved?.GetValue(Name) is not byte[] { Length: > 0 } state || (state[0] & 1) == 0;
             }
             catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException)
@@ -43,7 +43,7 @@ internal static class StartupRegistration
     {
         try
         {
-            using var run = Registry.CurrentUser.OpenSubKey(RunKey);
+            using RegistryKey? run = Registry.CurrentUser.OpenSubKey(RunKey);
             if (run?.GetValue(Name) is string command && string.Equals(command, Command, StringComparison.OrdinalIgnoreCase)) Set(false);
         }
         catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException)
@@ -57,11 +57,11 @@ internal static class StartupRegistration
     {
         try
         {
-            using var run = Registry.CurrentUser.CreateSubKey(RunKey);
+            using RegistryKey run = Registry.CurrentUser.CreateSubKey(RunKey);
             if (enabled) run.SetValue(Name, Command);
             else run.DeleteValue(Name, throwOnMissingValue: false);
             // Turning it on here overrides an earlier "off" on Windows' Startup apps page.
-            using var approved = Registry.CurrentUser.OpenSubKey(ApprovedKey, writable: true);
+            using RegistryKey? approved = Registry.CurrentUser.OpenSubKey(ApprovedKey, writable: true);
             approved?.DeleteValue(Name, throwOnMissingValue: false);
             return true;
         }

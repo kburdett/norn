@@ -10,13 +10,13 @@ public sealed partial class PimStore
     /// <summary>The most recent syncs of each list, newest first.</summary>
     public IReadOnlyList<SyncLogEntry> GetSyncLog(int limit = 100)
     {
-        using var command = Command("""
+        using SqliteCommand command = Command("""
             SELECT l.started, l.finished, COALESCE(c.display_name, c.href), l.result, l.detail
             FROM sync_log l LEFT JOIN collections c ON c.id = l.collection_id
             ORDER BY l.id DESC LIMIT $limit
             """, ("$limit", limit));
-        using var reader = command.ExecuteReader();
-        var entries = new List<SyncLogEntry>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<SyncLogEntry> entries = new();
         while (reader.Read())
             entries.Add(new SyncLogEntry(reader.GetString(0), reader.GetString(1), NullableString(reader, 2), reader.GetString(3), NullableString(reader, 4)));
         return entries;
@@ -25,7 +25,7 @@ public sealed partial class PimStore
     /// <summary>Local changes not yet on the server for an account (what a rebuild or removal would discard).</summary>
     public int CountPendingChanges(long accountId)
     {
-        using var command = Command("""
+        using SqliteCommand command = Command("""
             SELECT COUNT(*) FROM outbox o JOIN items i ON i.id = o.item_id JOIN collections c ON c.id = i.collection_id
             WHERE c.account_id = $account
             """, ("$account", accountId));
@@ -39,7 +39,7 @@ public sealed partial class PimStore
     /// </summary>
     public void RebuildAccount(long accountId)
     {
-        using var transaction = _connection.BeginTransaction();
+        using SqliteTransaction transaction = _connection.BeginTransaction();
         DeleteItemsOf(transaction, accountId);
         Execute(transaction, "UPDATE collections SET sync_token = NULL, ctag = NULL, last_synced_at = NULL WHERE account_id = $account",
             ("$account", accountId));
@@ -52,8 +52,8 @@ public sealed partial class PimStore
     /// </summary>
     public string? DeleteAccount(long accountId)
     {
-        var reference = GetAccounts().FirstOrDefault(a => a.Id == accountId)?.CredentialReference;
-        using var transaction = _connection.BeginTransaction();
+        string? reference = GetAccounts().FirstOrDefault(a => a.Id == accountId)?.CredentialReference;
+        using SqliteTransaction transaction = _connection.BeginTransaction();
         DeleteItemsOf(transaction, accountId);
         Execute(transaction, "DELETE FROM collections WHERE account_id = $account", ("$account", accountId));
         Execute(transaction, "DELETE FROM accounts WHERE id = $account", ("$account", accountId));
@@ -64,7 +64,7 @@ public sealed partial class PimStore
     /// <summary>The account's principal (who the server says it is), from discovery; null if unknown.</summary>
     public Uri? GetPrincipalUrl(long accountId)
     {
-        using var command = Command("SELECT principal_url FROM accounts WHERE id = $id", ("$id", accountId));
+        using SqliteCommand command = Command("SELECT principal_url FROM accounts WHERE id = $id", ("$id", accountId));
         return command.ExecuteScalar() is string url ? new Uri(url) : null;
     }
 
@@ -76,7 +76,7 @@ public sealed partial class PimStore
         ArgumentException.ThrowIfNullOrWhiteSpace(userName);
         try
         {
-            using var command = Command("UPDATE accounts SET display_name = $name, user_name = $user WHERE id = $id",
+            using SqliteCommand command = Command("UPDATE accounts SET display_name = $name, user_name = $user WHERE id = $id",
                 ("$name", displayName.Trim()), ("$user", userName.Trim()), ("$id", accountId));
             command.ExecuteNonQuery();
         }

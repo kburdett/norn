@@ -15,19 +15,19 @@ public static class TaskTree
         ArgumentNullException.ThrowIfNull(uid);
         ArgumentNullException.ThrowIfNull(parentUid);
 
-        var uids = items.Select(uid).ToArray();
-        var parents = items.Select(parentUid).ToArray();
-        var present = uids.OfType<string>().ToHashSet(StringComparer.Ordinal);
+        string?[] uids = items.Select(uid).ToArray();
+        string?[] parents = items.Select(parentUid).ToArray();
+        HashSet<string> present = uids.OfType<string>().ToHashSet(StringComparer.Ordinal);
 
         // Children of each UID, by index, in input order.
-        var children = new Dictionary<string, List<int>>(StringComparer.Ordinal);
-        var roots = new List<int>();
-        for (var i = 0; i < items.Count; i++)
+        Dictionary<string, List<int>> children = new(StringComparer.Ordinal);
+        List<int> roots = new();
+        for (int i = 0; i < items.Count; i++)
         {
-            var parent = parents[i];
+            string? parent = parents[i];
             if (parent is not null && present.Contains(parent) && parent != uids[i])
             {
-                if (!children.TryGetValue(parent, out var list)) children[parent] = list = [];
+                if (!children.TryGetValue(parent, out List<int>? list)) children[parent] = list = [];
                 list.Add(i);
             }
             else
@@ -36,23 +36,23 @@ public static class TaskTree
             }
         }
 
-        var result = new List<(T, int)>(items.Count);
-        var visited = new bool[items.Count];
+        List<(T, int)> result = new(items.Count);
+        bool[] visited = new bool[items.Count];
 
         void Visit(int index, int depth)
         {
             if (visited[index]) return;
             visited[index] = true;
             result.Add((items[index], depth));
-            if (uids[index] is { } id && children.TryGetValue(id, out var kids))
+            if (uids[index] is { } id && children.TryGetValue(id, out List<int>? kids))
             {
-                foreach (var kid in kids) Visit(kid, depth + 1);
+                foreach (int kid in kids) Visit(kid, depth + 1);
             }
         }
 
-        foreach (var root in roots) Visit(root, 0);
+        foreach (int root in roots) Visit(root, 0);
         // Anything left is in a cycle with no root; show it rather than lose it.
-        for (var i = 0; i < items.Count; i++) Visit(i, 0);
+        for (int i = 0; i < items.Count; i++) Visit(i, 0);
         return result;
     }
 }

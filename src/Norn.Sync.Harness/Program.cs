@@ -4,10 +4,10 @@ using Norn.Core.Ics;
 using Norn.Data;
 using Norn.Sync.CalDav;
 
-var defaultDb = Path.Combine(
+string defaultDb = Path.Combine(
     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Norn", "harness", "pim.db");
 
-var usage = $"""
+string usage = $"""
     Norn sync harness (milestone 1)
 
     Usage:
@@ -52,16 +52,16 @@ if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
     return args.Length == 0 ? 2 : 0;
 }
 
-var command = args[0];
+string command = args[0];
 string? target = null;
 string? user = null;
 string? list = null;
 string? summary = null;
-var dbPath = defaultDb;
-var verbose = false;
-var full = false;
-var showUids = false;
-for (var i = 1; i < args.Length; i++)
+string dbPath = defaultDb;
+bool verbose = false;
+bool full = false;
+bool showUids = false;
+for (int i = 1; i < args.Length; i++)
 {
     switch (args[i])
     {
@@ -114,14 +114,14 @@ catch (InvalidOperationException ex)
 }
 
 if (target is null || user is null) return UsageError($"{command} needs <server-url> and --user.");
-if (!Uri.TryCreate(target.Contains("://", StringComparison.Ordinal) ? target : "https://" + target, UriKind.Absolute, out var serverUrl))
+if (!Uri.TryCreate(target.Contains("://", StringComparison.Ordinal) ? target : "https://" + target, UriKind.Absolute, out Uri? serverUrl))
     return UsageError($"Not a valid URL: {target}");
 
-var password = Environment.GetEnvironmentVariable("NORN_PASSWORD") ?? ReadPassword($"Password for {user}: ");
+string password = Environment.GetEnvironmentVariable("NORN_PASSWORD") ?? ReadPassword($"Password for {user}: ");
 
 try
 {
-    using var client = new CalDavClient(serverUrl, new CalDavCredentials(user, password));
+    using CalDavClient client = new(serverUrl, new CalDavCredentials(user, password));
     if (verbose) client.Log = line => Console.Error.WriteLine($"  > {line}");
 
     if (command == "discover") return PrintDiscovery(await CalDavDiscovery.DiscoverAsync(client).ConfigureAwait(false));
@@ -146,14 +146,14 @@ catch (ArgumentException ex)
 // The same sync the app runs (CalDavAccounts.SyncAsync), with a line per list.
 static async Task<int> Sync(CalDavClient client, string dbPath, SyncOptions options)
 {
-    using var store = PimStore.Open(dbPath);
-    var account = store.UpsertAccount(client.ServerUrl, client.Credentials.UserName, null, null);
+    using PimStore store = PimStore.Open(dbPath);
+    StoredAccount account = store.UpsertAccount(client.ServerUrl, client.Credentials.UserName, null, null);
     Console.WriteLine($"Account {account.DisplayName}, database {Path.GetFullPath(dbPath)}");
 
-    var report = await CalDavAccounts.SyncAsync(client, store, account, options).ConfigureAwait(false);
+    AccountSyncReport report = await CalDavAccounts.SyncAsync(client, store, account, options).ConfigureAwait(false);
     if (report.Lists.Count == 0) Console.WriteLine("No task lists found.");
 
-    foreach (var list in report.Lists)
+    foreach (ListSyncReport list in report.Lists)
     {
         if (list.Push is { } push && push != new PushReport(0, 0, 0))
         {
@@ -166,7 +166,7 @@ static async Task<int> Sync(CalDavClient client, string dbPath, SyncOptions opti
     }
     if (options.Push && store.GetOutbox().Count == 0) Console.WriteLine("  Nothing left to push.");
 
-    foreach (var list in report.Lists)
+    foreach (ListSyncReport list in report.Lists)
     {
         if (list.Error is not null)
         {
@@ -174,7 +174,7 @@ static async Task<int> Sync(CalDavClient client, string dbPath, SyncOptions opti
         }
         else if (list.Pull is { } pull)
         {
-            var a = pull.Applied;
+            PullApplied a = pull.Applied;
             Console.WriteLine(
                 $"  {list.Name}: {Describe(pull.Method)}, listed {pull.Listed}, downloaded {pull.Downloaded}: "
                 + $"+{a.Added} added, ~{a.Updated} updated, -{a.Deleted} deleted"
@@ -197,24 +197,24 @@ static string Describe(PullMethod method) => method switch
 static int LocalChange(string command, string dbPath, string? uid, string? listName, string? summary)
 {
     if (!File.Exists(dbPath)) return Fail($"No database at {dbPath}. Run pull first.");
-    using var store = PimStore.Open(dbPath);
-    var now = DateTimeOffset.UtcNow;
+    using PimStore store = PimStore.Open(dbPath);
+    DateTimeOffset now = DateTimeOffset.UtcNow;
 
     if (command == "add")
     {
         if (listName is null || summary is null) return UsageError("add needs --list and --summary.");
-        var calendar = FindList(store, listName);
-        var newUid = Guid.NewGuid().ToString("D");
+        StoredCalendar calendar = FindList(store, listName);
+        string newUid = Guid.NewGuid().ToString("D");
         store.RecordLocalCreate(calendar.Id, newUid, TaskEdits.NewTask(newUid, summary, now));
         Console.WriteLine($"Added \"{summary}\" to {calendar.DisplayName} ({newUid}). Push or sync to send it.");
         return 0;
     }
 
     if (uid is null) return UsageError($"{command} needs a task UID (see 'tasks --uids').");
-    var matches = store.FindItemsByUid(uid);
+    IReadOnlyList<StoredItem> matches = store.FindItemsByUid(uid);
     if (matches.Count == 0) return Fail($"No task with UID {uid}.");
     if (matches.Count > 1) return Fail($"UID {uid} is in several lists: {string.Join(", ", matches.Select(m => m.ListName))}.");
-    var item = matches[0];
+    StoredItem item = matches[0];
 
     switch (command)
     {
@@ -224,7 +224,7 @@ static int LocalChange(string command, string dbPath, string? uid, string? listN
             break;
         case "complete":
             // Local time decides the completion day (repeat after completion).
-            var outcome = store.CompleteTask(item.Id, now.ToLocalTime());
+            CompletionOutcome outcome = store.CompleteTask(item.Id, now.ToLocalTime());
             Console.WriteLine(outcome switch
             {
                 CompletionOutcome.Advanced => "Moved on to the next occurrence.",
@@ -246,7 +246,7 @@ static int LocalChange(string command, string dbPath, string? uid, string? listN
 
 static StoredCalendar FindList(PimStore store, string name)
 {
-    var found = store.FindCalendars(name);
+    IReadOnlyList<StoredCalendar> found = store.FindCalendars(name);
     return found.Count switch
     {
         0 => throw new InvalidOperationException($"No list named {name}. Run pull first, or check the name with 'tasks'."),
@@ -258,21 +258,21 @@ static StoredCalendar FindList(PimStore store, string name)
 static int PrintTasks(string dbPath, bool showUids)
 {
     if (!File.Exists(dbPath)) return Fail($"No database at {dbPath}. Run pull first.");
-    using var store = PimStore.Open(dbPath);
-    var tasks = store.GetTasks();
-    foreach (var group in tasks.GroupBy(t => t.ListName, StringComparer.Ordinal))
+    using PimStore store = PimStore.Open(dbPath);
+    IReadOnlyList<StoredTask> tasks = store.GetTasks();
+    foreach (IGrouping<string, StoredTask> group in tasks.GroupBy(t => t.ListName, StringComparer.Ordinal))
     {
         Console.WriteLine($"{group.Key} ({group.Count()})");
-        foreach (var t in group)
+        foreach (StoredTask? t in group)
         {
             if (t.ParseError is not null)
             {
                 Console.WriteLine($"  [!] {t.Uid ?? "(unknown)"}: couldn't parse: {t.ParseError}");
                 continue;
             }
-            var done = t.Status == "COMPLETED" ? "x" : " ";
-            var marker = t.LocalState switch { "clean" => " ", "conflict" => "!", _ => "*" };
-            var details = new List<string>();
+            string done = t.Status == "COMPLETED" ? "x" : " ";
+            string marker = t.LocalState switch { "clean" => " ", "conflict" => "!", _ => "*" };
+            List<string> details = new();
             if (t.Due is not null) details.Add($"due {t.Due}");
             if (t.Start is not null && t.Start != t.Due) details.Add($"start {t.Start}");
             if (t.Priority is { } p) details.Add($"priority {p}");
@@ -290,16 +290,16 @@ static int PrintTasks(string dbPath, bool showUids)
 static int PrintOutbox(string dbPath)
 {
     if (!File.Exists(dbPath)) return Fail($"No database at {dbPath}. Run pull first.");
-    using var store = PimStore.Open(dbPath);
-    var outbox = store.GetOutbox();
+    using PimStore store = PimStore.Open(dbPath);
+    IReadOnlyList<OutboxSummary> outbox = store.GetOutbox();
     if (outbox.Count == 0)
     {
         Console.WriteLine("Nothing waiting to be pushed.");
         return 0;
     }
-    foreach (var o in outbox)
+    foreach (OutboxSummary o in outbox)
     {
-        var state = o.LocalState == "conflict" ? "CONFLICT" : o.Attempts > 0 ? $"failed {o.Attempts}x, retry after {o.NextAttemptAt}" : "pending";
+        string state = o.LocalState == "conflict" ? "CONFLICT" : o.Attempts > 0 ? $"failed {o.Attempts}x, retry after {o.NextAttemptAt}" : "pending";
         Console.WriteLine($"  {o.Operation,-6} {o.ListName}: {o.Summary ?? o.Uid ?? "(unknown)"}  [{state}]");
         if (o.LastError is not null) Console.WriteLine($"         {o.LastError}");
     }
@@ -311,22 +311,22 @@ static int PrintDiscovery(CalDavDiscoveryResult result)
     Console.WriteLine($"Principal:      {result.PrincipalUrl}");
     Console.WriteLine($"Calendar home:  {result.CalendarHomeUrl}");
     Console.WriteLine();
-    var tasks = result.Calendars.Where(c => c.SupportsTasks).ToList();
-    var other = result.Calendars.Where(c => !c.SupportsTasks).ToList();
+    List<CalDavCalendar> tasks = result.Calendars.Where(c => c.SupportsTasks).ToList();
+    List<CalDavCalendar> other = result.Calendars.Where(c => !c.SupportsTasks).ToList();
     Console.WriteLine($"Task lists ({tasks.Count}):");
-    foreach (var c in tasks) PrintCalendar(c);
+    foreach (CalDavCalendar c in tasks) PrintCalendar(c);
     if (other.Count > 0)
     {
         Console.WriteLine();
         Console.WriteLine($"Calendars without tasks, hidden in Norn for now ({other.Count}):");
-        foreach (var c in other) PrintCalendar(c);
+        foreach (CalDavCalendar c in other) PrintCalendar(c);
     }
     return 0;
 }
 
 static void PrintCalendar(CalDavCalendar c)
 {
-    var kinds = string.Join("+", new[] { c.SupportsTasks ? "tasks" : null, c.SupportsEvents ? "events" : null }.OfType<string>());
+    string kinds = string.Join("+", new[] { c.SupportsTasks ? "tasks" : null, c.SupportsEvents ? "events" : null }.OfType<string>());
     Console.WriteLine($"  {c.DisplayName ?? "(no name)"}");
     Console.WriteLine($"      {c.Url}");
     Console.WriteLine($"      {kinds}, {(c.IsReadOnly ? "read-only" : "read-write")}"
@@ -338,10 +338,10 @@ static string ReadPassword(string prompt)
 {
     if (Console.IsInputRedirected) return Console.ReadLine() ?? "";
     Console.Error.Write(prompt);
-    var password = new StringBuilder();
+    StringBuilder password = new();
     while (true)
     {
-        var key = Console.ReadKey(intercept: true);
+        ConsoleKeyInfo key = Console.ReadKey(intercept: true);
         if (key.Key == ConsoleKey.Enter) break;
         if (key.Key == ConsoleKey.Backspace) { if (password.Length > 0) password.Length--; }
         else if (!char.IsControl(key.KeyChar)) password.Append(key.KeyChar);

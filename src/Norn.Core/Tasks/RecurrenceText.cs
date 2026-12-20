@@ -13,19 +13,19 @@ public static class RecurrenceText
     {
         ArgumentNullException.ThrowIfNull(culture);
         if (string.IsNullOrWhiteSpace(rrule)) return "";
-        var parts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var pair in rrule.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        Dictionary<string, string> parts = new(StringComparer.OrdinalIgnoreCase);
+        foreach (string pair in rrule.Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
-            var eq = pair.IndexOf('=', StringComparison.Ordinal);
+            int eq = pair.IndexOf('=', StringComparison.Ordinal);
             if (eq <= 0) return rrule;
             parts[pair[..eq]] = pair[(eq + 1)..];
         }
 
-        var known = new HashSet<string>(["FREQ", "INTERVAL", "BYDAY", "BYMONTHDAY", "BYMONTH", "COUNT", "UNTIL", "WKST"], StringComparer.OrdinalIgnoreCase);
-        if (!parts.TryGetValue("FREQ", out var freq) || parts.Keys.Any(k => !known.Contains(k))) return rrule;
+        HashSet<string> known = new(["FREQ", "INTERVAL", "BYDAY", "BYMONTHDAY", "BYMONTH", "COUNT", "UNTIL", "WKST"], StringComparer.OrdinalIgnoreCase);
+        if (!parts.TryGetValue("FREQ", out string? freq) || parts.Keys.Any(k => !known.Contains(k))) return rrule;
 
-        var interval = parts.TryGetValue("INTERVAL", out var i) && int.TryParse(i, CultureInfo.InvariantCulture, out var n) && n > 1 ? n : 1;
-        var unit = freq.ToUpperInvariant() switch
+        int interval = parts.TryGetValue("INTERVAL", out string? i) && int.TryParse(i, CultureInfo.InvariantCulture, out int n) && n > 1 ? n : 1;
+        string? unit = freq.ToUpperInvariant() switch
         {
             "MINUTELY" => "minute",
             "HOURLY" => "hour",
@@ -37,38 +37,38 @@ public static class RecurrenceText
         };
         if (unit is null) return rrule;
 
-        var text = interval == 1 ? $"Every {unit}" : $"Every {interval} {unit}s";
+        string text = interval == 1 ? $"Every {unit}" : $"Every {interval} {unit}s";
 
-        if (parts.TryGetValue("BYMONTH", out var months))
+        if (parts.TryGetValue("BYMONTH", out string? months))
         {
-            var names = months.Split(',').Select(m => int.TryParse(m, CultureInfo.InvariantCulture, out var mm) && mm is >= 1 and <= 12
+            List<string?> names = months.Split(',').Select(m => int.TryParse(m, CultureInfo.InvariantCulture, out int mm) && mm is >= 1 and <= 12
                 ? culture.DateTimeFormat.GetAbbreviatedMonthName(mm) : null).ToList();
             if (names.Contains(null)) return rrule;
             text += " in " + string.Join(", ", names);
         }
 
-        if (parts.TryGetValue("BYDAY", out var days))
+        if (parts.TryGetValue("BYDAY", out string? days))
         {
-            var described = days.Split(',').Select(d => Day(d, culture)).ToList();
+            List<string?> described = days.Split(',').Select(d => Day(d, culture)).ToList();
             if (described.Contains(null)) return rrule;
-            var ordinal = described.Count == 1 && (char.IsDigit(described[0]![0]) || described[0]!.StartsWith("last", StringComparison.Ordinal));
+            bool ordinal = described.Count == 1 && (char.IsDigit(described[0]![0]) || described[0]!.StartsWith("last", StringComparison.Ordinal));
             text += " on " + (ordinal ? "the " : "") + string.Join(", ", described);
         }
 
-        if (parts.TryGetValue("BYMONTHDAY", out var monthDays))
+        if (parts.TryGetValue("BYMONTHDAY", out string? monthDays))
         {
-            var described = monthDays.Split(',').Select(d => int.TryParse(d, CultureInfo.InvariantCulture, out var md) && md != 0 && Math.Abs(md) <= 31
+            List<string?> described = monthDays.Split(',').Select(d => int.TryParse(d, CultureInfo.InvariantCulture, out int md) && md != 0 && Math.Abs(md) <= 31
                 ? (md == -1 ? "last day" : md < 0 ? $"{Ordinal(-md)} to last day" : Ordinal(md)) : null).ToList();
             if (described.Contains(null)) return rrule;
             text += " on the " + string.Join(", ", described);
         }
 
         // Tasks.org counts COUNT from the current occurrence (it's decremented on each completion).
-        if (parts.TryGetValue("COUNT", out var c) && int.TryParse(c, CultureInfo.InvariantCulture, out var count))
+        if (parts.TryGetValue("COUNT", out string? c) && int.TryParse(c, CultureInfo.InvariantCulture, out int count))
             text += count == 1 ? " · last time" : $" · {count} times left";
 
-        if (parts.TryGetValue("UNTIL", out var until) && until.Length >= 8
-            && DateOnly.TryParseExact(until[..8], "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var end))
+        if (parts.TryGetValue("UNTIL", out string? until) && until.Length >= 8
+            && DateOnly.TryParseExact(until[..8], "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly end))
             text += " · until " + end.ToString(culture.DateTimeFormat.ShortDatePattern, culture);
 
         return text;
@@ -78,13 +78,13 @@ public static class RecurrenceText
     private static string? Day(string value, CultureInfo culture)
     {
         if (value.Length < 2) return null;
-        var code = value[^2..].ToUpperInvariant();
-        var index = Array.IndexOf(["SU", "MO", "TU", "WE", "TH", "FR", "SA"], code);
+        string code = value[^2..].ToUpperInvariant();
+        int index = Array.IndexOf(["SU", "MO", "TU", "WE", "TH", "FR", "SA"], code);
         if (index < 0) return null;
-        var name = culture.DateTimeFormat.AbbreviatedDayNames[index];
-        var prefix = value[..^2];
+        string name = culture.DateTimeFormat.AbbreviatedDayNames[index];
+        string prefix = value[..^2];
         if (prefix.Length == 0) return name;
-        if (!int.TryParse(prefix, CultureInfo.InvariantCulture, out var ordinal) || ordinal == 0) return null;
+        if (!int.TryParse(prefix, CultureInfo.InvariantCulture, out int ordinal) || ordinal == 0) return null;
         return ordinal == -1 ? $"last {name}" : ordinal < 0 ? $"{Ordinal(-ordinal)} to last {name}" : $"{Ordinal(ordinal)} {name}";
     }
 

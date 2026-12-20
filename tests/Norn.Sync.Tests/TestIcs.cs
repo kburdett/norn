@@ -17,7 +17,7 @@ internal sealed class TempDatabase : IDisposable
 
     public void Dispose()
     {
-        foreach (var suffix in new[] { "", "-wal", "-shm" })
+        foreach (string? suffix in new[] { "", "-wal", "-shm" })
         {
             try { File.Delete(Path + suffix); }
             catch (IOException) { /* best effort */ }

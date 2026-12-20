@@ -13,7 +13,7 @@ public sealed class PimStoreDeleteMoveTests : IDisposable
     public PimStoreDeleteMoveTests()
     {
         _store = PimStore.Open(_db.Path);
-        var account = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn", null, null);
+        StoredAccount account = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn", null, null);
         _list = _store.UpsertCollection(account.Id, "/cal/tasks/", "Tasks", null, true, false, false);
         _other = _store.UpsertCollection(account.Id, "/cal/other/", "Other", null, true, false, false);
         _store.ApplyPull(_list.Id, [
@@ -63,7 +63,7 @@ public sealed class PimStoreDeleteMoveTests : IDisposable
     [Fact]
     public void TheDetailKnowsItsListAndAccount()
     {
-        var detail = _store.GetTaskDetail(Get("parent").Id)!;
+        TaskDetail detail = _store.GetTaskDetail(Get("parent").Id)!;
         Assert.Equal(_list.Id, detail.CalendarId);
         Assert.Equal(_list.AccountId, detail.AccountId);
     }

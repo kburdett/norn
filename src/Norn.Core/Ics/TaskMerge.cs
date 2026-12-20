@@ -1,5 +1,6 @@
 using Ical.Net;
 using Ical.Net.CalendarComponents;
+using Ical.Net.DataTypes;
 using Ical.Net.Serialization;
 
 namespace Norn.Core.Ics;
@@ -58,7 +59,7 @@ public static class TaskMerge
     private const string Reminders = "Reminders";
 
     /// <summary>The user-facing name of the field a property belongs to ("Title", "Dates and repeat", or the property's own name).</summary>
-    public static string FieldName(string propertyName) => Groups.TryGetValue(propertyName, out var group) ? group : propertyName;
+    public static string FieldName(string propertyName) => Groups.TryGetValue(propertyName, out string? group) ? group : propertyName;
 
     /// <summary>
     /// A field's value in words, for showing a conflict: "Pay water bill", "High priority",
@@ -104,22 +105,22 @@ public static class TaskMerge
     /// <exception cref="FormatException">One of the versions can't be parsed.</exception>
     public static MergeResult Merge(string? baseIcs, string localIcs, string serverIcs, DateTimeOffset now)
     {
-        var baseTodo = baseIcs is null ? null : MainTodo(IcsCodec.Parse(baseIcs));
-        var local = MainTodo(IcsCodec.Parse(localIcs));
-        var serverCalendar = IcsCodec.Parse(serverIcs);
-        var server = MainTodo(serverCalendar);
-        var localCalendar = (Calendar)local.Parent!;
+        Todo? baseTodo = baseIcs is null ? null : MainTodo(IcsCodec.Parse(baseIcs));
+        Todo local = MainTodo(IcsCodec.Parse(localIcs));
+        Calendar serverCalendar = IcsCodec.Parse(serverIcs);
+        Todo server = MainTodo(serverCalendar);
+        Calendar localCalendar = (Calendar)local.Parent!;
 
-        var baseFields = Fields(baseTodo);
-        var localFields = Fields(local);
-        var serverFields = Fields(server);
-        var conflicts = new List<MergeConflict>();
+        Dictionary<string, List<string>> baseFields = Fields(baseTodo);
+        Dictionary<string, List<string>> localFields = Fields(local);
+        Dictionary<string, List<string>> serverFields = Fields(server);
+        List<MergeConflict> conflicts = new();
 
-        foreach (var field in localFields.Keys.Union(serverFields.Keys, StringComparer.Ordinal).Union(baseFields.Keys, StringComparer.Ordinal).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal))
+        foreach (string? field in localFields.Keys.Union(serverFields.Keys, StringComparer.Ordinal).Union(baseFields.Keys, StringComparer.Ordinal).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal))
         {
-            var b = Text(baseFields, field);
-            var l = Text(localFields, field);
-            var s = Text(serverFields, field);
+            string b = Text(baseFields, field);
+            string l = Text(localFields, field);
+            string s = Text(serverFields, field);
             if (l == s || l == b) continue; // the server's value stands
             if (s == b)
             {
@@ -141,10 +142,10 @@ public static class TaskMerge
     public static string ApplyLocal(string currentIcs, string localIcs, IReadOnlyCollection<string> fields, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(fields);
-        var calendar = IcsCodec.Parse(currentIcs);
-        var current = MainTodo(calendar);
-        var local = MainTodo(IcsCodec.Parse(localIcs));
-        foreach (var field in fields) TakeLocal(current, local, field, calendar, (Calendar)local.Parent!);
+        Calendar calendar = IcsCodec.Parse(currentIcs);
+        Todo current = MainTodo(calendar);
+        Todo local = MainTodo(IcsCodec.Parse(localIcs));
+        foreach (string field in fields) TakeLocal(current, local, field, calendar, (Calendar)local.Parent!);
         current.Sequence++;
         Stamp(current, now);
         return IcsCodec.Serialize(calendar);
@@ -155,13 +156,13 @@ public static class TaskMerge
     {
         if (field == Reminders)
         {
-            foreach (var alarm in target.Alarms.ToList()) target.Alarms.Remove(alarm);
-            foreach (var alarm in source.Alarms) target.Alarms.Add(alarm.Copy<Alarm>()!);
+            foreach (Alarm? alarm in target.Alarms.ToList()) target.Alarms.Remove(alarm);
+            foreach (Alarm alarm in source.Alarms) target.Alarms.Add(alarm.Copy<Alarm>()!);
             return;
         }
 
-        foreach (var property in target.Properties.Where(p => FieldName(p.Name) == field).ToList()) target.Properties.Remove(property);
-        foreach (var property in source.Properties.Where(p => FieldName(p.Name) == field))
+        foreach (ICalendarProperty? property in target.Properties.Where(p => FieldName(p.Name) == field).ToList()) target.Properties.Remove(property);
+        foreach (ICalendarProperty? property in source.Properties.Where(p => FieldName(p.Name) == field))
         {
             target.Properties.Add(property.Copy<CalendarProperty>());
             if (property.Parameters.Get("TZID") is { } tzId && !targetCalendar.TimeZones.Any(z => z.TzId == tzId)
@@ -175,27 +176,27 @@ public static class TaskMerge
     /// <summary>Each field's properties, serialized and sorted (so order and line folding don't matter).</summary>
     private static Dictionary<string, List<string>> Fields(Todo? todo)
     {
-        var fields = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, List<string>> fields = new(StringComparer.OrdinalIgnoreCase);
         if (todo is null) return fields;
-        var properties = new PropertySerializer();
-        foreach (var property in todo.Properties)
+        PropertySerializer properties = new();
+        foreach (ICalendarProperty property in todo.Properties)
         {
             if (Bookkeeping.Contains(property.Name) || property.Name.Equals("UID", StringComparison.OrdinalIgnoreCase)) continue;
             Add(fields, FieldName(property.Name), properties.SerializeToString(property) ?? "");
         }
-        var components = new ComponentSerializer();
-        foreach (var alarm in todo.Alarms) Add(fields, Reminders, components.SerializeToString(alarm) ?? "");
+        ComponentSerializer components = new();
+        foreach (Alarm alarm in todo.Alarms) Add(fields, Reminders, components.SerializeToString(alarm) ?? "");
         return fields;
     }
 
     private static void Add(Dictionary<string, List<string>> fields, string field, string text)
     {
-        if (!fields.TryGetValue(field, out var list)) fields[field] = list = [];
+        if (!fields.TryGetValue(field, out List<string>? list)) fields[field] = list = [];
         list.Add(text.TrimEnd('\r', '\n'));
     }
 
     private static string Text(Dictionary<string, List<string>> fields, string field) =>
-        fields.TryGetValue(field, out var values) ? string.Join("\r\n", values.Order(StringComparer.Ordinal)) : "";
+        fields.TryGetValue(field, out List<string>? values) ? string.Join("\r\n", values.Order(StringComparer.Ordinal)) : "";
 
     private static Todo MainTodo(Calendar calendar) =>
         calendar.Todos.FirstOrDefault(t => t.RecurrenceIdentifier is null)
@@ -203,8 +204,8 @@ public static class TaskMerge
 
     private static void Stamp(Todo todo, DateTimeOffset now)
     {
-        var utc = now.UtcDateTime;
-        var stamp = new Ical.Net.DataTypes.CalDateTime(utc.Year, utc.Month, utc.Day, utc.Hour, utc.Minute, utc.Second, "UTC");
+        DateTime utc = now.UtcDateTime;
+        CalDateTime stamp = new(utc.Year, utc.Month, utc.Day, utc.Hour, utc.Minute, utc.Second, "UTC");
         todo.DtStamp = stamp;
         todo.LastModified = stamp;
     }

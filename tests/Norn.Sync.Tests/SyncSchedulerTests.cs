@@ -50,7 +50,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
     private async Task AssertNoSync()
     {
         await Task.Delay(150, Token);
-        Assert.False(_syncs.Reader.TryRead(out var trigger), $"Unexpected sync ({trigger}).");
+        Assert.False(_syncs.Reader.TryRead(out SyncTrigger trigger), $"Unexpected sync ({trigger}).");
     }
 
     /// <summary>Starts the scheduler and lets the startup sync happen.</summary>
@@ -90,7 +90,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
     {
         await StartAndSettle();
 
-        var run = await _scheduler.SyncNowAsync(Token).WaitAsync(Patience, Token);
+        SyncRun<bool> run = await _scheduler.SyncNowAsync(Token).WaitAsync(Patience, Token);
 
         Assert.Equal(SyncTrigger.Manual, run.Trigger);
         Assert.True(run.Succeeded);
@@ -99,16 +99,16 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
     [Fact]
     public async Task SyncNowDuringASyncWaitsForAFreshOne()
     {
-        var release = new TaskCompletionSource<bool>();
+        TaskCompletionSource<bool> release = new();
         _behaviour = (trigger, _) => trigger == SyncTrigger.Startup ? release.Task : Task.FromResult(true);
         _scheduler.Start();
         _clock.Advance(Schedule.StartupDelay);
         Assert.Equal(SyncTrigger.Startup, await NextSync()); // the startup sync is now running
 
-        var manual = _scheduler.SyncNowAsync(Token);
+        Task<SyncRun<bool>> manual = _scheduler.SyncNowAsync(Token);
         release.SetResult(true);
 
-        var run = await manual.WaitAsync(Patience, Token);
+        SyncRun<bool> run = await manual.WaitAsync(Patience, Token);
         Assert.Equal(SyncTrigger.Manual, run.Trigger); // not the startup sync's result
         Assert.Equal(SyncTrigger.Manual, await NextSync());
     }
@@ -116,7 +116,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
     [Fact]
     public async Task RequestsDuringASyncFoldIntoOneFollowUp()
     {
-        var release = new TaskCompletionSource<bool>();
+        TaskCompletionSource<bool> release = new();
         _behaviour = (trigger, _) => trigger == SyncTrigger.Startup ? release.Task : Task.FromResult(true);
         _scheduler.Start();
         _clock.Advance(Schedule.StartupDelay);
@@ -157,7 +157,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
     {
         await StartAndSettle();
         _online = false;
-        var waiting = new TaskCompletionSource();
+        TaskCompletionSource waiting = new();
         _scheduler.WaitingForNetwork += (_, _) => waiting.TrySetResult();
 
         _clock.Advance(Schedule.Interval);
@@ -195,7 +195,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
         await StartAndSettle();
         _online = false;
 
-        var run = await _scheduler.SyncNowAsync(Token).WaitAsync(Patience, Token);
+        SyncRun<bool> run = await _scheduler.SyncNowAsync(Token).WaitAsync(Patience, Token);
 
         Assert.Equal(SyncTrigger.Manual, run.Trigger);
     }
@@ -206,7 +206,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
         _behaviour = (_, _) => Task.FromResult(false);
         await StartAndSettle(); // failure 1: retry in 1 minute
 
-        foreach (var minutes in new[] { 1, 2, 4, 8, 15, 15 })
+        foreach (int minutes in new[] { 1, 2, 4, 8, 15, 15 })
         {
             _clock.Advance(TimeSpan.FromMinutes(minutes) - TimeSpan.FromSeconds(1));
             await AssertNoSync();
@@ -232,7 +232,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
         _clock.Advance(Schedule.StartupDelay);
         await NextSync();
 
-        var run = await NextCompletion();
+        SyncRun<bool> run = await NextCompletion();
         Assert.False(run.Succeeded);
         Assert.IsType<InvalidOperationException>(run.Error);
 
@@ -243,7 +243,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
     [Fact]
     public async Task DisposingCancelsASyncInProgress()
     {
-        var cancelled = new TaskCompletionSource();
+        TaskCompletionSource cancelled = new();
         _behaviour = async (_, ct) =>
         {
             try

@@ -51,13 +51,13 @@ public static class IcsComparer
 
     public static IReadOnlyList<IcsDifference> Compare(string original, string rewritten)
     {
-        var before = Flatten(Parse(original));
-        var after = Flatten(Parse(rewritten));
-        var result = new List<IcsDifference>();
-        foreach (var path in before.Keys.Union(after.Keys).Order(StringComparer.Ordinal))
+        Dictionary<string, List<string>> before = Flatten(Parse(original));
+        Dictionary<string, List<string>> after = Flatten(Parse(rewritten));
+        List<IcsDifference> result = new();
+        foreach (string? path in before.Keys.Union(after.Keys).Order(StringComparer.Ordinal))
         {
-            var left = before.GetValueOrDefault(path) ?? [];
-            var right = after.GetValueOrDefault(path) ?? [];
+            List<string> left = before.GetValueOrDefault(path) ?? [];
+            List<string> right = after.GetValueOrDefault(path) ?? [];
             result.AddRange(Minus(left, right).Select(p => new IcsDifference(path, '-', p)));
             result.AddRange(Minus(right, left).Select(p => new IcsDifference(path, '+', p)));
         }
@@ -73,15 +73,15 @@ public static class IcsComparer
 
     private static Component Parse(string text)
     {
-        var root = new Component("ROOT");
-        var stack = new Stack<Component>();
+        Component root = new("ROOT");
+        Stack<Component> stack = new();
         stack.Push(root);
-        foreach (var line in Unfold(text))
+        foreach (string line in Unfold(text))
         {
-            var (name, parameters, value) = ParseLine(line);
+            (string? name, List<(string Name, List<string> Values)>? parameters, string? value) = ParseLine(line);
             if (name == "BEGIN")
             {
-                var child = new Component(value.ToUpperInvariant());
+                Component child = new(value.ToUpperInvariant());
                 stack.Peek().Children.Add(child);
                 stack.Push(child);
             }
@@ -100,10 +100,10 @@ public static class IcsComparer
 
     private static List<string> Unfold(string text)
     {
-        var lines = new List<string>();
-        foreach (var raw in text.Split('\n'))
+        List<string> lines = new();
+        foreach (string raw in text.Split('\n'))
         {
-            var line = raw.TrimEnd('\r');
+            string line = raw.TrimEnd('\r');
             if (line.Length == 0) continue;
             if (line[0] is ' ' or '\t' && lines.Count > 0) lines[^1] += line[1..];
             else lines.Add(line);
@@ -115,22 +115,22 @@ public static class IcsComparer
     {
         try
         {
-            var i = 0;
+            int i = 0;
             while (line[i] != ';' && line[i] != ':') i++;
-            var name = line[..i].ToUpperInvariant();
-            var parameters = new List<(string, List<string>)>();
+            string name = line[..i].ToUpperInvariant();
+            List<(string, List<string>)> parameters = new();
             while (line[i] == ';')
             {
-                var start = ++i;
+                int start = ++i;
                 while (line[i] != '=') i++;
-                var paramName = line[start..i].ToUpperInvariant();
+                string paramName = line[start..i].ToUpperInvariant();
                 i++;
-                var values = new List<string>();
+                List<string> values = new();
                 while (true)
                 {
                     if (line[i] == '"')
                     {
-                        var end = line.IndexOf('"', i + 1);
+                        int end = line.IndexOf('"', i + 1);
                         values.Add(line[(i + 1)..end]);
                         i = end + 1;
                     }
@@ -155,8 +155,8 @@ public static class IcsComparer
 
     private static string Canonical(string name, List<(string Name, List<string> Values)> parameters, string value)
     {
-        var kept = parameters.Where(p => !IsDefaultValueType(name, p));
-        var paramText = string.Concat(kept
+        IEnumerable<(string Name, List<string> Values)> kept = parameters.Where(p => !IsDefaultValueType(name, p));
+        string paramText = string.Concat(kept
             .Select(p => $";{p.Name}={string.Join(',', p.Values.Select(QuoteIfNeeded))}")
             .Order(StringComparer.Ordinal));
         return $"{name}{paramText}:{NormalizeValue(name, value)}";
@@ -165,7 +165,7 @@ public static class IcsComparer
     private static bool IsDefaultValueType(string property, (string Name, List<string> Values) parameter) =>
         parameter.Name == "VALUE"
         && parameter.Values.Count == 1
-        && DefaultValueType.TryGetValue(property, out var type)
+        && DefaultValueType.TryGetValue(property, out string? type)
         && string.Equals(parameter.Values[0], type, StringComparison.OrdinalIgnoreCase);
 
     private static string QuoteIfNeeded(string value) =>
@@ -180,13 +180,13 @@ public static class IcsComparer
 
     private static string NormalizeRecur(string value)
     {
-        var parts = new List<(string Key, string Value)>();
-        foreach (var part in value.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        List<(string Key, string Value)> parts = new();
+        foreach (string part in value.Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
-            var eq = part.IndexOf('=', StringComparison.Ordinal);
+            int eq = part.IndexOf('=', StringComparison.Ordinal);
             if (eq < 0) return value; // Not a well-formed RECUR; compare as written.
-            var key = part[..eq].ToUpperInvariant();
-            var val = part[(eq + 1)..];
+            string key = part[..eq].ToUpperInvariant();
+            string val = part[(eq + 1)..];
             if (key.StartsWith("BY", StringComparison.Ordinal))
                 val = string.Join(',', val.Split(',').Order(StringComparer.Ordinal));
             parts.Add((key, val));
@@ -199,12 +199,12 @@ public static class IcsComparer
 
     private static string NormalizeGeo(string value)
     {
-        var parts = value.Split(';');
+        string[] parts = value.Split(';');
         if (parts.Length != 2) return value;
-        var numbers = new string[2];
-        for (var i = 0; i < 2; i++)
+        string[] numbers = new string[2];
+        for (int i = 0; i < 2; i++)
         {
-            if (!decimal.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) return value;
+            if (!decimal.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out decimal d)) return value;
             numbers[i] = d.ToString("0.############################", CultureInfo.InvariantCulture);
         }
         return $"{numbers[0]};{numbers[1]}";
@@ -212,7 +212,7 @@ public static class IcsComparer
 
     private static Dictionary<string, List<string>> Flatten(Component root)
     {
-        var into = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        Dictionary<string, List<string>> into = new(StringComparer.Ordinal);
         Walk(root, "", into);
         return into;
     }
@@ -220,17 +220,17 @@ public static class IcsComparer
     private static void Walk(Component component, string path, Dictionary<string, List<string>> into)
     {
         if (path.Length > 0) into[path] = component.Properties.Select(p => p.Canonical).ToList();
-        var counters = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var child in component.Children)
+        Dictionary<string, int> counters = new(StringComparer.Ordinal);
+        foreach (Component child in component.Children)
         {
-            var key = ValueOf(child, "UID") ?? ValueOf(child, "TZID");
+            string? key = ValueOf(child, "UID") ?? ValueOf(child, "TZID");
             if (key is null)
             {
                 counters[child.Name] = counters.GetValueOrDefault(child.Name) + 1;
                 key = "#" + counters[child.Name].ToString(CultureInfo.InvariantCulture);
             }
             if (ValueOf(child, "RECURRENCE-ID") is { } recurrenceId) key += "@" + recurrenceId;
-            var childPath = $"{path}/{child.Name}[{key}]";
+            string childPath = $"{path}/{child.Name}[{key}]";
             while (into.ContainsKey(childPath)) childPath += "~";
             Walk(child, childPath, into);
         }
@@ -238,7 +238,7 @@ public static class IcsComparer
 
     private static string? ValueOf(Component component, string property)
     {
-        foreach (var (name, value, _) in component.Properties)
+        foreach ((string? name, string? value, string _) in component.Properties)
         {
             if (name == property) return value;
         }
@@ -247,11 +247,11 @@ public static class IcsComparer
 
     private static List<string> Minus(List<string> x, List<string> y)
     {
-        var remaining = y.GroupBy(s => s, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
-        var result = new List<string>();
-        foreach (var s in x)
+        Dictionary<string, int> remaining = y.GroupBy(s => s, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        List<string> result = new();
+        foreach (string s in x)
         {
-            if (remaining.TryGetValue(s, out var n) && n > 0) remaining[s] = n - 1;
+            if (remaining.TryGetValue(s, out int n) && n > 0) remaining[s] = n - 1;
             else result.Add(s);
         }
         return result;

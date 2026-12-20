@@ -21,7 +21,7 @@ public class TaskFieldEditsTests
     [Fact]
     public void DescriptionIsSetAndRemoved()
     {
-        var set = TaskEdits.SetDescription(Task(), "Bring the forms\nand a pen", Now);
+        string set = TaskEdits.SetDescription(Task(), "Bring the forms\nand a pen", Now);
         Assert.Equal("Bring the forms\nand a pen", Fields(set).Description);
         Assert.Equal("SEQUENCE:2", Line(set, "SEQUENCE"));
 
@@ -31,7 +31,7 @@ public class TaskFieldEditsTests
     [Fact]
     public void PriorityIsSetAndNoneRemovesIt()
     {
-        var high = TaskEdits.SetPriority(Task(), 1, Now);
+        string high = TaskEdits.SetPriority(Task(), 1, Now);
         Assert.Equal("PRIORITY:1", Line(high, "PRIORITY"));
         Assert.Null(Line(TaskEdits.SetPriority(high, 0, Now), "PRIORITY"));
         Assert.Throws<ArgumentOutOfRangeException>(() => TaskEdits.SetPriority(Task(), 10, Now));
@@ -40,13 +40,13 @@ public class TaskFieldEditsTests
     [Fact]
     public void CoordinatesAreSetRoundedAndRemovedLeavingThePlaceName()
     {
-        var set = TaskEdits.SetGeo(Task("LOCATION:The office"), new Norn.Core.Tasks.GeoPoint(38.89767634, -77.0365298), Now);
+        string set = TaskEdits.SetGeo(Task("LOCATION:The office"), new Norn.Core.Tasks.GeoPoint(38.89767634, -77.0365298), Now);
         Assert.Equal("GEO:38.897676;-77.036530", Line(set, "GEO"));
         Assert.Equal(new Norn.Core.Tasks.GeoPoint(38.897676, -77.03653), Fields(set).Geo);
         Assert.Equal("The office", Fields(set).Location);
         Assert.Equal("SEQUENCE:2", Line(set, "SEQUENCE"));
 
-        var removed = TaskEdits.SetGeo(set, null, Now);
+        string removed = TaskEdits.SetGeo(set, null, Now);
         Assert.Null(Line(removed, "GEO"));
         Assert.Equal("The office", Fields(removed).Location);
         Assert.NotNull(Line(removed, "X-TASKS-ORG"));
@@ -63,7 +63,7 @@ public class TaskFieldEditsTests
     [Fact]
     public void CategoriesAreReplacedTrimmedAndDeduplicated()
     {
-        var ics = TaskEdits.SetCategories(Task("CATEGORIES:Old", "CATEGORIES:Older"), [" Errands", "Household", "errands", ""], Now);
+        string ics = TaskEdits.SetCategories(Task("CATEGORIES:Old", "CATEGORIES:Older"), [" Errands", "Household", "errands", ""], Now);
 
         Assert.Equal(["Errands", "Household"], Fields(ics).Categories);
         Assert.Null(Line(TaskEdits.SetCategories(ics, [], Now), "CATEGORIES"));
@@ -72,7 +72,7 @@ public class TaskFieldEditsTests
     [Fact]
     public void ADateWithoutATimeIsWrittenAsADate()
     {
-        var ics = TaskEdits.SetDue(Task(), new TaskDate(new DateOnly(2026, 12, 4)), Zone, Now);
+        string ics = TaskEdits.SetDue(Task(), new TaskDate(new DateOnly(2026, 12, 4)), Zone, Now);
         Assert.Equal("DUE;VALUE=DATE:20261204", Line(ics, "DUE"));
         Assert.Null(Line(ics, "BEGIN:VTIMEZONE"));
     }
@@ -80,7 +80,7 @@ public class TaskFieldEditsTests
     [Fact]
     public void ANewTimeUsesTheLocalZoneAndAddsItsTimeZone()
     {
-        var ics = TaskEdits.SetDue(Task(), new TaskDate(new DateOnly(2026, 12, 4), new TimeOnly(14, 30)), Zone, Now);
+        string ics = TaskEdits.SetDue(Task(), new TaskDate(new DateOnly(2026, 12, 4), new TimeOnly(14, 30)), Zone, Now);
 
         Assert.Equal("DUE;TZID=America/New_York:20261204T143000", Line(ics, "DUE"));
         Assert.Contains("BEGIN:VTIMEZONE", ics, StringComparison.Ordinal);
@@ -91,7 +91,7 @@ public class TaskFieldEditsTests
     [Fact]
     public void ATimeKeepsTheZoneTheTaskAlreadyHad()
     {
-        var ics = TaskEdits.SetStart(Task("DTSTART;TZID=Europe/Berlin:20261204T090000"),
+        string ics = TaskEdits.SetStart(Task("DTSTART;TZID=Europe/Berlin:20261204T090000"),
             new TaskDate(new DateOnly(2026, 12, 5), new TimeOnly(10, 0)), Zone, Now);
         Assert.Equal("DTSTART;TZID=Europe/Berlin:20261205T100000", Line(ics, "DTSTART"));
     }
@@ -99,18 +99,18 @@ public class TaskFieldEditsTests
     [Fact]
     public void MovingTheDayKeepsTasksOrgSecondsWhenTheTimeIsUnchanged()
     {
-        var task = Task("DUE;TZID=America/New_York:20270112T130001");
-        var moved = TaskEdits.SetDue(task, new TaskDate(new DateOnly(2027, 1, 19), new TimeOnly(13, 0)), Zone, Now);
+        string task = Task("DUE;TZID=America/New_York:20270112T130001");
+        string moved = TaskEdits.SetDue(task, new TaskDate(new DateOnly(2027, 1, 19), new TimeOnly(13, 0)), Zone, Now);
         Assert.Equal("DUE;TZID=America/New_York:20270119T130001", Line(moved, "DUE"));
 
-        var retimed = TaskEdits.SetDue(task, new TaskDate(new DateOnly(2027, 1, 12), new TimeOnly(15, 0)), Zone, Now);
+        string retimed = TaskEdits.SetDue(task, new TaskDate(new DateOnly(2027, 1, 12), new TimeOnly(15, 0)), Zone, Now);
         Assert.Equal("DUE;TZID=America/New_York:20270112T150000", Line(retimed, "DUE"));
     }
 
     [Fact]
     public void ClearingRemovesTheDateAndKeepsEverythingElse()
     {
-        var ics = TaskEdits.SetDue(Task("DUE;VALUE=DATE:20261204"), null, Zone, Now);
+        string ics = TaskEdits.SetDue(Task("DUE;VALUE=DATE:20261204"), null, Zone, Now);
         Assert.Null(Line(ics, "DUE"));
         Assert.Equal("X-TASKS-ORG:keep", Line(ics, "X-TASKS-ORG"));
         Assert.Equal("SEQUENCE:2", Line(ics, "SEQUENCE"));

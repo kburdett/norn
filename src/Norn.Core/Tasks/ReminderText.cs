@@ -19,10 +19,10 @@ public static class ReminderText
         ArgumentNullException.ThrowIfNull(culture);
         if (alarm.AbsoluteUtc is { } absolute)
         {
-            if (!DateTimeOffset.TryParse(absolute, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)) return absolute;
-            var local = TimeZoneInfo.ConvertTime(at, zone);
-            var day = DateOnly.FromDateTime(local.DateTime);
-            var dayText = day == today ? "Today"
+            if (!DateTimeOffset.TryParse(absolute, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset at)) return absolute;
+            DateTimeOffset local = TimeZoneInfo.ConvertTime(at, zone);
+            DateOnly day = DateOnly.FromDateTime(local.DateTime);
+            string dayText = day == today ? "Today"
                 : day == today.AddDays(1) ? "Tomorrow"
                 : local.ToString(day.Year == today.Year ? "ddd, MMM d" : "ddd, MMM d, yyyy", culture);
             return $"{dayText}, {local.ToString("t", culture)}";

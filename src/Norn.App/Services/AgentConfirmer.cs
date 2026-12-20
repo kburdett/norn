@@ -11,9 +11,9 @@ internal sealed class AgentConfirmer(DispatcherQueue ui, Func<MainWindow?> windo
 {
     public async Task<bool> ConfirmAsync(AgentConfirmation request, CancellationToken cancellationToken)
     {
-        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var cancel = cancellationToken.Register(() => answer.TrySetCanceled(cancellationToken));
-        var queued = ui.Run(() =>
+        TaskCompletionSource<bool> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CancellationTokenRegistration cancel = cancellationToken.Register(() => answer.TrySetCanceled(cancellationToken));
+        bool queued = ui.Run(() =>
         {
             if (window() is not { } shown)
             {

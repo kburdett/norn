@@ -26,8 +26,8 @@ public static class MapLinks
     public static Uri Point(GeoPoint point, MapProvider provider)
     {
         ArgumentNullException.ThrowIfNull(point);
-        var lat = point.Latitude.ToString("0.######", CultureInfo.InvariantCulture);
-        var lon = point.Longitude.ToString("0.######", CultureInfo.InvariantCulture);
+        string lat = point.Latitude.ToString("0.######", CultureInfo.InvariantCulture);
+        string lon = point.Longitude.ToString("0.######", CultureInfo.InvariantCulture);
         return new Uri(provider switch
         {
             MapProvider.OpenStreetMap => $"https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=17/{lat}/{lon}",
@@ -41,7 +41,7 @@ public static class MapLinks
     public static Uri Search(string place, MapProvider provider)
     {
         ArgumentNullException.ThrowIfNull(place);
-        var query = Uri.EscapeDataString(place.Trim());
+        string query = Uri.EscapeDataString(place.Trim());
         return new Uri(provider switch
         {
             MapProvider.OpenStreetMap => "https://www.openstreetmap.org/search?query=" + query,

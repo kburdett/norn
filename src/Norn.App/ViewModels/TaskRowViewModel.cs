@@ -22,15 +22,15 @@ public sealed partial class TaskRowViewModel : TaskListRow
         IsCompleted = task.Status is "COMPLETED" or "CANCELLED";
         Indent = new Thickness(depth * IndentPerLevel, 0, 0, 0);
 
-        var due = Norn.Core.Tasks.DueText.Describe(task.Due, task.DueUtc, now, culture);
+        DueDisplay? due = Norn.Core.Tasks.DueText.Describe(task.Due, task.DueUtc, now, culture);
         DueText = due?.Text ?? "";
         HasDue = due is not null;
-        var dueBrush = due is { IsOverdue: true } && !IsCompleted ? "SystemFillColorCriticalBrush" : "TextFillColorSecondaryBrush";
+        string dueBrush = due is { IsOverdue: true } && !IsCompleted ? "SystemFillColorCriticalBrush" : "TextFillColorSecondaryBrush";
         DueBrush = Resource(dueBrush);
 
         // Not started yet (start date in the future): dimmed, with "Starts …" saying when. The
         // caption is what a screen reader announces; dimming alone wouldn't be.
-        var start = TaskMoment.Parse(task.Start, task.StartUtc, now.Offset);
+        TaskMoment? start = TaskMoment.Parse(task.Start, task.StartUtc, now.Offset);
         IsNotStarted = !IsCompleted && !SmartLists.HasStarted(start, now);
         StartText = IsNotStarted ? "Starts " + Norn.Core.Tasks.DueText.Describe(task.Start, task.StartUtc, now, culture)!.Text : "";
 
@@ -41,7 +41,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
         HasDetails = HasDue || IsRecurring || HasCategories || HasListName || IsNotStarted || HasLocation;
 
         // The checkbox's color: the priority level (none gray, low blue, medium yellow, high red).
-        var priorityBrush = Priority.Level(task.Priority) switch
+        string priorityBrush = Priority.Level(task.Priority) switch
         {
             Priority.High => "PriorityHighBrush",
             Priority.Medium => "PriorityMediumBrush",
@@ -121,10 +121,10 @@ public sealed partial class TaskRowViewModel : TaskListRow
     {
         if (ListColor.Parse(color) is not { } rgba) return Resource("TextFillColorSecondaryBrush");
         // Mica's base colors, near enough: text has to stand out against these.
-        var background = Application.Current.RequestedTheme == ApplicationTheme.Dark
+        Rgba background = Application.Current.RequestedTheme == ApplicationTheme.Dark
             ? new Rgba(0x20, 0x20, 0x20, 0xFF)
             : new Rgba(0xF3, 0xF3, 0xF3, 0xFF);
-        var shown = ListColor.ReadableOn(rgba, background);
+        Rgba shown = ListColor.ReadableOn(rgba, background);
         return new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(shown.A, shown.R, shown.G, shown.B));
     }
 

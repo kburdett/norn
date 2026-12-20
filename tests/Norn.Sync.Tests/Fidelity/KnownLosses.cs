@@ -25,5 +25,5 @@ public static class KnownLosses
     };
 
     public static IReadOnlySet<string> For(string inputName) =>
-        ByInput.TryGetValue(inputName, out var losses) ? losses : new HashSet<string>();
+        ByInput.TryGetValue(inputName, out HashSet<string>? losses) ? losses : new HashSet<string>();
 }

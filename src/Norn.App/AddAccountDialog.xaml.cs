@@ -26,11 +26,11 @@ public sealed partial class AddAccountDialog : ContentDialog
     private async void OnConnectClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
         // Keep the dialog open while connecting; it closes when the deferral completes, unless cancelled.
-        var deferral = args.GetDeferral();
+        ContentDialogButtonClickDeferral deferral = args.GetDeferral();
         SetBusy(true);
         try
         {
-            var url = CalDavAccounts.ParseServerUrl(ServerBox.Text);
+            Uri url = CalDavAccounts.ParseServerUrl(ServerBox.Text);
             Result = await _accounts.AddAccountAsync(url, UserBox.Text.Trim(), PasswordInput.Password);
         }
         catch (Exception ex) when (ex is CalDavException or ArgumentException or FormatException or COMException)

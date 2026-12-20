@@ -12,10 +12,10 @@ public sealed partial class AgentActivityRowViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(entry);
         Id = entry.Id;
         Description = entry.Description;
-        var at = entry.At.ToLocalTime();
-        var day = DateOnly.FromDateTime(at.DateTime);
-        var today = DateOnly.FromDateTime(now.DateTime);
-        var when = day == today ? at.ToString("t", culture)
+        DateTimeOffset at = entry.At.ToLocalTime();
+        DateOnly day = DateOnly.FromDateTime(at.DateTime);
+        DateOnly today = DateOnly.FromDateTime(now.DateTime);
+        string when = day == today ? at.ToString("t", culture)
             : day == today.AddDays(-1) ? $"Yesterday {at.ToString("t", culture)}"
             : at.ToString(at.Year == now.Year ? "MMM d, t" : "MMM d yyyy, t", culture);
         Header = $"{entry.Client} · {when}";

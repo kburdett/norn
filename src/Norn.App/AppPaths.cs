@@ -27,7 +27,7 @@ internal static class AppPaths
 
     /// <summary><c>NORN_SYNC_INTERVAL_SECONDS</c>, if set (at least 10 seconds).</summary>
     public static TimeSpan? IntervalOverride =>
-        int.TryParse(Environment.GetEnvironmentVariable("NORN_SYNC_INTERVAL_SECONDS"), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) && seconds >= 10
+        int.TryParse(Environment.GetEnvironmentVariable("NORN_SYNC_INTERVAL_SECONDS"), NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) && seconds >= 10
             ? TimeSpan.FromSeconds(seconds)
             : null;
 
@@ -36,7 +36,7 @@ internal static class AppPaths
     {
         try
         {
-            var logs = Norn.App.Services.AppLog.Folder;
+            string logs = Norn.App.Services.AppLog.Folder;
             Directory.CreateDirectory(logs);
             File.AppendAllText(Path.Combine(logs, "crash.log"),
                 $"{DateTimeOffset.Now.ToString("o", CultureInfo.InvariantCulture)} {exception}{Environment.NewLine}{Environment.NewLine}");

@@ -1,6 +1,7 @@
 using Ical.Net;
 using Ical.Net.CalendarComponents;
 using Ical.Net.DataTypes;
+using Norn.Core.Tasks;
 
 namespace Norn.Core.Ics;
 
@@ -19,8 +20,8 @@ public static class TaskEdits
     {
         ArgumentException.ThrowIfNullOrEmpty(uid);
         ArgumentNullException.ThrowIfNull(summary);
-        var stamp = Utc(now);
-        var calendar = new Calendar { ProductId = ProductId };
+        CalDateTime stamp = Utc(now);
+        Calendar calendar = new() { ProductId = ProductId };
         calendar.Todos.Add(new Todo
         {
             Uid = uid,
@@ -44,9 +45,9 @@ public static class TaskEdits
         ArgumentException.ThrowIfNullOrEmpty(uid);
         ArgumentNullException.ThrowIfNull(fields);
         ArgumentException.ThrowIfNullOrEmpty(localTimeZone);
-        var stamp = Utc(now);
-        var calendar = new Calendar { ProductId = ProductId };
-        var todo = new Todo
+        CalDateTime stamp = Utc(now);
+        Calendar calendar = new() { ProductId = ProductId };
+        Todo todo = new()
         {
             Uid = uid,
             Summary = fields.Title,
@@ -63,11 +64,11 @@ public static class TaskEdits
         if (fields.Priority is { } priority) todo.Priority = priority;
         if (fields.Categories.Count > 0)
         {
-            var property = new CalendarProperty("CATEGORIES");
-            foreach (var category in fields.Categories) property.AddValue(category);
+            CalendarProperty property = new("CATEGORIES");
+            foreach (string category in fields.Categories) property.AddValue(category);
             todo.Properties.Add(property);
         }
-        foreach (var reminder in QuickReminders(fields, localTimeZone, now)) todo.Alarms.Add(NewAlarm(reminder, fields.Title));
+        foreach (TaskAlarm reminder in QuickReminders(fields, localTimeZone, now)) todo.Alarms.Add(NewAlarm(reminder, fields.Title));
         calendar.Todos.Add(todo);
         return IcsCodec.Serialize(calendar);
     }
@@ -79,13 +80,13 @@ public static class TaskEdits
     /// </summary>
     private static IEnumerable<Tasks.TaskAlarm> QuickReminders(Tasks.QuickAddResult fields, string localTimeZone, DateTimeOffset now)
     {
-        var related = fields.Due is not null ? "END" : fields.Start is not null ? "START" : null;
-        var day = fields.Due?.Day ?? fields.Start?.Day ?? DateOnly.FromDateTime(now.DateTime);
-        foreach (var reminder in fields.Reminders)
+        string? related = fields.Due is not null ? "END" : fields.Start is not null ? "START" : null;
+        DateOnly day = fields.Due?.Day ?? fields.Start?.Day ?? DateOnly.FromDateTime(now.DateTime);
+        foreach (QuickReminder reminder in fields.Reminders)
         {
             if (reminder.At is { } at)
             {
-                var utc = new CalDateTime(day.ToDateTime(at), localTimeZone).AsUtc;
+                DateTime utc = new CalDateTime(day.ToDateTime(at), localTimeZone).AsUtc;
                 yield return new Tasks.TaskAlarm(null, null, utc.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture), "DISPLAY");
             }
             else if (related is not null)
@@ -114,9 +115,9 @@ public static class TaskEdits
     /// </summary>
     public static string AsNewRevision(string earlierIcs, string currentIcs, DateTimeOffset now)
     {
-        var current = MainTodo(IcsCodec.Parse(currentIcs));
-        var calendar = IcsCodec.Parse(earlierIcs);
-        var todo = MainTodo(calendar);
+        Todo current = MainTodo(IcsCodec.Parse(currentIcs));
+        Calendar calendar = IcsCodec.Parse(earlierIcs);
+        Todo todo = MainTodo(calendar);
         todo.Sequence = Math.Max(todo.Sequence, current.Sequence);
         Stamp(todo, now);
         return IcsCodec.Serialize(calendar);
@@ -141,15 +142,15 @@ public static class TaskEdits
         ArgumentNullException.ThrowIfNull(reminders);
         return Edit(rawIcs, now, todo =>
         {
-            var wanted = reminders.ToList();
-            foreach (var alarm in todo.Alarms.ToList())
+            List<TaskAlarm> wanted = reminders.ToList();
+            foreach (Alarm? alarm in todo.Alarms.ToList())
             {
                 if (IcsItemParser.ReadAlarm(alarm) is not { } existing) continue;
-                var match = wanted.IndexOf(existing);
+                int match = wanted.IndexOf(existing);
                 if (match >= 0) wanted.RemoveAt(match);
                 else RemoveExactly(todo, alarm);
             }
-            foreach (var reminder in wanted) todo.Alarms.Add(NewAlarm(reminder, todo.Summary));
+            foreach (TaskAlarm reminder in wanted) todo.Alarms.Add(NewAlarm(reminder, todo.Summary));
         });
     }
 
@@ -160,8 +161,8 @@ public static class TaskEdits
     /// </summary>
     private static void RemoveExactly(Todo todo, Alarm alarm)
     {
-        var children = (IList<ICalendarObject>)todo.Children;
-        for (var i = 0; i < children.Count; i++)
+        IList<ICalendarObject> children = (IList<ICalendarObject>)todo.Children;
+        for (int i = 0; i < children.Count; i++)
         {
             if (!ReferenceEquals(children[i], alarm)) continue;
             children.RemoveAt(i);
@@ -177,28 +178,28 @@ public static class TaskEdits
     /// </summary>
     private static Alarm NewAlarm(Tasks.TaskAlarm reminder, string? summary)
     {
-        var alarm = new Alarm { Action = "DISPLAY", Description = string.IsNullOrWhiteSpace(summary) ? "Reminder" : summary };
+        Alarm alarm = new() { Action = "DISPLAY", Description = string.IsNullOrWhiteSpace(summary) ? "Reminder" : summary };
         if (reminder.AbsoluteUtc is { } absolute)
         {
-            var at = DateTimeOffset.Parse(absolute, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal);
-            var fixedTime = new Trigger { DateTime = Utc(at) };
+            DateTimeOffset at = DateTimeOffset.Parse(absolute, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal);
+            Trigger fixedTime = new() { DateTime = Utc(at) };
             fixedTime.Parameters.Set("VALUE", "DATE-TIME");
             alarm.Trigger = fixedTime;
             return alarm;
         }
 
-        var seconds = reminder.OffsetSeconds ?? 0;
-        var sign = seconds < 0 ? -1 : 1;
-        var size = Math.Abs(seconds);
+        long seconds = reminder.OffsetSeconds ?? 0;
+        int sign = seconds < 0 ? -1 : 1;
+        long size = Math.Abs(seconds);
         int? Part(long unit) => (int)(sign * size / unit);
         // At the time itself: Ical.Net writes any zero duration as "P0D" (valid RFC 5545; others often write "PT0S").
-        var duration = size == 0 ? Duration.Zero
+        Duration duration = size == 0 ? Duration.Zero
             : size % 604800 == 0 ? new Duration(Part(604800), null, null, null, null)
             : size % 86400 == 0 ? new Duration(null, Part(86400), null, null, null)
             : size % 3600 == 0 ? new Duration(null, null, Part(3600), null, null)
             : size % 60 == 0 ? new Duration(null, null, null, Part(60), null)
             : new Duration(null, null, null, null, Part(1));
-        var trigger = new Trigger(duration);
+        Trigger trigger = new(duration);
         if (reminder.Related == "END") trigger.Parameters.Set("RELATED", "END");
         alarm.Trigger = trigger;
         return alarm;
@@ -234,15 +235,15 @@ public static class TaskEdits
     public static string SetCategories(string rawIcs, IReadOnlyList<string> categories, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(categories);
-        var cleaned = categories.Select(c => c.Trim()).Where(c => c.Length > 0).Distinct(StringComparer.CurrentCultureIgnoreCase).ToList();
+        List<string> cleaned = categories.Select(c => c.Trim()).Where(c => c.Length > 0).Distinct(StringComparer.CurrentCultureIgnoreCase).ToList();
         return Edit(rawIcs, now, todo =>
         {
             // Other clients may have split them over several CATEGORIES lines; replace them all.
             RemoveAll(todo, "CATEGORIES");
             if (cleaned.Count > 0)
             {
-                var property = new Ical.Net.CalendarProperty("CATEGORIES");
-                foreach (var category in cleaned) property.AddValue(category);
+                CalendarProperty property = new("CATEGORIES");
+                foreach (string category in cleaned) property.AddValue(category);
                 todo.Properties.Add(property);
             }
         });
@@ -265,17 +266,17 @@ public static class TaskEdits
     private static string SetDate(string rawIcs, string name, TaskDate? value, string localTimeZone, DateTimeOffset now)
     {
         ArgumentException.ThrowIfNullOrEmpty(localTimeZone);
-        var calendar = IcsCodec.Parse(rawIcs);
-        var todo = MainTodo(calendar);
-        var existing = name == "DUE" ? todo.Due : todo.DtStart;
+        Calendar calendar = IcsCodec.Parse(rawIcs);
+        Todo todo = MainTodo(calendar);
+        CalDateTime? existing = name == "DUE" ? todo.Due : todo.DtStart;
 
         CalDateTime? written = null;
         if (value is not null)
         {
             // Same time of day as before: keep the original seconds. A zoned time keeps its zone.
-            var seconds = value.Time is { } time && existing is { HasTime: true } old && TimeOnly.FromTimeSpan(old.Value.TimeOfDay) is var t
+            int seconds = value.Time is { } time && existing is { HasTime: true } old && TimeOnly.FromTimeSpan(old.Value.TimeOfDay) is var t
                 && t.Hour == time.Hour && t.Minute == time.Minute ? t.Second : 0;
-            var zone = existing is { HasTime: true, IsUtc: false, TzId: { } keep } ? keep : localTimeZone;
+            string zone = existing is { HasTime: true, IsUtc: false, TzId: { } keep } ? keep : localTimeZone;
             written = Written(calendar, value, zone, seconds);
         }
 
@@ -305,8 +306,8 @@ public static class TaskEdits
     /// </remarks>
     public static TaskCompletion Complete(string rawIcs, DateTimeOffset now)
     {
-        var outcome = CompletionOutcome.Completed;
-        var ics = Edit(rawIcs, now, todo =>
+        CompletionOutcome outcome = CompletionOutcome.Completed;
+        string ics = Edit(rawIcs, now, todo =>
         {
             if (todo.RecurrenceRule is not null
                 && TaskRecurrence.NextOccurrence(todo, DateOnly.FromDateTime(now.DateTime)) is { } next)
@@ -354,7 +355,7 @@ public static class TaskEdits
     public static string RepairEarlyCompletion(string rawIcs, DateTimeOffset now) =>
         Edit(rawIcs, now, todo =>
         {
-            var completedOn = todo.Completed is { } done ? DateOnly.FromDateTime(done.AsUtc.Add(now.Offset)) : DateOnly.FromDateTime(now.DateTime);
+            DateOnly completedOn = todo.Completed is { } done ? DateOnly.FromDateTime(done.AsUtc.Add(now.Offset)) : DateOnly.FromDateTime(now.DateTime);
             if (TaskRecurrence.NextOccurrence(todo, completedOn) is { } next)
                 TaskRecurrence.AdvanceTo(todo, next);
             MarkOpen(todo);
@@ -385,7 +386,7 @@ public static class TaskEdits
     /// <summary>Removes every property with this name (Ical.Net's Remove(name) takes only one).</summary>
     private static void RemoveAll(Todo todo, string name)
     {
-        foreach (var property in todo.Properties.Where(p => p.Name == name).ToList()) todo.Properties.Remove(property);
+        foreach (ICalendarProperty? property in todo.Properties.Where(p => p.Name == name).ToList()) todo.Properties.Remove(property);
     }
 
     private static Todo MainTodo(Calendar calendar) =>
@@ -394,8 +395,8 @@ public static class TaskEdits
 
     private static string Edit(string rawIcs, DateTimeOffset now, Action<Todo> change)
     {
-        var calendar = IcsCodec.Parse(rawIcs);
-        var todo = MainTodo(calendar);
+        Calendar calendar = IcsCodec.Parse(rawIcs);
+        Todo todo = MainTodo(calendar);
         change(todo);
         Stamp(todo, now);
         return IcsCodec.Serialize(calendar);
@@ -410,7 +411,7 @@ public static class TaskEdits
 
     private static CalDateTime Utc(DateTimeOffset value)
     {
-        var utc = value.UtcDateTime;
+        DateTime utc = value.UtcDateTime;
         return new CalDateTime(utc.Year, utc.Month, utc.Day, utc.Hour, utc.Minute, utc.Second, "UTC");
     }
 }

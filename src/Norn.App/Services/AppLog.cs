@@ -60,7 +60,7 @@ internal sealed partial class FileLoggerProvider : ILoggerProvider
         try
         {
             Directory.CreateDirectory(folder);
-            foreach (var old in Directory.EnumerateFiles(folder, "norn-*.log"))
+            foreach (string old in Directory.EnumerateFiles(folder, "norn-*.log"))
                 if (File.GetLastWriteTimeUtc(old) < DateTime.UtcNow - KeepFor) File.Delete(old);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -77,7 +77,7 @@ internal sealed partial class FileLoggerProvider : ILoggerProvider
         {
             try
             {
-                var writer = WriterFor(DateTime.Now);
+                StreamWriter writer = WriterFor(DateTime.Now);
                 writer.WriteLine(line);
                 writer.Flush();
             }
@@ -97,10 +97,10 @@ internal sealed partial class FileLoggerProvider : ILoggerProvider
             return _writer;
         }
         _writer?.Dispose();
-        var day = now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-        for (var n = 0; ; n++)
+        string day = now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        for (int n = 0; ; n++)
         {
-            var path = Path.Combine(_folder, n == 0 ? $"norn-{day}.log" : $"norn-{day}-{n.ToString(CultureInfo.InvariantCulture)}.log");
+            string path = Path.Combine(_folder, n == 0 ? $"norn-{day}.log" : $"norn-{day}-{n.ToString(CultureInfo.InvariantCulture)}.log");
             if (File.Exists(path) && new FileInfo(path).Length >= MaxBytes) continue;
             _path = path;
             _writer = new StreamWriter(new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite), new UTF8Encoding(false));
@@ -122,7 +122,7 @@ internal sealed partial class FileLoggerProvider : ILoggerProvider
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
             ArgumentNullException.ThrowIfNull(formatter);
-            var level = logLevel switch
+            string level = logLevel switch
             {
                 LogLevel.Trace => "TRC",
                 LogLevel.Debug => "DBG",
@@ -132,7 +132,7 @@ internal sealed partial class FileLoggerProvider : ILoggerProvider
                 LogLevel.Critical => "CRT",
                 _ => "   ",
             };
-            var line = $"{DateTimeOffset.Now.ToString("yyyy-MM-ddTHH:mm:ss.fffzzz", CultureInfo.InvariantCulture)} {level} {category}: {formatter(state, exception)}";
+            string line = $"{DateTimeOffset.Now.ToString("yyyy-MM-ddTHH:mm:ss.fffzzz", CultureInfo.InvariantCulture)} {level} {category}: {formatter(state, exception)}";
             if (exception is not null) line += Environment.NewLine + exception;
             provider.Write(line);
         }
@@ -147,11 +147,11 @@ internal sealed partial class HttpLoggingHandler(ILogger logger) : DelegatingHan
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        var target = request.RequestUri is { } uri ? uri.Host + uri.AbsolutePath : "?";
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        string target = request.RequestUri is { } uri ? uri.Host + uri.AbsolutePath : "?";
         try
         {
-            var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            HttpResponseMessage response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
             if (logger.IsEnabled(LogLevel.Debug))
                 logger.Request(request.Method.Method, target, (int)response.StatusCode, (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             return response;

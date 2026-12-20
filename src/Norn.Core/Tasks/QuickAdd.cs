@@ -48,20 +48,20 @@ public static class QuickAdd
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(listNames);
-        var tokens = Tokenize(text);
-        var title = new List<string>();
-        var categories = new List<string>();
-        var reminders = new List<QuickReminder>();
+        List<Token> tokens = Tokenize(text);
+        List<string> title = new();
+        List<string> categories = new();
+        List<QuickReminder> reminders = new();
         TaskDate? due = null, start = null;
         string? rule = null, list = null;
-        var fromCompletion = false;
+        bool fromCompletion = false;
         int? priority = null;
-        var priorityGiven = false;
+        bool priorityGiven = false;
         DayOfWeek[]? ruleDays = null;
 
-        for (var i = 0; i < tokens.Count;)
+        for (int i = 0; i < tokens.Count;)
         {
-            var token = tokens[i];
+            Token token = tokens[i];
             if (token.Literal)
             {
                 title.Add(token.Text);
@@ -69,24 +69,24 @@ public static class QuickAdd
                 continue;
             }
 
-            var word = token.Text;
-            var lower = word.ToLowerInvariant();
+            string word = token.Text;
+            string lower = word.ToLowerInvariant();
 
-            if (rule is null && TryRecurrence(tokens, i, out var consumed, out var parsedRule, out var bang, out var days))
+            if (rule is null && TryRecurrence(tokens, i, out int consumed, out string? parsedRule, out bool bang, out DayOfWeek[]? days))
             {
                 (rule, fromCompletion, ruleDays) = (parsedRule, bang, days);
                 i += consumed;
                 continue;
             }
 
-            if (start is null && word.StartsWith('{') && TryBraced(tokens, i, today, out consumed, out var startDate))
+            if (start is null && word.StartsWith('{') && TryBraced(tokens, i, today, out consumed, out TaskDate? startDate))
             {
                 start = startDate;
                 i += consumed;
                 continue;
             }
 
-            if (list is null && word.Length > 1 && word[0] == '#' && TryList(tokens, i, listNames, out consumed, out var name))
+            if (list is null && word.Length > 1 && word[0] == '#' && TryList(tokens, i, listNames, out consumed, out string? name))
             {
                 list = name;
                 i += consumed;
@@ -95,7 +95,7 @@ public static class QuickAdd
 
             if (word.Length > 1 && word[0] is '%' or '@')
             {
-                var category = word[1..].TrimEnd(',', '.', ';');
+                string category = word[1..].TrimEnd(',', '.', ';');
                 if (category.Length > 0 && !categories.Contains(category, StringComparer.CurrentCultureIgnoreCase))
                     categories.Add(category);
                 i++;
@@ -118,7 +118,7 @@ public static class QuickAdd
                 continue;
             }
 
-            if (due is null && TryDate(tokens, i, today, out consumed, out var dueDate))
+            if (due is null && TryDate(tokens, i, today, out consumed, out TaskDate? dueDate))
             {
                 due = dueDate;
                 i += consumed;
@@ -148,11 +148,11 @@ public static class QuickAdd
     /// </summary>
     private static QuickReminder? TryReminder(string word)
     {
-        var rest = word[1..].ToLowerInvariant().TrimEnd(',');
+        string rest = word[1..].ToLowerInvariant().TrimEnd(',');
         if (rest.Length == 0) return new QuickReminder(0, null);
 
-        var digits = rest.TakeWhile(char.IsAsciiDigit).Count();
-        if (digits is > 0 and <= 3 && int.TryParse(rest[..digits], NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0)
+        int digits = rest.TakeWhile(char.IsAsciiDigit).Count();
+        if (digits is > 0 and <= 3 && int.TryParse(rest[..digits], NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n > 0)
         {
             long? unit = rest[digits..] switch
             {
@@ -173,15 +173,15 @@ public static class QuickAdd
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(culture);
-        var parts = new List<string>();
+        List<string> parts = new();
         if (result.Due is { } due) parts.Add("Due " + DateText(due, today, culture));
         if (result.Start is { } start && result.Start != result.Due) parts.Add("Starts " + DateText(start, today, culture));
         if (result.RecurrenceRule is { } rule)
             parts.Add(RecurrenceText.Describe(rule, culture) + (result.RepeatFromCompletion ? " after completion" : ""));
         parts.AddRange(result.Categories.Select(c => "%" + c));
         if (result.Priority is { } p) parts.Add(Tasks.Priority.Describe(Tasks.Priority.Level(p)));
-        var anchor = result.Due is not null ? "due" : result.Start is not null ? "start" : null;
-        foreach (var reminder in result.Reminders)
+        string? anchor = result.Due is not null ? "due" : result.Start is not null ? "start" : null;
+        foreach (QuickReminder reminder in result.Reminders)
         {
             if (reminder.At is { } at) parts.Add("Reminder at " + at.ToString("t", culture));
             else if (anchor is null) parts.Add("Reminder needs a date");
@@ -192,7 +192,7 @@ public static class QuickAdd
 
     private static string DateText(TaskDate date, DateOnly today, CultureInfo culture)
     {
-        var day = date.Day == today ? "Today"
+        string day = date.Day == today ? "Today"
             : date.Day == today.AddDays(1) ? "Tomorrow"
             : date.Day.ToString(date.Day.Year == today.Year ? "ddd, MMM d" : "ddd, MMM d, yyyy", culture);
         return date.Time is { } time ? $"{day}, {time.ToString("t", culture)}" : day;
@@ -205,10 +205,10 @@ public static class QuickAdd
     /// <summary>Words split on whitespace; "quoted text" is one literal token, never a keyword.</summary>
     private static List<Token> Tokenize(string text)
     {
-        var tokens = new List<Token>();
-        var current = new StringBuilder();
-        var quoted = false;
-        foreach (var c in text)
+        List<Token> tokens = new();
+        StringBuilder current = new();
+        bool quoted = false;
+        foreach (char c in text)
         {
             if (c == '"')
             {
@@ -241,11 +241,11 @@ public static class QuickAdd
     {
         consumed = 0;
         name = null;
-        foreach (var candidate in listNames.OrderByDescending(n => n.Length))
+        foreach (string? candidate in listNames.OrderByDescending(n => n.Length))
         {
-            var words = candidate.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string[] words = candidate.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (words.Length == 0 || index + words.Length > tokens.Count) continue;
-            var typed = string.Join(' ', tokens.Skip(index).Take(words.Length).Select(t => t.Text))[1..];
+            string typed = string.Join(' ', tokens.Skip(index).Take(words.Length).Select(t => t.Text))[1..];
             if (typed.Equals(candidate, StringComparison.OrdinalIgnoreCase))
             {
                 (consumed, name) = (words.Length, candidate);
@@ -262,12 +262,12 @@ public static class QuickAdd
     {
         consumed = 0;
         date = null;
-        var end = index;
+        int end = index;
         while (end < tokens.Count && !tokens[end].Text.EndsWith('}')) end++;
         if (end == tokens.Count) return false;
-        var inner = string.Join(' ', tokens.Skip(index).Take(end - index + 1).Select(t => t.Text)).Trim('{', '}');
-        var innerTokens = Tokenize(inner);
-        if (innerTokens.Count == 0 || !TryDate(innerTokens, 0, today, out var used, out date) || used != innerTokens.Count) return false;
+        string inner = string.Join(' ', tokens.Skip(index).Take(end - index + 1).Select(t => t.Text)).Trim('{', '}');
+        List<Token> innerTokens = Tokenize(inner);
+        if (innerTokens.Count == 0 || !TryDate(innerTokens, 0, today, out int used, out date) || used != innerTokens.Count) return false;
         consumed = end - index + 1;
         return true;
     }
@@ -276,9 +276,9 @@ public static class QuickAdd
     private static bool TryDate(List<Token> tokens, int index, DateOnly today, out int consumed, out TaskDate? date)
     {
         date = null;
-        if (TryDay(tokens, index, today, out consumed, out var day))
+        if (TryDay(tokens, index, today, out consumed, out DateOnly day))
         {
-            var time = TryTime(tokens, index + consumed, out var timeWords);
+            TimeOnly? time = TryTime(tokens, index + consumed, out int timeWords);
             consumed += timeWords;
             date = new TaskDate(day, time);
             return true;
@@ -296,7 +296,7 @@ public static class QuickAdd
     {
         consumed = 1;
         day = today;
-        var word = Word(tokens, index);
+        string? word = Word(tokens, index);
         if (word is null) return false;
 
         switch (word)
@@ -310,8 +310,8 @@ public static class QuickAdd
                 consumed = 2;
                 day = NextOf(today, [DayOfWeek.Monday], includeToday: false);
                 return true;
-            case "in" when int.TryParse(Word(tokens, index + 1), CultureInfo.InvariantCulture, out var n) && n is > 0 and < 1000:
-                var unit = Word(tokens, index + 2);
+            case "in" when int.TryParse(Word(tokens, index + 1), CultureInfo.InvariantCulture, out int n) && n is > 0 and < 1000:
+                string? unit = Word(tokens, index + 2);
                 consumed = 3;
                 if (unit is "day" or "days") { day = today.AddDays(n); return true; }
                 if (unit is "week" or "weeks") { day = today.AddDays(7 * n); return true; }
@@ -328,7 +328,7 @@ public static class QuickAdd
         }
 
         // 2026-12-05
-        if (DateOnly.TryParseExact(word, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var iso))
+        if (DateOnly.TryParseExact(word, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly iso))
         {
             day = iso;
             return true;
@@ -352,10 +352,10 @@ public static class QuickAdd
     private static bool TryMonthDay(DateOnly today, int month, int dayOfMonth, out DateOnly day)
     {
         day = today;
-        for (var year = today.Year; year <= today.Year + 1; year++)
+        for (int year = today.Year; year <= today.Year + 1; year++)
         {
             if (dayOfMonth > DateTime.DaysInMonth(year, month)) continue;
-            var candidate = new DateOnly(year, month, dayOfMonth);
+            DateOnly candidate = new(year, month, dayOfMonth);
             if (candidate >= today)
             {
                 day = candidate;
@@ -369,11 +369,11 @@ public static class QuickAdd
     private static TimeOnly? TryTime(List<Token> tokens, int index, out int consumed)
     {
         consumed = 0;
-        var offset = Word(tokens, index) == "at" ? 1 : 0;
-        var word = Word(tokens, index + offset);
+        int offset = Word(tokens, index) == "at" ? 1 : 0;
+        string? word = Word(tokens, index + offset);
         if (word is null) return null;
 
-        var meridiem = Word(tokens, index + offset + 1) is "am" or "pm" ? Word(tokens, index + offset + 1) : null;
+        string? meridiem = Word(tokens, index + offset + 1) is "am" or "pm" ? Word(tokens, index + offset + 1) : null;
         string digits;
         if (word.EndsWith("am", StringComparison.Ordinal) || word.EndsWith("pm", StringComparison.Ordinal))
         {
@@ -385,9 +385,9 @@ public static class QuickAdd
             digits = word;
         }
 
-        var parts = digits.Split(':');
-        if (parts.Length > 2 || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var hour)) return null;
-        var minute = 0;
+        string[] parts = digits.Split(':');
+        if (parts.Length > 2 || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int hour)) return null;
+        int minute = 0;
         if (parts.Length == 2 && (parts[1].Length != 2 || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out minute) || minute > 59))
             return null;
 
@@ -417,10 +417,10 @@ public static class QuickAdd
         rule = null;
         fromCompletion = false;
         days = null;
-        var word = Word(tokens, index);
+        string? word = Word(tokens, index);
         if (word is null) return false;
 
-        var simple = word switch { "daily" => "DAILY", "weekly" => "WEEKLY", "monthly" => "MONTHLY", "yearly" or "annually" => "YEARLY", _ => null };
+        string? simple = word switch { "daily" => "DAILY", "weekly" => "WEEKLY", "monthly" => "MONTHLY", "yearly" or "annually" => "YEARLY", _ => null };
         if (simple is not null)
         {
             (consumed, rule) = (1, "FREQ=" + simple);
@@ -429,20 +429,20 @@ public static class QuickAdd
         if (word is not ("every" or "every!")) return false;
         fromCompletion = word == "every!";
 
-        var next = index + 1;
-        var interval = 1;
+        int next = index + 1;
+        int interval = 1;
         if (Word(tokens, next) == "other")
         {
             interval = 2;
             next++;
         }
-        else if (int.TryParse(Word(tokens, next), NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n is > 1 and < 1000)
+        else if (int.TryParse(Word(tokens, next), NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n is > 1 and < 1000)
         {
             interval = n;
             next++;
         }
 
-        var unit = Word(tokens, next) switch
+        string? unit = Word(tokens, next) switch
         {
             "day" or "days" => "DAILY",
             "week" or "weeks" => "WEEKLY",
@@ -458,8 +458,8 @@ public static class QuickAdd
         }
 
         // Weekdays: "every mon", "every mon, wed and fri", "every weekday", "every weekend".
-        var picked = new List<DayOfWeek>();
-        var at = next;
+        List<DayOfWeek> picked = new();
+        int at = next;
         if (Word(tokens, at) is "weekday" or "weekdays")
         {
             picked.AddRange([DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday]);
@@ -474,7 +474,7 @@ public static class QuickAdd
         {
             while (Word(tokens, at) is { } w)
             {
-                var names = w.Split(',', StringSplitOptions.RemoveEmptyEntries);
+                string[] names = w.Split(',', StringSplitOptions.RemoveEmptyEntries);
                 if (names.Length == 0 || names.Any(name => DayOfWeekFrom(name) is null)) break;
                 picked.AddRange(names.Select(name => DayOfWeekFrom(name)!.Value));
                 at++;
@@ -484,7 +484,7 @@ public static class QuickAdd
         if (picked.Count == 0) return false;
 
         days = picked.Distinct().ToArray();
-        var byDay = string.Join(',', days.OrderBy(d => ((int)d + 6) % 7).Select(d => DayCodes[(int)d]));
+        string byDay = string.Join(',', days.OrderBy(d => ((int)d + 6) % 7).Select(d => DayCodes[(int)d]));
         consumed = at - index;
         rule = "FREQ=WEEKLY" + (interval > 1 ? $";INTERVAL={interval}" : "") + ";BYDAY=" + byDay;
         return true;
@@ -512,24 +512,24 @@ public static class QuickAdd
     {
         if (word is null) return null;
         if (word == "sept") return 9;
-        var index = Array.FindIndex(MonthNames, n => n == word || (word.Length == 3 && n.StartsWith(word, StringComparison.Ordinal)));
+        int index = Array.FindIndex(MonthNames, n => n == word || (word.Length == 3 && n.StartsWith(word, StringComparison.Ordinal)));
         return index < 0 ? null : index + 1;
     }
 
     private static int? DayNumber(string? word)
     {
         if (word is null) return null;
-        var digits = word.EndsWith("st", StringComparison.Ordinal) || word.EndsWith("nd", StringComparison.Ordinal)
+        string digits = word.EndsWith("st", StringComparison.Ordinal) || word.EndsWith("nd", StringComparison.Ordinal)
             || word.EndsWith("rd", StringComparison.Ordinal) || word.EndsWith("th", StringComparison.Ordinal) ? word[..^2] : word;
-        return int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var d) && d is >= 1 and <= 31 ? d : null;
+        return int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out int d) && d is >= 1 and <= 31 ? d : null;
     }
 
     /// <summary>The first of <paramref name="days"/> after (or on) <paramref name="from"/>.</summary>
     private static DateOnly NextOf(DateOnly from, IReadOnlyCollection<DayOfWeek> days, bool includeToday)
     {
-        for (var i = includeToday ? 0 : 1; i <= 7; i++)
+        for (int i = includeToday ? 0 : 1; i <= 7; i++)
         {
-            var candidate = from.AddDays(i);
+            DateOnly candidate = from.AddDays(i);
             if (days.Contains(candidate.DayOfWeek)) return candidate;
         }
         return from;

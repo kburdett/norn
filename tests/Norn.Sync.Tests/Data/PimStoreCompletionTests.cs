@@ -15,7 +15,7 @@ public sealed class PimStoreCompletionTests : IDisposable
     public PimStoreCompletionTests()
     {
         _store = PimStore.Open(_db.Path);
-        var account = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn", null, null);
+        StoredAccount account = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn", null, null);
         _list = _store.UpsertCollection(account.Id, "/cal/tasks/", "Tasks", null, true, false, false);
         _store.ApplyPull(_list.Id, [
             Item("g", "STATUS:NEEDS-ACTION", "DUE;VALUE=DATE:20261130", "RRULE:FREQ=WEEKLY"),
@@ -43,7 +43,7 @@ public sealed class PimStoreCompletionTests : IDisposable
     [Fact]
     public void AdvancingARecurringTaskReopensItsCompletedSubtasksAtAnyDepth()
     {
-        var outcome = _store.CompleteTask(Get("g").Id, Now);
+        CompletionOutcome outcome = _store.CompleteTask(Get("g").Id, Now);
 
         Assert.Equal(CompletionOutcome.Advanced, outcome);
         Assert.Equal("2026-12-07", IcsItemParser.Parse(Get("g").RawIcs).Task!.Due!.Value);
@@ -61,7 +61,7 @@ public sealed class PimStoreCompletionTests : IDisposable
     {
         _store.ReopenTask(Get("h").Id, Now);
 
-        var task = IcsItemParser.Parse(Get("h").RawIcs).Task!;
+        TaskFields task = IcsItemParser.Parse(Get("h").RawIcs).Task!;
         Assert.Equal("NEEDS-ACTION", task.Status);
         Assert.Null(task.CompletedUtc);
         Assert.Null(task.PercentComplete);
@@ -71,7 +71,7 @@ public sealed class PimStoreCompletionTests : IDisposable
     [Fact]
     public void TasksSayWhetherTheirListIsReadOnly()
     {
-        var shared = _store.UpsertCollection(_list.AccountId, "/cal/shared/", "Shared", null, true, false, isReadOnly: true);
+        StoredCalendar shared = _store.UpsertCollection(_list.AccountId, "/cal/shared/", "Shared", null, true, false, isReadOnly: true);
         _store.ApplyPull(shared.Id, [new ItemFromServer("/cal/shared/x.ics", "\"1\"", TestIcs.Todo("x", "x"))], [], new CollectionSyncState("t1", null));
 
         Assert.True(_store.GetTasks(shared.Id).Single().IsReadOnly);

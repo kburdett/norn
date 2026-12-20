@@ -44,7 +44,7 @@ public sealed class ReminderState
     {
         try
         {
-            var temp = FilePath + ".tmp";
+            string temp = FilePath + ".tmp";
             File.WriteAllText(temp, JsonSerializer.Serialize(this, ReminderStateJson.Default.ReminderState));
             File.Move(temp, FilePath, overwrite: true);
         }

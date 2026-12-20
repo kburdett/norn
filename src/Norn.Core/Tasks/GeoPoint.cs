@@ -53,7 +53,7 @@ public static partial class GeoInput
     {
         point = null;
         problem = GeoInputProblem.None;
-        var input = text?.Trim() ?? "";
+        string input = text?.Trim() ?? "";
         if (input.Length == 0)
         {
             problem = GeoInputProblem.Empty;
@@ -66,9 +66,9 @@ public static partial class GeoInput
         }
 
         // In links, the pin beats the view: Google's !3d…!4d is the place itself, @lat,lon the map's centre.
-        foreach (var pattern in new[] { GooglePin(), QueryPair(), GeoUri(), OsmMarker(), OsmView(), AtPair(), Decimal() })
+        foreach (Regex? pattern in new[] { GooglePin(), QueryPair(), GeoUri(), OsmMarker(), OsmView(), AtPair(), Decimal() })
         {
-            var match = pattern.Match(input);
+            Match match = pattern.Match(input);
             if (match.Success && Make(match.Groups["lat"].Value, match.Groups["lon"].Value) is { } found)
             {
                 point = found;
@@ -86,8 +86,8 @@ public static partial class GeoInput
     }
 
     private static GeoPoint? Make(string lat, string lon) =>
-        double.TryParse(lat, NumberStyles.Float, CultureInfo.InvariantCulture, out var la)
-        && double.TryParse(lon, NumberStyles.Float, CultureInfo.InvariantCulture, out var lo)
+        double.TryParse(lat, NumberStyles.Float, CultureInfo.InvariantCulture, out double la)
+        && double.TryParse(lon, NumberStyles.Float, CultureInfo.InvariantCulture, out double lo)
         && GeoPoint.IsValid(la, lo)
             ? new GeoPoint(la, lo)
             : null;
@@ -95,15 +95,15 @@ public static partial class GeoInput
     /// <summary>Degrees (with optional minutes and seconds) and N/S, E/W, in either order of the letter.</summary>
     private static GeoPoint? DegreesMinutesSeconds(string input)
     {
-        var parts = Dms().Matches(input);
+        MatchCollection parts = Dms().Matches(input);
         if (parts.Count != 2) return null;
         double? lat = null, lon = null;
         foreach (Match part in parts)
         {
-            var value = double.Parse(part.Groups["d"].Value, CultureInfo.InvariantCulture)
+            double value = double.Parse(part.Groups["d"].Value, CultureInfo.InvariantCulture)
                 + (part.Groups["m"].Success ? double.Parse(part.Groups["m"].Value, CultureInfo.InvariantCulture) / 60 : 0)
                 + (part.Groups["s"].Success ? double.Parse(part.Groups["s"].Value, CultureInfo.InvariantCulture) / 3600 : 0);
-            var hemisphere = (part.Groups["h1"].Success ? part.Groups["h1"].Value : part.Groups["h2"].Value).ToUpperInvariant();
+            string hemisphere = (part.Groups["h1"].Success ? part.Groups["h1"].Value : part.Groups["h2"].Value).ToUpperInvariant();
             switch (hemisphere)
             {
                 case "N": lat = value; break;

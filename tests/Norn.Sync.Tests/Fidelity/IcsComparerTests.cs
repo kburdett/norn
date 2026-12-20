@@ -15,15 +15,15 @@ public class IcsComparerTests
     [Fact]
     public void IdenticalTextHasNoDifferences()
     {
-        var text = Todo("SUMMARY:Same", "X-FOO;A=1:bar");
+        string text = Todo("SUMMARY:Same", "X-FOO;A=1:bar");
         Assert.Empty(Diff(text, text));
     }
 
     [Fact]
     public void IgnoresPropertyOrderFoldingAndNameCase()
     {
-        var a = Todo("SUMMARY:A long summary that gets folded", "PRIORITY:1");
-        var b = Todo("priority:1", "summary:A long summary\r\n  that gets folded");
+        string a = Todo("SUMMARY:A long summary that gets folded", "PRIORITY:1");
+        string b = Todo("priority:1", "summary:A long summary\r\n  that gets folded");
         Assert.Empty(Diff(a, b));
     }
 
@@ -95,8 +95,8 @@ public class IcsComparerTests
     [Fact]
     public void DetectsMissingComponent()
     {
-        var a = Todo("SUMMARY:s", "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-PT5M", "END:VALARM");
-        var diffs = Diff(a, Todo("SUMMARY:s"));
+        string a = Todo("SUMMARY:s", "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-PT5M", "END:VALARM");
+        List<string> diffs = Diff(a, Todo("SUMMARY:s"));
         Assert.Equal(2, diffs.Count);
         Assert.All(diffs, d => Assert.Contains("/VALARM[#1]  - ", d, StringComparison.Ordinal));
     }

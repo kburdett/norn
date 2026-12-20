@@ -47,9 +47,9 @@ public static class CalDavDiscovery
     {
         ArgumentNullException.ThrowIfNull(client);
 
-        var principal = await FindPrincipalAsync(client, cancellationToken).ConfigureAwait(false);
-        var home = await FindCalendarHomeAsync(client, principal, cancellationToken).ConfigureAwait(false);
-        var calendars = await ListCalendarsAsync(client, home, cancellationToken).ConfigureAwait(false);
+        Uri principal = await FindPrincipalAsync(client, cancellationToken).ConfigureAwait(false);
+        Uri home = await FindCalendarHomeAsync(client, principal, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<CalDavCalendar> calendars = await ListCalendarsAsync(client, home, cancellationToken).ConfigureAwait(false);
         return new CalDavDiscoveryResult(principal, home, calendars);
     }
 
@@ -59,11 +59,11 @@ public static class CalDavDiscovery
     /// </summary>
     private static async Task<Uri> FindPrincipalAsync(CalDavClient client, CancellationToken cancellationToken)
     {
-        var candidates = new[] { new Uri(client.ServerUrl, "/.well-known/caldav"), client.ServerUrl }.Distinct();
-        var tried = new List<string>();
-        foreach (var candidate in candidates)
+        IEnumerable<Uri> candidates = new[] { new Uri(client.ServerUrl, "/.well-known/caldav"), client.ServerUrl }.Distinct();
+        List<string> tried = new();
+        foreach (Uri? candidate in candidates)
         {
-            var result = await client.PropfindAsync(candidate, depth: 0, PrincipalQuery, cancellationToken).ConfigureAwait(false);
+            DavResult result = await client.PropfindAsync(candidate, depth: 0, PrincipalQuery, cancellationToken).ConfigureAwait(false);
             if (result.StatusCode == HttpStatusCode.Unauthorized)
             {
                 if (result.SentCredentials) throw AuthenticationFailed(client, result.StatusCode);
@@ -77,7 +77,7 @@ public static class CalDavDiscovery
                 continue;
             }
 
-            var principal = DavXml.ParseMultiStatus(result.Body, result.Url).Responses
+            Uri? principal = DavXml.ParseMultiStatus(result.Body, result.Url).Responses
                 .Select(r => DavXml.HrefIn(r[DavNames.CurrentUserPrincipal], result.Url))
                 .FirstOrDefault(u => u is not null);
             if (principal is not null) return principal;
@@ -91,7 +91,7 @@ public static class CalDavDiscovery
 
     private static async Task<Uri> FindCalendarHomeAsync(CalDavClient client, Uri principal, CancellationToken cancellationToken)
     {
-        var result = await client.PropfindAsync(principal, depth: 0, HomeQuery, cancellationToken).ConfigureAwait(false);
+        DavResult result = await client.PropfindAsync(principal, depth: 0, HomeQuery, cancellationToken).ConfigureAwait(false);
         EnsureMultiStatus(client, result, "reading the calendar home");
         return DavXml.ParseMultiStatus(result.Body, result.Url).Responses
             .Select(r => DavXml.HrefIn(r[DavNames.CalendarHomeSet], result.Url))
@@ -101,7 +101,7 @@ public static class CalDavDiscovery
 
     private static async Task<IReadOnlyList<CalDavCalendar>> ListCalendarsAsync(CalDavClient client, Uri home, CancellationToken cancellationToken)
     {
-        var result = await client.PropfindAsync(home, depth: 1, CalendarsQuery, cancellationToken).ConfigureAwait(false);
+        DavResult result = await client.PropfindAsync(home, depth: 1, CalendarsQuery, cancellationToken).ConfigureAwait(false);
         EnsureMultiStatus(client, result, "listing calendars");
 
         return DavXml.ParseMultiStatus(result.Body, result.Url).Responses
@@ -114,7 +114,7 @@ public static class CalDavDiscovery
     private static CalDavCalendar ToCalendar(DavResponse response)
     {
         // No supported-calendar-component-set means the collection accepts any component (RFC 4791 5.2.3).
-        var components = response[DavNames.SupportedCalendarComponentSet]?
+        HashSet<string>? components = response[DavNames.SupportedCalendarComponentSet]?
             .Elements(DavNames.Comp)
             .Select(c => (string?)c.Attribute("name"))
             .OfType<string>()
@@ -136,7 +136,7 @@ public static class CalDavDiscovery
     private static bool IsReadOnly(XElement? privilegeSet)
     {
         if (privilegeSet is null) return false;
-        var writePrivileges = new[] { DavNames.Dav + "write", DavNames.Dav + "write-content", DavNames.Dav + "all" };
+        XName[] writePrivileges = new[] { DavNames.Dav + "write", DavNames.Dav + "write-content", DavNames.Dav + "all" };
         return !privilegeSet.Elements(DavNames.Privilege)
             .SelectMany(p => p.Elements())
             .Any(p => writePrivileges.Contains(p.Name));

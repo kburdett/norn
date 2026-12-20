@@ -31,7 +31,7 @@ public class DueTextTests
     [Fact]
     public void DateOnlyTaskDueTodayIsNotOverdue()
     {
-        var due = Describe("2026-11-27");
+        DueDisplay due = Describe("2026-11-27");
         Assert.True(due.IsToday);
         Assert.False(due.IsOverdue);
         Assert.True(Describe("2026-11-26").IsOverdue);
@@ -41,14 +41,14 @@ public class DueTextTests
     public void ZonedTimeShowsInLocalTimeWithoutSeconds()
     {
         // 13:00:01 in Chicago is 14:00:01 in New York.
-        var due = Describe("2026-12-08T13:00:01", "2026-12-08T19:00:01Z");
+        DueDisplay due = Describe("2026-12-08T13:00:01", "2026-12-08T19:00:01Z");
         Assert.Equal($"Dec 8, {Time(14, 0)}", due.Text);
     }
 
     [Fact]
     public void TimedTaskEarlierTodayIsOverdue()
     {
-        var due = Describe("2026-11-27T09:00:00", "2026-11-27T14:00:00Z");
+        DueDisplay due = Describe("2026-11-27T09:00:00", "2026-11-27T14:00:00Z");
         Assert.Equal($"Today, {Time(9, 0)}", due.Text);
         Assert.True(due.IsOverdue);
         Assert.True(due.IsToday);

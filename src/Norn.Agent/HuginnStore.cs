@@ -28,7 +28,7 @@ internal sealed class HuginnStore : IDisposable
     /// </summary>
     public T Read<T>(string tool, Func<PimStore, T> read)
     {
-        var started = Stopwatch.GetTimestamp();
+        long started = Stopwatch.GetTimestamp();
         try
         {
             lock (_gate)
@@ -48,7 +48,7 @@ internal sealed class HuginnStore : IDisposable
         }
         finally
         {
-            var milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             _logger.ToolCalled(tool, milliseconds);
         }
     }

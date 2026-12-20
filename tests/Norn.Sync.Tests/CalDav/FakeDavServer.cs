@@ -22,7 +22,7 @@ internal sealed class FakeDavServer : HttpMessageHandler
     public FakeDavServer Redirect(string method, string url, string location, HttpStatusCode status = HttpStatusCode.MovedPermanently) =>
         On(method, url, _ =>
         {
-            var response = new HttpResponseMessage(status);
+            HttpResponseMessage response = new(status);
             response.Headers.Location = new Uri(location, UriKind.RelativeOrAbsolute);
             return response;
         });
@@ -38,13 +38,13 @@ internal sealed class FakeDavServer : HttpMessageHandler
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        var url = request.RequestUri!;
+        Uri url = request.RequestUri!;
         Requests.Add((
             request.Method.Method,
             url,
             request.Headers.Authorization is not null,
-            request.Headers.TryGetValues("Depth", out var depth) ? depth.Single() : null));
-        var response = _routes.TryGetValue((request.Method.Method, url.AbsoluteUri), out var respond)
+            request.Headers.TryGetValues("Depth", out IEnumerable<string>? depth) ? depth.Single() : null));
+        HttpResponseMessage response = _routes.TryGetValue((request.Method.Method, url.AbsoluteUri), out Func<HttpRequestMessage, HttpResponseMessage>? respond)
             ? respond(request)
             : new HttpResponseMessage(HttpStatusCode.NotFound);
         response.RequestMessage = request;

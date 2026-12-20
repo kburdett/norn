@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Data.Sqlite;
 
 namespace Norn.Data;
 
@@ -56,10 +57,10 @@ public sealed partial class PimStore
     {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
-        var earlier = before.ToDictionary(s => s.ItemId);
-        using var transaction = _connection.BeginTransaction();
+        Dictionary<long, ItemSnapshot> earlier = before.ToDictionary(s => s.ItemId);
+        using SqliteTransaction transaction = _connection.BeginTransaction();
         long id;
-        using (var insert = Command("""
+        using (SqliteCommand insert = Command("""
             INSERT INTO agent_activity (at, client, tool, arguments, description, undo)
             VALUES ($at, $client, $tool, $arguments, $description, $undo)
             RETURNING id
@@ -69,10 +70,10 @@ public sealed partial class PimStore
             insert.Transaction = transaction;
             id = (long)insert.ExecuteScalar()!;
         }
-        for (var i = 0; i < after.Count; i++)
+        for (int i = 0; i < after.Count; i++)
         {
-            var now = after[i];
-            earlier.TryGetValue(now.ItemId, out var was);
+            ItemSnapshot now = after[i];
+            earlier.TryGetValue(now.ItemId, out ItemSnapshot? was);
             Execute(transaction, """
                 INSERT INTO agent_activity_items (activity_id, position, item_id, uid, calendar_before, raw_before, calendar_after, raw_after)
                 VALUES ($activity, $position, $item, $uid, $calendarBefore, $rawBefore, $calendarAfter, $rawAfter)
@@ -87,12 +88,12 @@ public sealed partial class PimStore
     /// <summary>The newest agent changes first.</summary>
     public IReadOnlyList<AgentActivity> GetAgentActivity(int limit = 100)
     {
-        using var command = Command("""
+        using SqliteCommand command = Command("""
             SELECT id, at, client, tool, arguments, description, undo, undone_at, seen
             FROM agent_activity ORDER BY id DESC LIMIT $limit
             """, ("$limit", limit));
-        using var reader = command.ExecuteReader();
-        var entries = new List<AgentActivity>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<AgentActivity> entries = new();
         while (reader.Read())
         {
             entries.Add(new AgentActivity(reader.GetInt64(0), ParseTime(reader.GetString(1)), reader.GetString(2), reader.GetString(3),
@@ -109,7 +110,7 @@ public sealed partial class PimStore
     /// <summary>The activity feed was opened: every entry has been seen.</summary>
     public void MarkAgentActivitySeen()
     {
-        using var command = Command("UPDATE agent_activity SET seen = 1 WHERE seen = 0");
+        using SqliteCommand command = Command("UPDATE agent_activity SET seen = 1 WHERE seen = 0");
         command.ExecuteNonQuery();
     }
 
@@ -121,20 +122,20 @@ public sealed partial class PimStore
     /// <exception cref="InvalidOperationException">It can't be undone; the message says why.</exception>
     public void UndoAgentActivity(long activityId, DateTimeOffset now)
     {
-        var entry = GetAgentActivity(int.MaxValue).FirstOrDefault(a => a.Id == activityId)
+        AgentActivity entry = GetAgentActivity(int.MaxValue).FirstOrDefault(a => a.Id == activityId)
             ?? throw new InvalidOperationException("That change is no longer in the activity list.");
         if (entry.UndoneAt is not null) throw new InvalidOperationException("That change has already been undone.");
 
-        var items = GetAgentActivityItems(activityId);
+        List<AgentActivityItem> items = GetAgentActivityItems(activityId);
         if (entry.Undo == AgentUndo.RestoreDeleted)
         {
             UndoAgentDelete(items, now);
             MarkUndone(activityId, now);
             return;
         }
-        foreach (var item in items)
+        foreach (AgentActivityItem item in items)
         {
-            var current = ItemExists(item.ItemId) ? GetItem(item.ItemId) : null;
+            StoredItem? current = ItemExists(item.ItemId) ? GetItem(item.ItemId) : null;
             if (current is null || current.LocalState == "deleted")
             {
                 if (entry.Undo == AgentUndo.DeleteCreated) continue; // already gone: nothing to undo
@@ -153,7 +154,7 @@ public sealed partial class PimStore
                 UndoMove(items.Where(i => i.CalendarBefore is not null).Select(i => new ItemSnapshot(i.ItemId, i.CalendarBefore!.Value, i.Uid, i.RawBefore ?? i.RawAfter)));
                 break;
             case AgentUndo.DeleteCreated:
-                foreach (var item in items.Where(i => ItemExists(i.ItemId) && GetItem(i.ItemId).LocalState != "deleted"))
+                foreach (AgentActivityItem? item in items.Where(i => ItemExists(i.ItemId) && GetItem(i.ItemId).LocalState != "deleted"))
                 {
                     if (CountSubtasks(item.ItemId) > 0)
                         throw new InvalidOperationException($"{Title(item.RawAfter)} has subtasks now, so it isn't deleted. Delete it yourself if you want it gone.");
@@ -170,15 +171,15 @@ public sealed partial class PimStore
     /// </summary>
     private void UndoAgentDelete(List<AgentActivityItem> items, DateTimeOffset now)
     {
-        var lists = GetTaskLists().ToDictionary(l => l.Id);
-        foreach (var item in items)
+        Dictionary<long, TaskListSummary> lists = GetTaskLists().ToDictionary(l => l.Id);
+        foreach (AgentActivityItem item in items)
         {
-            var current = ItemExists(item.ItemId) ? GetItem(item.ItemId) : null;
-            var back = current is not null ? current.LocalState != "deleted"
+            StoredItem? current = ItemExists(item.ItemId) ? GetItem(item.ItemId) : null;
+            bool back = current is not null ? current.LocalState != "deleted"
                 : item.Uid is { } uid && FindItemsByUid(uid).Any(i => i.LocalState != "deleted");
             if (back) throw new InvalidOperationException($"{Title(item.RawAfter)} is back already, so there's nothing to undo.");
-            var listId = item.CalendarBefore ?? item.CalendarAfter;
-            if (!lists.TryGetValue(listId, out var list))
+            long listId = item.CalendarBefore ?? item.CalendarAfter;
+            if (!lists.TryGetValue(listId, out TaskListSummary? list))
                 throw new InvalidOperationException($"The list {Title(item.RawAfter)} was in is gone, so it can't be put back.");
             if (list.IsReadOnly)
                 throw new InvalidOperationException($"“{list.Name}” is read-only now, so {Title(item.RawAfter)} can't be put back.");
@@ -188,7 +189,7 @@ public sealed partial class PimStore
 
     private void MarkUndone(long activityId, DateTimeOffset now)
     {
-        using var command = Command("UPDATE agent_activity SET undone_at = $at, seen = 1 WHERE id = $id", ("$at", Format(now)), ("$id", activityId));
+        using SqliteCommand command = Command("UPDATE agent_activity SET undone_at = $at, seen = 1 WHERE id = $id", ("$at", Format(now)), ("$id", activityId));
         command.ExecuteNonQuery();
     }
 
@@ -199,18 +200,18 @@ public sealed partial class PimStore
     /// </summary>
     public string? WhyAgentCannot(long itemId, AgentChange change, long? targetListId = null)
     {
-        var item = GetItem(itemId);
+        StoredItem item = GetItem(itemId);
         List<StoredItem> affected = change == AgentChange.Edit || item.Uid is null ? [item]
             : [item, .. Descendants(item.CalendarId, item.Uid, completedOnly: false).Select(d => GetItem(d.Id))];
-        var source = GetCalendarById(item.CalendarId);
+        StoredCalendar source = GetCalendarById(item.CalendarId);
         if (source.IsReadOnly) return $"{Title(item.RawIcs)} is in “{source.DisplayName ?? source.Href}”, which is read-only.";
         if (change == AgentChange.Move && targetListId is { } targetId)
         {
-            var target = GetCalendarById(targetId);
+            StoredCalendar target = GetCalendarById(targetId);
             if (target.IsReadOnly) return $"“{target.DisplayName ?? target.Href}” is read-only.";
             if (target.AccountId != source.AccountId) return $"{Title(item.RawIcs)} is in another account; tasks can only move between lists of the same account.";
         }
-        foreach (var each in affected)
+        foreach (StoredItem each in affected)
         {
             if (each.LocalState == "deleted") return $"{Title(each.RawIcs)} has been deleted.";
             if (each.LocalState == "conflict") return $"{Title(each.RawIcs)} has a conflict with the server's version; the user needs to resolve it in Norn first.";
@@ -224,12 +225,12 @@ public sealed partial class PimStore
 
     private List<AgentActivityItem> GetAgentActivityItems(long activityId)
     {
-        using var command = Command("""
+        using SqliteCommand command = Command("""
             SELECT item_id, uid, calendar_before, raw_before, calendar_after, raw_after
             FROM agent_activity_items WHERE activity_id = $id ORDER BY position
             """, ("$id", activityId));
-        using var reader = command.ExecuteReader();
-        var items = new List<AgentActivityItem>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<AgentActivityItem> items = new();
         while (reader.Read())
         {
             items.Add(new AgentActivityItem(reader.GetInt64(0), NullableString(reader, 1),

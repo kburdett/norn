@@ -10,17 +10,17 @@ public class FidelityTests
 
     public static TheoryData<string> InputNames()
     {
-        var data = new TheoryData<string>();
-        foreach (var input in Inputs) data.Add(input.Name);
+        TheoryData<string> data = new();
+        foreach (FidelityInput input in Inputs) data.Add(input.Name);
         return data;
     }
 
     public static TheoryData<string, string> InputsAndEdits()
     {
-        var data = new TheoryData<string, string>();
-        foreach (var input in Inputs)
+        TheoryData<string, string> data = new();
+        foreach (FidelityInput input in Inputs)
         {
-            foreach (var edit in TodoEdits.All) data.Add(input.Name, edit.Name);
+            foreach (TodoEdit edit in TodoEdits.All) data.Add(input.Name, edit.Name);
         }
         return data;
     }

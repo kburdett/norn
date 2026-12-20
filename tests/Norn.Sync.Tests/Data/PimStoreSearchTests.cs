@@ -12,7 +12,7 @@ public sealed class PimStoreSearchTests : IDisposable
     public PimStoreSearchTests()
     {
         _store = PimStore.Open(_db.Path);
-        var account = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn", null, null);
+        StoredAccount account = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn", null, null);
         _list = _store.UpsertCollection(account.Id, "/cal/tasks/", "Tasks", null, true, false, false);
         Pull(
             Item("bill", "Pay water bill", "DESCRIPTION:Before the 15th", "CATEGORIES:Household"),
@@ -122,10 +122,10 @@ public sealed class PimStoreSearchTests : IDisposable
     {
         // Roll the database back to schema 2 (no index), as the sync harness's database is.
         _store.Dispose();
-        using (var connection = new SqliteConnection($"Data Source={_db.Path};Pooling=False"))
+        using (SqliteConnection connection = new($"Data Source={_db.Path};Pooling=False"))
         {
             connection.Open();
-            using var command = connection.CreateCommand();
+            using SqliteCommand command = connection.CreateCommand();
             command.CommandText = """
                 DROP TRIGGER tasks_fts_insert; DROP TRIGGER tasks_fts_delete; DROP TRIGGER tasks_fts_update;
                 DROP TABLE tasks_fts;

@@ -17,9 +17,9 @@ public class TaskEditsTests
     [Fact]
     public void NewTaskIsAParseableNeedsActionTaskFromNorn()
     {
-        var ics = TaskEdits.NewTask("new@norn.invalid", "Pay water bill", Now);
+        string ics = TaskEdits.NewTask("new@norn.invalid", "Pay water bill", Now);
 
-        var item = IcsItemParser.Parse(ics);
+        ParsedItem item = IcsItemParser.Parse(ics);
         Assert.Equal("new@norn.invalid", item.Uid);
         Assert.Equal("Pay water bill", item.Task!.Summary);
         Assert.Equal("NEEDS-ACTION", item.Task.Status);
@@ -30,7 +30,7 @@ public class TaskEditsTests
     [Fact]
     public void RenameChangesTheTitleAndBumpsSequenceAndTimestamps()
     {
-        var ics = TaskEdits.Rename(Existing(), "New title", Now);
+        string ics = TaskEdits.Rename(Existing(), "New title", Now);
 
         Assert.Equal("New title", Task(ics).Summary);
         Assert.Contains("SEQUENCE:4", ics, StringComparison.Ordinal);
@@ -41,7 +41,7 @@ public class TaskEditsTests
     [Fact]
     public void EditsKeepOtherClientsPropertiesAndProductId()
     {
-        var ics = TaskEdits.Rename(Existing(), "New title", Now);
+        string ics = TaskEdits.Rename(Existing(), "New title", Now);
 
         Assert.Contains("X-TASKS-ORG:keep", ics, StringComparison.Ordinal);
         Assert.Contains("PRODID:-//Tasks.org//EN", ics, StringComparison.Ordinal);
@@ -50,7 +50,7 @@ public class TaskEditsTests
     [Fact]
     public void CompleteSetsStatusCompletedTimeAndPercent()
     {
-        var task = Task(TaskEdits.Complete(Existing(), Now).Ics);
+        TaskFields task = Task(TaskEdits.Complete(Existing(), Now).Ics);
 
         Assert.Equal("COMPLETED", task.Status);
         Assert.Equal("2026-11-28T12:30:45Z", task.CompletedUtc);

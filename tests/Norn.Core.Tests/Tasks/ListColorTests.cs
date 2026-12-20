@@ -24,15 +24,15 @@ public class ListColorTests
     [Fact]
     public void AReadableColorIsLeftAlone()
     {
-        var yellow = new Rgba(0xFA, 0xCC, 0x15, 0xFF);
+        Rgba yellow = new(0xFA, 0xCC, 0x15, 0xFF);
         Assert.Equal(yellow, ListColor.ReadableOn(yellow, Dark));
     }
 
     [Fact]
     public void ADarkListColorIsLightenedOnADarkBackgroundUntilReadable()
     {
-        var teal = ListColor.Parse("#4D7071")!.Value; // the test server's list color
-        var shown = ListColor.ReadableOn(teal, Dark);
+        Rgba teal = ListColor.Parse("#4D7071")!.Value; // the test server's list color
+        Rgba shown = ListColor.ReadableOn(teal, Dark);
 
         Assert.True(ListColor.Contrast(shown, Dark) >= ListColor.ReadableContrast);
         Assert.True(shown.G > teal.G && shown.G >= shown.R); // lighter, still greenish
@@ -41,8 +41,8 @@ public class ListColorTests
     [Fact]
     public void ALightListColorIsDarkenedOnALightBackground()
     {
-        var pale = new Rgba(0xFA, 0xCC, 0x15, 0xFF);
-        var shown = ListColor.ReadableOn(pale, Light);
+        Rgba pale = new(0xFA, 0xCC, 0x15, 0xFF);
+        Rgba shown = ListColor.ReadableOn(pale, Light);
 
         Assert.True(ListColor.Contrast(shown, Light) >= ListColor.ReadableContrast);
         Assert.True(shown.R < pale.R);

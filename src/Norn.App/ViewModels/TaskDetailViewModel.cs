@@ -40,7 +40,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
             : detail.ParseError is not null ? $"Norn couldn't read this task: {detail.ParseError}"
             : "";
 
-        var task = detail.Task;
+        TaskFields? task = detail.Task;
         _title = task?.Summary ?? "";
         _description = (task?.Description ?? "").Replace("\r\n", "\n", StringComparison.Ordinal);
         _categories = task is null ? "" : string.Join(", ", task.Categories);
@@ -77,7 +77,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     public string DescribeReminder(TaskAlarm reminder)
     {
         ArgumentNullException.ThrowIfNull(reminder);
-        var text = ReminderText.Describe(reminder, TimeZoneInfo.Local, Today, _culture);
+        string text = ReminderText.Describe(reminder, TimeZoneInfo.Local, Today, _culture);
         return reminder.Related switch
         {
             "END" when _due is null => text + " (no due date)",
@@ -100,15 +100,15 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     /// <summary>A reminder at a set time: <paramref name="day"/> and <paramref name="time"/> on this computer's clock.</summary>
     public Task AddReminderAtAsync(DateOnly day, TimeOnly time)
     {
-        var wall = day.ToDateTime(time);
+        DateTime wall = day.ToDateTime(time);
         if (TimeZoneInfo.Local.IsInvalidTime(wall)) wall = wall.AddHours(1); // skipped by a daylight saving change
-        var utc = TimeZoneInfo.ConvertTimeToUtc(wall, TimeZoneInfo.Local);
+        DateTime utc = TimeZoneInfo.ConvertTimeToUtc(wall, TimeZoneInfo.Local);
         return AddReminderAsync(new TaskAlarm(null, null, utc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture), "DISPLAY"));
     }
 
     public Task RemoveReminderAsync(TaskAlarm reminder)
     {
-        var list = Reminders.ToList();
+        List<TaskAlarm> list = Reminders.ToList();
         return list.Remove(reminder) ? SetRemindersAsync(list) : Task.CompletedTask;
     }
 
@@ -148,7 +148,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     /// <summary>What the location box would save, as it's typed: the coordinates, or why it can't be read.</summary>
     public static (GeoPoint? Point, string Message) ReadLocation(string text)
     {
-        if (GeoInput.TryParse(text, out var point, out var problem)) return (point, point!.ToString());
+        if (GeoInput.TryParse(text, out GeoPoint? point, out GeoInputProblem problem)) return (point, point!.ToString());
         return (null, problem switch
         {
             GeoInputProblem.Empty => "Paste coordinates or a link from a map.",
@@ -171,7 +171,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     {
         // Compared as saved (six decimals), so pasting the same place again changes nothing.
         static GeoPoint? Rounded(GeoPoint? p) => p is null ? null : new GeoPoint(Math.Round(p.Latitude, 6), Math.Round(p.Longitude, 6));
-        var value = Rounded(point);
+        GeoPoint? value = Rounded(point);
         if (value == Rounded(Geo)) return;
         Geo = value;
         await _save(ItemId, (raw, now) => TaskEdits.SetGeo(raw, value, now));
@@ -248,7 +248,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
 
         if (blocked is null) return;
         HasBlockedConflict = true;
-        var gone = blocked.ServerIcs is null;
+        bool gone = blocked.ServerIcs is null;
         (BlockedTitle, BlockedMessage, KeepMineLabel, UseServerLabel, CanUseServer) = (blocked.Operation, gone) switch
         {
             ("create" or "update", true) => ("Deleted on the server",
@@ -317,7 +317,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     private string DateLabel(DateTimeOffset? date, TimeSpan? time)
     {
         if (date is not { } d) return "None";
-        var day = d.Date.Year == DateTime.Today.Year ? d.ToString("ddd, MMM d", _culture) : d.ToString("ddd, MMM d, yyyy", _culture);
+        string day = d.Date.Year == DateTime.Today.Year ? d.ToString("ddd, MMM d", _culture) : d.ToString("ddd, MMM d, yyyy", _culture);
         return time is { } t ? $"{day}, {DateTime.Today.Add(t).ToString("t", _culture)}" : day;
     }
 
@@ -338,7 +338,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
 
     public async Task CommitTitleAsync(string text)
     {
-        var title = text.Trim();
+        string title = text.Trim();
         if (title.Length == 0)
         {
             Title = _title; // a task needs a title: put the old one back
@@ -378,9 +378,9 @@ public sealed partial class TaskDetailViewModel : ObservableObject
 
     public async Task CommitCategoriesAsync(string text)
     {
-        var list = text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        List<string> list = text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Distinct(StringComparer.CurrentCultureIgnoreCase).ToList();
-        var normalized = string.Join(", ", list);
+        string normalized = string.Join(", ", list);
         Categories = normalized;
         if (normalized == _categories) return;
         _categories = normalized;
@@ -394,7 +394,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         if (level is < Priority.None or > Priority.High || level == _priorityLevel) return;
         _priorityLevel = level;
         PriorityLevel = level;
-        var priority = Priority.ToRfc(level);
+        int? priority = Priority.ToRfc(level);
         await _save(ItemId, (raw, now) => TaskEdits.SetPriority(raw, priority, now));
     }
 
@@ -442,7 +442,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
 
     private async Task CommitDueAsync(DateTimeOffset? date, TimeSpan? time)
     {
-        var due = FromPickers(date, time);
+        TaskDate? due = FromPickers(date, time);
         if (due != _due && StartsAfter(_start, due))
         {
             Problem = "The due date can't be before the start date.";
@@ -460,7 +460,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
 
     private async Task CommitStartAsync(DateTimeOffset? date, TimeSpan? time)
     {
-        var start = FromPickers(date, time);
+        TaskDate? start = FromPickers(date, time);
         if (start != _start && StartsAfter(start, _due))
         {
             Problem = "The start date can't be after the due date.";
@@ -495,15 +495,15 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     private static TaskDate? ToTaskDate(IcsDateValue? value)
     {
         if (value is null || value.Value.Length < 10) return null;
-        if (!DateOnly.TryParseExact(value.Value[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return null;
+        if (!DateOnly.TryParseExact(value.Value[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly day)) return null;
         if (value.IsDateOnly) return new TaskDate(day);
-        if (value.Value.Length < 16 || !TimeOnly.TryParseExact(value.Value[11..16], "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
+        if (value.Value.Length < 16 || !TimeOnly.TryParseExact(value.Value[11..16], "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out TimeOnly time))
             return new TaskDate(day);
 
         // A UTC time ("...Z") is shown in local time.
-        if (value.Value.EndsWith('Z') && DateTimeOffset.TryParse(value.Value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var utc))
+        if (value.Value.EndsWith('Z') && DateTimeOffset.TryParse(value.Value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset utc))
         {
-            var local = utc.ToLocalTime();
+            DateTimeOffset local = utc.ToLocalTime();
             return new TaskDate(DateOnly.FromDateTime(local.DateTime), new TimeOnly(local.Hour, local.Minute));
         }
         return new TaskDate(day, time);

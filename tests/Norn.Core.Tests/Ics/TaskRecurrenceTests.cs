@@ -27,7 +27,7 @@ public class TaskRecurrenceTests
     [Fact]
     public void CaseAWeeklyAdvancesOneWeekAndStaysOpen()
     {
-        var done = Complete(Task("DTSTART;VALUE=DATE:20261130", "DUE;VALUE=DATE:20261130", "RRULE:FREQ=WEEKLY", "X-NORN-TEST:keep-me"));
+        TaskCompletion done = Complete(Task("DTSTART;VALUE=DATE:20261130", "DUE;VALUE=DATE:20261130", "RRULE:FREQ=WEEKLY", "X-NORN-TEST:keep-me"));
 
         Assert.Equal(CompletionOutcome.Advanced, done.Outcome);
         Assert.Equal("DTSTART;VALUE=DATE:20261207", Line(done.Ics, "DTSTART"));
@@ -43,7 +43,7 @@ public class TaskRecurrenceTests
     [Fact]
     public void CaseBRepeatAfterCompletionCountsFromTheCompletionDay()
     {
-        var done = Complete(Task("DTSTART;VALUE=DATE:20261128", "DUE;VALUE=DATE:20261128", "RRULE:FREQ=DAILY;INTERVAL=3",
+        TaskCompletion done = Complete(Task("DTSTART;VALUE=DATE:20261128", "DUE;VALUE=DATE:20261128", "RRULE:FREQ=DAILY;INTERVAL=3",
             $"{TaskRecurrence.RepeatFromProperty}:COMPLETION"));
 
         // Completed Nov 27 (a day early): Nov 30, not Dec 1.
@@ -54,7 +54,7 @@ public class TaskRecurrenceTests
     [Fact]
     public void CaseBWithoutTheMarkerCountsFromTheDueDate()
     {
-        var done = Complete(Task("DTSTART;VALUE=DATE:20261128", "DUE;VALUE=DATE:20261128", "RRULE:FREQ=DAILY;INTERVAL=3"));
+        TaskCompletion done = Complete(Task("DTSTART;VALUE=DATE:20261128", "DUE;VALUE=DATE:20261128", "RRULE:FREQ=DAILY;INTERVAL=3"));
         Assert.Equal("DUE;VALUE=DATE:20261201", Line(done.Ics, "DUE"));
     }
 
@@ -62,15 +62,15 @@ public class TaskRecurrenceTests
     public void CaseBRepeatAfterCompletionUsesTheLocalDay()
     {
         // 9 pm Nov 27 in New York is Nov 28 in UTC; the local day is what counts.
-        var lateEvening = new DateTimeOffset(2026, 11, 27, 21, 0, 0, TimeSpan.FromHours(-5));
-        var done = Complete(Task("DUE;VALUE=DATE:20261128", "RRULE:FREQ=DAILY;INTERVAL=3", $"{TaskRecurrence.RepeatFromProperty}:COMPLETION"), lateEvening);
+        DateTimeOffset lateEvening = new(2026, 11, 27, 21, 0, 0, TimeSpan.FromHours(-5));
+        TaskCompletion done = Complete(Task("DUE;VALUE=DATE:20261128", "RRULE:FREQ=DAILY;INTERVAL=3", $"{TaskRecurrence.RepeatFromProperty}:COMPLETION"), lateEvening);
         Assert.Equal("DUE;VALUE=DATE:20261130", Line(done.Ics, "DUE"));
     }
 
     [Fact]
     public void CaseCSecondTuesdayMonthlyInATimeZone()
     {
-        var done = Complete(Task("DTSTART;TZID=America/New_York:20261208T130000", "DUE;TZID=America/New_York:20261208T130000",
+        TaskCompletion done = Complete(Task("DTSTART;TZID=America/New_York:20261208T130000", "DUE;TZID=America/New_York:20261208T130000",
             "RRULE:FREQ=MONTHLY;BYDAY=2TU"));
 
         // Tasks.org wrote DUE as 13:00:01 (its "has a time" marker); Norn keeps seconds as written.
@@ -82,7 +82,7 @@ public class TaskRecurrenceTests
     public void CaseCKeepsTasksOrgSeconds()
     {
         // Tasks.org's own output from C, completed again.
-        var done = Complete(Task("DTSTART;TZID=America/New_York:20270112T130000", "DUE;TZID=America/New_York:20270112T130001",
+        TaskCompletion done = Complete(Task("DTSTART;TZID=America/New_York:20270112T130000", "DUE;TZID=America/New_York:20270112T130001",
             "RRULE:FREQ=MONTHLY;BYDAY=2TU"));
 
         Assert.Equal("DTSTART;TZID=America/New_York:20270209T130000", Line(done.Ics, "DTSTART"));
@@ -92,7 +92,7 @@ public class TaskRecurrenceTests
     [Fact]
     public void CaseDStartKeepsItsDistanceFromDue()
     {
-        var done = Complete(Task("DTSTART;VALUE=DATE:20261201", "DUE;VALUE=DATE:20261204", "RRULE:FREQ=WEEKLY"));
+        TaskCompletion done = Complete(Task("DTSTART;VALUE=DATE:20261201", "DUE;VALUE=DATE:20261204", "RRULE:FREQ=WEEKLY"));
 
         Assert.Equal("DTSTART;VALUE=DATE:20261208", Line(done.Ics, "DTSTART"));
         Assert.Equal("DUE;VALUE=DATE:20261211", Line(done.Ics, "DUE"));
@@ -101,18 +101,18 @@ public class TaskRecurrenceTests
     [Fact]
     public void CaseECountIsDecrementedThenTheLastOccurrenceCompletesTheSeries()
     {
-        var first = Complete(Task("DTSTART;VALUE=DATE:20261128", "DUE;VALUE=DATE:20261128", "RRULE:FREQ=DAILY;COUNT=3"));
+        TaskCompletion first = Complete(Task("DTSTART;VALUE=DATE:20261128", "DUE;VALUE=DATE:20261128", "RRULE:FREQ=DAILY;COUNT=3"));
         Assert.Equal(CompletionOutcome.Advanced, first.Outcome);
         Assert.Equal("DUE;VALUE=DATE:20261129", Line(first.Ics, "DUE"));
         Assert.Equal("RRULE:FREQ=DAILY;COUNT=2", Line(first.Ics, "RRULE"));
 
-        var second = Complete(first.Ics);
+        TaskCompletion second = Complete(first.Ics);
         Assert.Equal(CompletionOutcome.Advanced, second.Outcome);
         Assert.Equal("DUE;VALUE=DATE:20261130", Line(second.Ics, "DUE"));
         Assert.Equal("RRULE:FREQ=DAILY;COUNT=1", Line(second.Ics, "RRULE"));
 
         // Round 2: dates and COUNT=1 stay; the series is completed.
-        var last = Complete(second.Ics);
+        TaskCompletion last = Complete(second.Ics);
         Assert.Equal(CompletionOutcome.SeriesCompleted, last.Outcome);
         Assert.Equal("DTSTART;VALUE=DATE:20261130", Line(last.Ics, "DTSTART"));
         Assert.Equal("DUE;VALUE=DATE:20261130", Line(last.Ics, "DUE"));
@@ -125,18 +125,18 @@ public class TaskRecurrenceTests
     [Fact]
     public void CaseFUntilNeverChangesAndTheLastOccurrenceCompletesTheSeries()
     {
-        var ics = Task("DTSTART;VALUE=DATE:20261129", "DUE;VALUE=DATE:20261129", "RRULE:FREQ=WEEKLY;UNTIL=20261231");
+        string ics = Task("DTSTART;VALUE=DATE:20261129", "DUE;VALUE=DATE:20261129", "RRULE:FREQ=WEEKLY;UNTIL=20261231");
         string[] expected = ["20261206", "20261213", "20261220", "20261227"];
-        foreach (var day in expected)
+        foreach (string day in expected)
         {
-            var step = Complete(ics);
+            TaskCompletion step = Complete(ics);
             Assert.Equal(CompletionOutcome.Advanced, step.Outcome);
             Assert.Equal($"DUE;VALUE=DATE:{day}", Line(step.Ics, "DUE"));
             Assert.Equal("RRULE:FREQ=WEEKLY;UNTIL=20261231", Line(step.Ics, "RRULE"));
             ics = step.Ics;
         }
 
-        var last = Complete(ics);
+        TaskCompletion last = Complete(ics);
         Assert.Equal(CompletionOutcome.SeriesCompleted, last.Outcome);
         Assert.Equal("DUE;VALUE=DATE:20261227", Line(last.Ics, "DUE"));
         Assert.Equal("RRULE:FREQ=WEEKLY;UNTIL=20261231", Line(last.Ics, "RRULE"));
@@ -146,7 +146,7 @@ public class TaskRecurrenceTests
     [Fact]
     public void CaseITimedWeeklyKeepsItsReminder()
     {
-        var done = Complete(Task("DTSTART;TZID=America/New_York:20261202T090000", "DUE;TZID=America/New_York:20261202T090000",
+        TaskCompletion done = Complete(Task("DTSTART;TZID=America/New_York:20261202T090000", "DUE;TZID=America/New_York:20261202T090000",
             "RRULE:FREQ=WEEKLY", "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Reminder", "TRIGGER;RELATED=END:-PT30M", "END:VALARM"));
 
         Assert.Equal("DUE;TZID=America/New_York:20261209T090000", Line(done.Ics, "DUE"));
@@ -157,14 +157,14 @@ public class TaskRecurrenceTests
     public void TimedAcrossDaylightSavingKeepsTheLocalTime()
     {
         // Nov 1, 2026 is the end of daylight saving in New York.
-        var done = Complete(Task("DUE;TZID=America/New_York:20261029T090000", "RRULE:FREQ=WEEKLY"));
+        TaskCompletion done = Complete(Task("DUE;TZID=America/New_York:20261029T090000", "RRULE:FREQ=WEEKLY"));
         Assert.Equal("DUE;TZID=America/New_York:20261105T090000", Line(done.Ics, "DUE"));
     }
 
     [Fact]
     public void WithoutADueDateTheStartDateIsTheAnchor()
     {
-        var done = Complete(Task("DTSTART;VALUE=DATE:20261130", "RRULE:FREQ=WEEKLY"));
+        TaskCompletion done = Complete(Task("DTSTART;VALUE=DATE:20261130", "RRULE:FREQ=WEEKLY"));
         Assert.Equal("DTSTART;VALUE=DATE:20261207", Line(done.Ics, "DTSTART"));
         Assert.Null(Line(done.Ics, "DUE"));
     }
@@ -172,7 +172,7 @@ public class TaskRecurrenceTests
     [Fact]
     public void ExcludedDatesAreSkipped()
     {
-        var done = Complete(Task("DTSTART;VALUE=DATE:20261130", "DUE;VALUE=DATE:20261130", "RRULE:FREQ=WEEKLY", "EXDATE;VALUE=DATE:20261207"));
+        TaskCompletion done = Complete(Task("DTSTART;VALUE=DATE:20261130", "DUE;VALUE=DATE:20261130", "RRULE:FREQ=WEEKLY", "EXDATE;VALUE=DATE:20261207"));
         Assert.Equal("DUE;VALUE=DATE:20261214", Line(done.Ics, "DUE"));
     }
 
@@ -180,7 +180,7 @@ public class TaskRecurrenceTests
     public void ExcludedDatesFollowTheStartWhenItDiffersFromDue()
     {
         // EXDATE names the instance by its DTSTART (Dec 8), whose due date is Dec 11.
-        var done = Complete(Task("DTSTART;VALUE=DATE:20261201", "DUE;VALUE=DATE:20261204", "RRULE:FREQ=WEEKLY", "EXDATE;VALUE=DATE:20261208"));
+        TaskCompletion done = Complete(Task("DTSTART;VALUE=DATE:20261201", "DUE;VALUE=DATE:20261204", "RRULE:FREQ=WEEKLY", "EXDATE;VALUE=DATE:20261208"));
         Assert.Equal("DTSTART;VALUE=DATE:20261215", Line(done.Ics, "DTSTART"));
         Assert.Equal("DUE;VALUE=DATE:20261218", Line(done.Ics, "DUE"));
     }
@@ -188,7 +188,7 @@ public class TaskRecurrenceTests
     [Fact]
     public void RecurringWithoutAnyDateCompletesLikeAOneOff()
     {
-        var done = Complete(Task("RRULE:FREQ=WEEKLY"));
+        TaskCompletion done = Complete(Task("RRULE:FREQ=WEEKLY"));
         Assert.Equal(CompletionOutcome.SeriesCompleted, done.Outcome);
         Assert.Equal("STATUS:COMPLETED", Line(done.Ics, "STATUS"));
     }
@@ -196,7 +196,7 @@ public class TaskRecurrenceTests
     [Fact]
     public void CaseJOneOffTaskIsCompleted()
     {
-        var done = Complete(Task("DUE;VALUE=DATE:20261203"));
+        TaskCompletion done = Complete(Task("DUE;VALUE=DATE:20261203"));
         Assert.Equal(CompletionOutcome.Completed, done.Outcome);
         Assert.Equal("STATUS:COMPLETED", Line(done.Ics, "STATUS"));
         Assert.Equal("DUE;VALUE=DATE:20261203", Line(done.Ics, "DUE"));
@@ -205,7 +205,7 @@ public class TaskRecurrenceTests
     [Fact]
     public void CompleteForeverEndsTheRuleAtTheCurrentOccurrence()
     {
-        var ics = TaskEdits.CompleteForever(Task("DTSTART;VALUE=DATE:20261128", "DUE;VALUE=DATE:20261130", "RRULE:FREQ=DAILY;COUNT=5"), RoundOne);
+        string ics = TaskEdits.CompleteForever(Task("DTSTART;VALUE=DATE:20261128", "DUE;VALUE=DATE:20261130", "RRULE:FREQ=DAILY;COUNT=5"), RoundOne);
 
         Assert.Equal("RRULE:FREQ=DAILY;UNTIL=20261130", Line(ics, "RRULE"));
         Assert.Equal("DUE;VALUE=DATE:20261130", Line(ics, "DUE"));
@@ -216,7 +216,7 @@ public class TaskRecurrenceTests
     [Fact]
     public void CompleteForeverOnATimedTaskUsesUtcUntil()
     {
-        var ics = TaskEdits.CompleteForever(Task("DUE;TZID=America/New_York:20261208T130000", "RRULE:FREQ=MONTHLY;BYDAY=2TU"), RoundOne);
+        string ics = TaskEdits.CompleteForever(Task("DUE;TZID=America/New_York:20261208T130000", "RRULE:FREQ=MONTHLY;BYDAY=2TU"), RoundOne);
         Assert.Equal("RRULE:FREQ=MONTHLY;UNTIL=20261208T180000Z;BYDAY=2TU", Line(ics, "RRULE"));
     }
 
@@ -224,13 +224,13 @@ public class TaskRecurrenceTests
     public void CaseKThunderbirdCompletionIsASeriesCompletedEarly()
     {
         // Task K after Thunderbird ticked it off (round-1/03-thunderbird.ics): no dates moved.
-        var thunderbird = Task("DTSTART;TZID=America/New_York:20261208T130000", "DUE;TZID=America/New_York:20261208T130000",
+        string thunderbird = Task("DTSTART;TZID=America/New_York:20261208T130000", "DUE;TZID=America/New_York:20261208T130000",
             "RRULE:FREQ=MONTHLY;BYDAY=2TU", "COMPLETED:20261127T201500Z", "PERCENT-COMPLETE:100", "X-MOZ-GENERATION:1")
             .Replace("STATUS:NEEDS-ACTION", "STATUS:COMPLETED", StringComparison.Ordinal);
 
         Assert.True(TaskEdits.IsSeriesCompletedEarly(thunderbird));
 
-        var repaired = TaskEdits.RepairEarlyCompletion(thunderbird, RoundOne);
+        string repaired = TaskEdits.RepairEarlyCompletion(thunderbird, RoundOne);
         Assert.Equal("DUE;TZID=America/New_York:20270112T130000", Line(repaired, "DUE"));
         Assert.Equal("STATUS:NEEDS-ACTION", Line(repaired, "STATUS"));
         Assert.Null(Line(repaired, "COMPLETED"));
@@ -241,7 +241,7 @@ public class TaskRecurrenceTests
     [Fact]
     public void ACompletedSeriesWithNothingLeftIsNotEarly()
     {
-        var finished = Task("DUE;VALUE=DATE:20261227", "RRULE:FREQ=WEEKLY;UNTIL=20261231")
+        string finished = Task("DUE;VALUE=DATE:20261227", "RRULE:FREQ=WEEKLY;UNTIL=20261231")
             .Replace("STATUS:NEEDS-ACTION", "STATUS:COMPLETED", StringComparison.Ordinal);
         Assert.False(TaskEdits.IsSeriesCompletedEarly(finished));
     }
@@ -249,8 +249,8 @@ public class TaskRecurrenceTests
     [Fact]
     public void ReopenClearsTheCompletion()
     {
-        var completed = TaskEdits.Complete(Task("DUE;VALUE=DATE:20261203"), RoundOne).Ics;
-        var reopened = TaskEdits.Reopen(completed, RoundOne);
+        string completed = TaskEdits.Complete(Task("DUE;VALUE=DATE:20261203"), RoundOne).Ics;
+        string reopened = TaskEdits.Reopen(completed, RoundOne);
 
         Assert.Equal("STATUS:NEEDS-ACTION", Line(reopened, "STATUS"));
         Assert.Null(Line(reopened, "COMPLETED"));

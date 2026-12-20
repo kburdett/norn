@@ -71,7 +71,7 @@ public class SmartListsTests
     public void TimeZonesDecideTheLocalDay()
     {
         // 23:30 UTC on Nov 30 is 18:30 in New York: today, not tomorrow.
-        var due = Due("2026-11-30T23:30:00Z", "2026-11-30T23:30:00Z")!;
+        TaskMoment due = Due("2026-11-30T23:30:00Z", "2026-11-30T23:30:00Z")!;
         Assert.Equal(new DateOnly(2026, 11, 30), due.Day);
         // 03:00 UTC on Dec 1 is 22:00 on Nov 30 in New York.
         Assert.True(In(SmartList.Today, "2026-12-01T03:00:00Z", "2026-12-01T03:00:00Z"));
@@ -81,14 +81,14 @@ public class SmartListsTests
     public void AllIsEveryOpenTaskAndNoListShowsCompletedOnes()
     {
         Assert.True(In(SmartList.All, null));
-        foreach (var list in Enum.GetValues<SmartList>())
+        foreach (SmartList list in Enum.GetValues<SmartList>())
             Assert.False(In(list, "2026-11-30", open: false));
     }
 
     [Fact]
     public void OrdersByDueTimedBeforeDateOnlyOnTheSameDayUndatedLast()
     {
-        var tasks = new (string Title, TaskMoment? Due)[]
+        (string Title, TaskMoment? Due)[] tasks = new (string Title, TaskMoment? Due)[]
         {
             ("undated", null),
             ("tomorrow", Due("2026-12-01")),
@@ -104,7 +104,7 @@ public class SmartListsTests
     [Fact]
     public void FloatingTimeIsTheSameWallTimeAnywhere()
     {
-        var due = Due("2026-11-30T17:00:00")!;
+        TaskMoment due = Due("2026-11-30T17:00:00")!;
         Assert.Equal(new DateTime(2026, 11, 30, 17, 0, 0), due.LocalTime);
     }
 }

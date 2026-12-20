@@ -35,21 +35,21 @@ internal static class Uninstaller
 
     private static void Delete()
     {
-        var database = Path.GetFullPath(AppPaths.Database);
+        string database = Path.GetFullPath(AppPaths.Database);
         if (File.Exists(database))
         {
-            var credentials = new WindowsCredentialStore();
-            using (var store = PimStore.Open(database))
+            WindowsCredentialStore credentials = new();
+            using (PimStore store = PimStore.Open(database))
             {
-                foreach (var account in store.GetAccounts())
+                foreach (StoredAccount account in store.GetAccounts())
                     credentials.Delete(account.CredentialReference ?? CalDavAccounts.CredentialReference(account.ServerUrl), account.UserName);
             }
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         }
 
         // Only Norn's own files, then the folder if that leaves it empty: NORN_DB can point anywhere.
-        var folder = Path.GetDirectoryName(database) ?? ".";
-        foreach (var file in new[] { database, database + "-wal", database + "-shm", Path.Combine(folder, "settings.json"), Path.Combine(folder, "reminders.json") })
+        string folder = Path.GetDirectoryName(database) ?? ".";
+        foreach (string? file in new[] { database, database + "-wal", database + "-shm", Path.Combine(folder, "settings.json"), Path.Combine(folder, "reminders.json") })
             TryDelete(() => File.Delete(file));
         TryDelete(() => Directory.Delete(Path.Combine(folder, "logs"), recursive: true));
         TryDelete(() =>

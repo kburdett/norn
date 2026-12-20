@@ -125,10 +125,10 @@ public sealed partial class PimStore : IDisposable
     public static PimStore Open(string path)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+        string? directory = Path.GetDirectoryName(Path.GetFullPath(path));
         if (directory is not null) Directory.CreateDirectory(directory);
 
-        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        SqliteConnection connection = new(new SqliteConnectionStringBuilder
         {
             DataSource = path,
             Mode = SqliteOpenMode.ReadWriteCreate,
@@ -157,8 +157,8 @@ public sealed partial class PimStore : IDisposable
     {
         ArgumentNullException.ThrowIfNull(serverUrl);
         ArgumentException.ThrowIfNullOrEmpty(userName);
-        var displayName = $"{userName}@{serverUrl.Host}";
-        using var command = Command("""
+        string displayName = $"{userName}@{serverUrl.Host}";
+        using SqliteCommand command = Command("""
             INSERT INTO accounts (display_name, server_url, user_name, principal_url, calendar_home_url)
             VALUES ($name, $server, $user, $principal, $home)
             ON CONFLICT (server_url, user_name) DO UPDATE SET
@@ -168,16 +168,16 @@ public sealed partial class PimStore : IDisposable
             """,
             ("$name", displayName), ("$server", serverUrl.AbsoluteUri), ("$user", userName),
             ("$principal", principalUrl?.AbsoluteUri), ("$home", calendarHomeUrl?.AbsoluteUri));
-        var id = (long)command.ExecuteScalar()!;
+        long id = (long)command.ExecuteScalar()!;
         return GetAccounts().Single(a => a.Id == id);
     }
 
     /// <summary>Every account, in display order.</summary>
     public IReadOnlyList<StoredAccount> GetAccounts()
     {
-        using var command = Command("SELECT id, display_name, server_url, user_name, credential_ref FROM accounts ORDER BY display_name");
-        using var reader = command.ExecuteReader();
-        var accounts = new List<StoredAccount>();
+        using SqliteCommand command = Command("SELECT id, display_name, server_url, user_name, credential_ref FROM accounts ORDER BY display_name");
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<StoredAccount> accounts = new();
         while (reader.Read())
         {
             accounts.Add(new StoredAccount(reader.GetInt64(0), reader.GetString(1), new Uri(reader.GetString(2)), reader.GetString(3))
@@ -191,16 +191,16 @@ public sealed partial class PimStore : IDisposable
     /// <summary>Records where the account's password is kept (see <see cref="ICredentialStore"/>).</summary>
     public void SetCredentialReference(long accountId, string reference)
     {
-        using var command = Command("UPDATE accounts SET credential_ref = $ref WHERE id = $id", ("$ref", reference), ("$id", accountId));
+        using SqliteCommand command = Command("UPDATE accounts SET credential_ref = $ref WHERE id = $id", ("$ref", reference), ("$id", accountId));
         command.ExecuteNonQuery();
     }
 
     /// <summary>An account's collections (task lists and calendars).</summary>
     public IReadOnlyList<StoredCalendar> GetCalendars(long accountId)
     {
-        using var command = Command("SELECT href FROM collections WHERE account_id = $account ORDER BY display_name", ("$account", accountId));
-        using var reader = command.ExecuteReader();
-        var hrefs = new List<string>();
+        using SqliteCommand command = Command("SELECT href FROM collections WHERE account_id = $account ORDER BY display_name", ("$account", accountId));
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<string> hrefs = new();
         while (reader.Read()) hrefs.Add(reader.GetString(0));
         reader.Close();
         return hrefs.Select(h => GetCollection(accountId, h)!).ToList();
@@ -211,7 +211,7 @@ public sealed partial class PimStore : IDisposable
         long accountId, string href, string? displayName, string? color,
         bool supportsTasks, bool supportsEvents, bool isReadOnly)
     {
-        using (var command = Command("""
+        using (SqliteCommand command = Command("""
             INSERT INTO collections (account_id, href, display_name, color, supports_vtodo, supports_vevent, read_only)
             VALUES ($account, $href, $name, $color, $tasks, $events, $ro)
             ON CONFLICT (account_id, href) DO UPDATE SET
@@ -231,12 +231,12 @@ public sealed partial class PimStore : IDisposable
 
     public StoredCalendar? GetCollection(long accountId, string href)
     {
-        using var command = Command("""
+        using SqliteCommand command = Command("""
             SELECT id, account_id, href, display_name, color, supports_vtodo, supports_vevent, read_only,
                    sync_token, ctag, last_synced_at
             FROM collections WHERE account_id = $account AND href = $href
             """, ("$account", accountId), ("$href", href));
-        using var reader = command.ExecuteReader();
+        using SqliteDataReader reader = command.ExecuteReader();
         return reader.Read()
             ? new StoredCalendar(
                 reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2), NullableString(reader, 3), NullableString(reader, 4),
@@ -248,14 +248,14 @@ public sealed partial class PimStore : IDisposable
     /// <summary>Every item Norn has for the collection, keyed by href.</summary>
     public IReadOnlyDictionary<string, ItemState> GetItemStates(long collectionId)
     {
-        using var command = Command(
+        using SqliteCommand command = Command(
             "SELECT id, href, etag, local_state FROM items WHERE collection_id = $collection",
             ("$collection", collectionId));
-        using var reader = command.ExecuteReader();
-        var states = new Dictionary<string, ItemState>(StringComparer.Ordinal);
+        using SqliteDataReader reader = command.ExecuteReader();
+        Dictionary<string, ItemState> states = new(StringComparer.Ordinal);
         while (reader.Read())
         {
-            var state = new ItemState(reader.GetInt64(0), reader.GetString(1), NullableString(reader, 2), reader.GetString(3));
+            ItemState state = new(reader.GetInt64(0), reader.GetString(1), NullableString(reader, 2), reader.GetString(3));
             states[state.Href] = state;
         }
         return states;
@@ -276,17 +276,17 @@ public sealed partial class PimStore : IDisposable
         ArgumentNullException.ThrowIfNull(deletedHrefs);
         ArgumentNullException.ThrowIfNull(newState);
 
-        var existing = GetItemStates(collectionId);
+        IReadOnlyDictionary<string, ItemState> existing = GetItemStates(collectionId);
         // A task moved away locally is still on the server here until push deletes it; don't
         // bring it back.
-        var movedAway = PendingMoveSources(collectionId);
+        HashSet<string> movedAway = PendingMoveSources(collectionId);
         int added = 0, updated = 0, deleted = 0, skipped = 0, parseErrors = 0;
-        var now = Now();
+        string now = Now();
 
-        using var transaction = _connection.BeginTransaction();
-        foreach (var item in changed)
+        using SqliteTransaction transaction = _connection.BeginTransaction();
+        foreach (ItemFromServer item in changed)
         {
-            existing.TryGetValue(item.Href, out var current);
+            existing.TryGetValue(item.Href, out ItemState? current);
             if (current is { HasLocalChanges: true } || movedAway.Contains(item.Href))
             {
                 skipped++;
@@ -306,7 +306,7 @@ public sealed partial class PimStore : IDisposable
             }
 
             long itemId;
-            using (var upsert = Command("""
+            using (SqliteCommand upsert = Command("""
                 INSERT INTO items (collection_id, href, etag, uid, component, raw_ics, local_state, parse_error, server_modified)
                 VALUES ($collection, $href, $etag, $uid, $component, $raw, 'clean', $error, $now)
                 ON CONFLICT (collection_id, href) DO UPDATE SET
@@ -328,20 +328,20 @@ public sealed partial class PimStore : IDisposable
             else updated++;
         }
 
-        foreach (var href in deletedHrefs)
+        foreach (string href in deletedHrefs)
         {
-            if (!existing.TryGetValue(href, out var current)) continue;
+            if (!existing.TryGetValue(href, out ItemState? current)) continue;
             if (current.HasLocalChanges)
             {
                 skipped++;
                 continue;
             }
-            using var delete = Command("DELETE FROM items WHERE id = $id", ("$id", current.Id));
+            using SqliteCommand delete = Command("DELETE FROM items WHERE id = $id", ("$id", current.Id));
             delete.Transaction = transaction;
             deleted += delete.ExecuteNonQuery();
         }
 
-        using (var state = Command("""
+        using (SqliteCommand state = Command("""
             UPDATE collections SET sync_token = $token, ctag = $ctag, last_synced_at = $now WHERE id = $id
             """, ("$token", newState.SyncToken), ("$ctag", newState.CTag), ("$now", now), ("$id", collectionId)))
         {
@@ -356,14 +356,14 @@ public sealed partial class PimStore : IDisposable
     /// <summary>Forgets a collection's sync state, so the next pull fetches everything.</summary>
     public void ResetSyncState(long collectionId)
     {
-        using var command = Command("UPDATE collections SET sync_token = NULL, ctag = NULL WHERE id = $id", ("$id", collectionId));
+        using SqliteCommand command = Command("UPDATE collections SET sync_token = NULL, ctag = NULL WHERE id = $id", ("$id", collectionId));
         command.ExecuteNonQuery();
     }
 
     /// <summary>Marks an item as locally changed. Used by tests until Norn has local edits (M3).</summary>
     public void SetLocalState(long collectionId, string href, string localState)
     {
-        using var command = Command(
+        using SqliteCommand command = Command(
             "UPDATE items SET local_state = $state WHERE collection_id = $collection AND href = $href",
             ("$state", localState), ("$collection", collectionId), ("$href", href));
         if (command.ExecuteNonQuery() != 1) throw new InvalidOperationException($"No item {href} in collection {collectionId}.");
@@ -371,7 +371,7 @@ public sealed partial class PimStore : IDisposable
 
     public void LogSync(long? collectionId, DateTimeOffset started, string result, string? detail)
     {
-        using var command = Command("""
+        using SqliteCommand command = Command("""
             INSERT INTO sync_log (collection_id, started, finished, result, detail)
             VALUES ($collection, $started, $finished, $result, $detail)
             """,
@@ -383,7 +383,7 @@ public sealed partial class PimStore : IDisposable
     /// <summary>Every list that holds tasks, grouped by account, with how many tasks are open.</summary>
     public IReadOnlyList<TaskListSummary> GetTaskLists()
     {
-        using var command = Command("""
+        using SqliteCommand command = Command("""
             SELECT c.id, a.id, a.display_name, COALESCE(c.display_name, c.href), c.color, c.read_only,
                    (SELECT COUNT(*) FROM items i JOIN tasks t ON t.item_id = i.id
                     WHERE i.collection_id = c.id AND i.local_state <> 'deleted' AND COALESCE(t.status, '') NOT IN ('COMPLETED', 'CANCELLED'))
@@ -391,8 +391,8 @@ public sealed partial class PimStore : IDisposable
             WHERE c.supports_vtodo = 1
             ORDER BY a.display_name, COALESCE(c.display_name, c.href) COLLATE NOCASE
             """);
-        using var reader = command.ExecuteReader();
-        var lists = new List<TaskListSummary>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<TaskListSummary> lists = new();
         while (reader.Read())
         {
             lists.Add(new TaskListSummary(reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2), reader.GetString(3),
@@ -407,7 +407,7 @@ public sealed partial class PimStore : IDisposable
     /// </summary>
     public IReadOnlyList<StoredTask> GetTasks(long? calendarId = null)
     {
-        using var command = Command($"""
+        using SqliteCommand command = Command($"""
             {TaskColumns}
             FROM items i
             JOIN collections c ON c.id = i.collection_id
@@ -426,9 +426,9 @@ public sealed partial class PimStore : IDisposable
     /// </summary>
     public IReadOnlyList<StoredTask> SearchTasks(string query, int limit = 200)
     {
-        var match = FullTextQuery(query);
+        string? match = FullTextQuery(query);
         if (match is null) return [];
-        using var command = Command($"""
+        using SqliteCommand command = Command($"""
             {TaskColumns}
             FROM tasks_fts f
             JOIN tasks t ON t.item_id = f.rowid
@@ -448,7 +448,7 @@ public sealed partial class PimStore : IDisposable
     internal static string? FullTextQuery(string? text)
     {
         if (text is null) return null;
-        var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+        List<string> words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
             .Select(w => w.Replace("\"", "", StringComparison.Ordinal))
             .Where(w => w.Length > 0)
             .Select(w => $"\"{w}\"*")
@@ -465,8 +465,8 @@ public sealed partial class PimStore : IDisposable
 
     private static List<StoredTask> ReadTasks(SqliteCommand command)
     {
-        using var reader = command.ExecuteReader();
-        var tasks = new List<StoredTask>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<StoredTask> tasks = new();
         while (reader.Read())
         {
             tasks.Add(new StoredTask(
@@ -496,7 +496,7 @@ public sealed partial class PimStore : IDisposable
     {
         if (task is null)
         {
-            using var delete = Command("DELETE FROM tasks WHERE item_id = $id", ("$id", itemId));
+            using SqliteCommand delete = Command("DELETE FROM tasks WHERE item_id = $id", ("$id", itemId));
             delete.Transaction = transaction;
             delete.ExecuteNonQuery();
             WriteAlarms(_connection, transaction, itemId, []);
@@ -506,7 +506,7 @@ public sealed partial class PimStore : IDisposable
 
         // An upsert, not INSERT OR REPLACE: REPLACE deletes without firing DELETE triggers, which
         // would leave stale entries in the full-text index (tasks_fts).
-        using var command = Command("""
+        using SqliteCommand command = Command("""
             INSERT INTO tasks (item_id, summary, description, status, priority,
                 due, due_tzid, due_utc, dtstart, dtstart_tzid, dtstart_utc,
                 completed_utc, percent_complete, parent_uid, rrule, categories, sort_order, completed_early,
@@ -539,19 +539,19 @@ public sealed partial class PimStore : IDisposable
 
     private static void Migrate(SqliteConnection connection)
     {
-        using var versionCommand = connection.CreateCommand();
+        using SqliteCommand versionCommand = connection.CreateCommand();
         versionCommand.CommandText = "PRAGMA user_version";
-        var version = Convert.ToInt32(versionCommand.ExecuteScalar(), CultureInfo.InvariantCulture);
+        int version = Convert.ToInt32(versionCommand.ExecuteScalar(), CultureInfo.InvariantCulture);
         if (version > Migrations.All.Count)
         {
             throw new InvalidOperationException(
                 $"The database is from a newer version of Norn (schema {version}; this version knows up to {Migrations.All.Count}).");
         }
 
-        for (var next = version + 1; next <= Migrations.All.Count; next++)
+        for (int next = version + 1; next <= Migrations.All.Count; next++)
         {
-            using var transaction = connection.BeginTransaction();
-            using var command = connection.CreateCommand();
+            using SqliteTransaction transaction = connection.BeginTransaction();
+            using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             // PRAGMA can't take a parameter; the value is an integer we control.
             command.CommandText = Migrations.All[next - 1] + $"\nPRAGMA user_version = {next.ToString(CultureInfo.InvariantCulture)};";
@@ -566,7 +566,7 @@ public sealed partial class PimStore : IDisposable
     /// <summary>Replaces an item's stored reminders.</summary>
     private static void WriteAlarms(SqliteConnection connection, SqliteTransaction transaction, long itemId, IReadOnlyList<TaskAlarm> alarms)
     {
-        using (var delete = connection.CreateCommand())
+        using (SqliteCommand delete = connection.CreateCommand())
         {
             delete.Transaction = transaction;
             delete.CommandText = "DELETE FROM alarms WHERE item_id = $id";
@@ -575,19 +575,19 @@ public sealed partial class PimStore : IDisposable
         }
         if (alarms.Count == 0) return;
 
-        using var insert = connection.CreateCommand();
+        using SqliteCommand insert = connection.CreateCommand();
         insert.Transaction = transaction;
         insert.CommandText = """
             INSERT INTO alarms (item_id, position, related, offset_seconds, absolute_utc, action)
             VALUES ($id, $position, $related, $offset, $absolute, $action)
             """;
         insert.Parameters.AddWithValue("$id", itemId);
-        var position = insert.Parameters.Add("$position", SqliteType.Integer);
-        var related = insert.Parameters.Add("$related", SqliteType.Text);
-        var offset = insert.Parameters.Add("$offset", SqliteType.Integer);
-        var absolute = insert.Parameters.Add("$absolute", SqliteType.Text);
-        var action = insert.Parameters.Add("$action", SqliteType.Text);
-        for (var i = 0; i < alarms.Count; i++)
+        SqliteParameter position = insert.Parameters.Add("$position", SqliteType.Integer);
+        SqliteParameter related = insert.Parameters.Add("$related", SqliteType.Text);
+        SqliteParameter offset = insert.Parameters.Add("$offset", SqliteType.Integer);
+        SqliteParameter absolute = insert.Parameters.Add("$absolute", SqliteType.Text);
+        SqliteParameter action = insert.Parameters.Add("$action", SqliteType.Text);
+        for (int i = 0; i < alarms.Count; i++)
         {
             position.Value = i;
             related.Value = (object?)alarms[i].Related ?? DBNull.Value;
@@ -601,13 +601,13 @@ public sealed partial class PimStore : IDisposable
     /// <summary>Fills in the alarms table for tasks stored before migration 7.</summary>
     private static void BackfillAlarms(SqliteConnection connection, SqliteTransaction transaction)
     {
-        var found = new List<(long Id, IReadOnlyList<TaskAlarm> Alarms)>();
-        using (var select = connection.CreateCommand())
+        List<(long Id, IReadOnlyList<TaskAlarm> Alarms)> found = new();
+        using (SqliteCommand select = connection.CreateCommand())
         {
             select.Transaction = transaction;
             // Only items with a VALARM can have one: no need to parse the rest.
             select.CommandText = "SELECT i.id, i.raw_ics FROM items i JOIN tasks t ON t.item_id = i.id WHERE i.raw_ics LIKE '%BEGIN:VALARM%'";
-            using var reader = select.ExecuteReader();
+            using SqliteDataReader reader = select.ExecuteReader();
             while (reader.Read())
             {
                 try
@@ -620,14 +620,14 @@ public sealed partial class PimStore : IDisposable
                 }
             }
         }
-        foreach (var (itemId, alarms) in found) WriteAlarms(connection, transaction, itemId, alarms);
+        foreach ((long itemId, IReadOnlyList<TaskAlarm>? alarms) in found) WriteAlarms(connection, transaction, itemId, alarms);
     }
 
     /// <summary>Fills in the location columns for tasks stored before migration 6.</summary>
     private static void BackfillLocation(SqliteConnection connection, SqliteTransaction transaction)
     {
-        var found = new List<(long Id, TaskFields Task)>();
-        using (var select = connection.CreateCommand())
+        List<(long Id, TaskFields Task)> found = new();
+        using (SqliteCommand select = connection.CreateCommand())
         {
             select.Transaction = transaction;
             // Only items that mention GEO or LOCATION can have either: no need to parse the rest.
@@ -635,7 +635,7 @@ public sealed partial class PimStore : IDisposable
                 SELECT i.id, i.raw_ics FROM items i JOIN tasks t ON t.item_id = i.id
                 WHERE i.raw_ics LIKE '%GEO%' OR i.raw_ics LIKE '%LOCATION%'
                 """;
-            using var reader = select.ExecuteReader();
+            using SqliteDataReader reader = select.ExecuteReader();
             while (reader.Read())
             {
                 try
@@ -650,14 +650,14 @@ public sealed partial class PimStore : IDisposable
             }
         }
 
-        using var update = connection.CreateCommand();
+        using SqliteCommand update = connection.CreateCommand();
         update.Transaction = transaction;
         update.CommandText = "UPDATE tasks SET geo_lat = $lat, geo_lon = $lon, location = $location WHERE item_id = $id";
-        var id = update.Parameters.Add("$id", SqliteType.Integer);
-        var lat = update.Parameters.Add("$lat", SqliteType.Real);
-        var lon = update.Parameters.Add("$lon", SqliteType.Real);
-        var location = update.Parameters.Add("$location", SqliteType.Text);
-        foreach (var (itemId, task) in found)
+        SqliteParameter id = update.Parameters.Add("$id", SqliteType.Integer);
+        SqliteParameter lat = update.Parameters.Add("$lat", SqliteType.Real);
+        SqliteParameter lon = update.Parameters.Add("$lon", SqliteType.Real);
+        SqliteParameter location = update.Parameters.Add("$location", SqliteType.Text);
+        foreach ((long itemId, TaskFields? task) in found)
         {
             id.Value = itemId;
             lat.Value = (object?)task.Geo?.Latitude ?? DBNull.Value;
@@ -670,15 +670,15 @@ public sealed partial class PimStore : IDisposable
     /// <summary>Flags completed repeating tasks stored before migration 4 (only those can be flagged).</summary>
     private static void BackfillCompletedEarly(SqliteConnection connection, SqliteTransaction transaction)
     {
-        var flagged = new List<long>();
-        using (var select = connection.CreateCommand())
+        List<long> flagged = new();
+        using (SqliteCommand select = connection.CreateCommand())
         {
             select.Transaction = transaction;
             select.CommandText = """
                 SELECT i.id, i.raw_ics FROM items i JOIN tasks t ON t.item_id = i.id
                 WHERE t.status = 'COMPLETED' AND t.rrule IS NOT NULL
                 """;
-            using var reader = select.ExecuteReader();
+            using SqliteDataReader reader = select.ExecuteReader();
             while (reader.Read())
             {
                 try
@@ -692,11 +692,11 @@ public sealed partial class PimStore : IDisposable
             }
         }
 
-        using var update = connection.CreateCommand();
+        using SqliteCommand update = connection.CreateCommand();
         update.Transaction = transaction;
         update.CommandText = "UPDATE tasks SET completed_early = 1 WHERE item_id = $id";
-        var id = update.Parameters.Add("$id", SqliteType.Integer);
-        foreach (var itemId in flagged)
+        SqliteParameter id = update.Parameters.Add("$id", SqliteType.Integer);
+        foreach (long itemId in flagged)
         {
             id.Value = itemId;
             update.ExecuteNonQuery();
@@ -705,21 +705,21 @@ public sealed partial class PimStore : IDisposable
 
     private SqliteCommand Command(string sql, params (string Name, object? Value)[] parameters)
     {
-        var command = _connection.CreateCommand();
+        SqliteCommand command = _connection.CreateCommand();
         command.CommandText = sql;
-        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value ?? DBNull.Value);
+        foreach ((string? name, object? value) in parameters) command.Parameters.AddWithValue(name, value ?? DBNull.Value);
         return command;
     }
 
     private object? Scalar(string sql)
     {
-        using var command = Command(sql);
+        using SqliteCommand command = Command(sql);
         return command.ExecuteScalar();
     }
 
     private static void Execute(SqliteConnection connection, string sql)
     {
-        using var command = connection.CreateCommand();
+        using SqliteCommand command = connection.CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();
     }

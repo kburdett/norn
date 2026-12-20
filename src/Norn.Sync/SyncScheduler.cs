@@ -102,7 +102,7 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
     /// <summary>Asks for a sync: now (manual), or after the trigger's delay.</summary>
     public void Request(SyncTrigger trigger)
     {
-        var delay = trigger switch
+        TimeSpan delay = trigger switch
         {
             SyncTrigger.LocalChange => _schedule.LocalChangeDelay,
             SyncTrigger.NetworkRestored => _schedule.NetworkRestoredDelay,
@@ -137,7 +137,7 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
     /// </summary>
     public Task<SyncRun<T>> SyncNowAsync(CancellationToken cancellationToken = default)
     {
-        var waiter = new TaskCompletionSource<SyncRun<T>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<SyncRun<T>> waiter = new(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_lock) _waiters.Add(waiter);
         Request(SyncTrigger.Manual);
         return waiter.Task.WaitAsync(cancellationToken);
@@ -161,7 +161,7 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
         }
         lock (_lock)
         {
-            foreach (var waiter in _waiters) waiter.TrySetCanceled();
+            foreach (TaskCompletionSource<SyncRun<T>> waiter in _waiters) waiter.TrySetCanceled();
             _waiters.Clear();
         }
         _stop.Dispose();
@@ -182,7 +182,7 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
 
     private async Task LoopAsync()
     {
-        var stopping = _stop.Token;
+        CancellationToken stopping = _stop.Token;
         while (!stopping.IsCancellationRequested)
         {
             DateTimeOffset due;
@@ -193,7 +193,7 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
                 wake = _wake.Task;
             }
 
-            var wait = due - _clock.GetUtcNow();
+            TimeSpan wait = due - _clock.GetUtcNow();
             if (wait > TimeSpan.Zero)
             {
                 await WaitUntilAsync(due, wake, stopping).ConfigureAwait(false);
@@ -222,22 +222,22 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
                 continue;
             }
 
-            var run = await RunOneAsync(trigger, stopping).ConfigureAwait(false);
+            SyncRun<T>? run = await RunOneAsync(trigger, stopping).ConfigureAwait(false);
             if (run is null)
             {
-                foreach (var waiter in waiters) waiter.TrySetCanceled(stopping);
+                foreach (TaskCompletionSource<SyncRun<T>> waiter in waiters) waiter.TrySetCanceled(stopping);
                 break; // Shutting down.
             }
 
             lock (_lock)
             {
                 _failures = run.Succeeded ? 0 : _failures + 1;
-                var next = run.Succeeded
+                TimeSpan next = run.Succeeded
                     ? _schedule.Interval
                     : TimeSpan.FromMinutes(Math.Min(_schedule.Interval.TotalMinutes, Math.Pow(2, _failures - 1)));
                 Schedule(SyncTrigger.Interval, _clock.GetUtcNow() + next, debounce: false);
             }
-            foreach (var waiter in waiters) waiter.TrySetResult(run);
+            foreach (TaskCompletionSource<SyncRun<T>> waiter in waiters) waiter.TrySetResult(run);
             Completed?.Invoke(this, run);
         }
     }
@@ -251,13 +251,13 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
     /// </summary>
     private async Task WaitUntilAsync(DateTimeOffset due, Task wake, CancellationToken stopping)
     {
-        var elapsed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var timer = _clock.CreateTimer(_ => elapsed.TrySetResult(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        using var stop = stopping.Register(() => elapsed.TrySetResult());
-        for (var attempt = 0; attempt < 5; attempt++)
+        TaskCompletionSource elapsed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ITimer timer = _clock.CreateTimer(_ => elapsed.TrySetResult(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        using CancellationTokenRegistration stop = stopping.Register(() => elapsed.TrySetResult());
+        for (int attempt = 0; attempt < 5; attempt++)
         {
-            var before = _clock.GetUtcNow();
-            var wait = due - before;
+            DateTimeOffset before = _clock.GetUtcNow();
+            TimeSpan wait = due - before;
             if (wait <= TimeSpan.Zero)
             {
                 elapsed.TrySetResult();
@@ -274,10 +274,10 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
     {
         _isSyncing = true;
         Started?.Invoke(this, trigger);
-        var started = _clock.GetUtcNow();
+        DateTimeOffset started = _clock.GetUtcNow();
         try
         {
-            var result = await _sync(trigger, stopping).ConfigureAwait(false);
+            T? result = await _sync(trigger, stopping).ConfigureAwait(false);
             return new SyncRun<T>(trigger, started, _clock.GetUtcNow(), result, null, _succeeded(result));
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)

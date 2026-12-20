@@ -15,7 +15,7 @@ public sealed class PimStoreRemindersTests : IDisposable
     public PimStoreRemindersTests()
     {
         _store = PimStore.Open(_db.Path);
-        var account = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn", null, null);
+        StoredAccount account = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn", null, null);
         _list = _store.UpsertCollection(account.Id, "/cal/tasks/", "Tasks", null, true, false, false);
         _store.ApplyPull(_list.Id, [
             Item("open", "DUE:20261209T140000Z", Before30),
@@ -36,7 +36,7 @@ public sealed class PimStoreRemindersTests : IDisposable
     [Fact]
     public void OnlyOpenTasksRemind()
     {
-        var reminder = Assert.Single(_store.GetReminders());
+        ReminderSource reminder = Assert.Single(_store.GetReminders());
         Assert.Equal("open", reminder.Uid);
         Assert.Equal("Tasks", reminder.ListName);
         Assert.Equal(new DateTimeOffset(2026, 12, 9, 13, 30, 0, TimeSpan.Zero), reminder.FireAt(TimeZoneInfo.Utc));
@@ -53,7 +53,7 @@ public sealed class PimStoreRemindersTests : IDisposable
     [Fact]
     public void AnEditThatRemovesTheReminderRemovesItHere()
     {
-        var id = _store.FindItemsByUid("open").Single().Id;
+        long id = _store.FindItemsByUid("open").Single().Id;
         _store.RecordLocalEdit(id, TestIcs.Todo("open", "open", "DUE:20261209T140000Z"));
         Assert.Empty(_store.GetReminders());
     }
@@ -62,10 +62,10 @@ public sealed class PimStoreRemindersTests : IDisposable
     public void UpgradingFillsInRemindersStoredBeforeTheTableExisted()
     {
         _store.Dispose();
-        using (var connection = new SqliteConnection($"Data Source={_db.Path};Pooling=False"))
+        using (SqliteConnection connection = new($"Data Source={_db.Path};Pooling=False"))
         {
             connection.Open();
-            using var command = connection.CreateCommand();
+            using SqliteCommand command = connection.CreateCommand();
             command.CommandText = "DROP TABLE agent_activity_items; DROP TABLE agent_activity; DROP TABLE alarms; PRAGMA user_version = 6;";
             command.ExecuteNonQuery();
         }

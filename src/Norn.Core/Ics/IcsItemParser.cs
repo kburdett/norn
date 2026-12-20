@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ical.Net;
 using Ical.Net.CalendarComponents;
 using Ical.Net.DataTypes;
 
@@ -62,25 +63,25 @@ public static class IcsItemParser
     /// <exception cref="FormatException">The text can't be parsed as iCalendar.</exception>
     public static ParsedItem Parse(string rawIcs)
     {
-        var calendar = IcsCodec.Parse(rawIcs);
+        Ical.Net.Calendar calendar = IcsCodec.Parse(rawIcs);
 
         // The main component is the one without RECURRENCE-ID; overrides of single occurrences
         // share its UID (RFC 4791 4.1).
-        var todo = calendar.Todos.FirstOrDefault(t => t.RecurrenceIdentifier is null) ?? calendar.Todos.FirstOrDefault();
+        Todo? todo = calendar.Todos.FirstOrDefault(t => t.RecurrenceIdentifier is null) ?? calendar.Todos.FirstOrDefault();
         if (todo is not null) return new ParsedItem(todo.Uid, "VTODO", ToTaskFields(todo));
 
-        var other = calendar.Children.OfType<CalendarComponent>()
+        CalendarComponent? other = calendar.Children.OfType<CalendarComponent>()
             .FirstOrDefault(c => c.Name is "VEVENT" or "VJOURNAL");
         return new ParsedItem(other?.Properties.Get<string>("UID"), other?.Name, null);
     }
 
     private static TaskFields ToTaskFields(Todo todo)
     {
-        var parent = todo.Properties
+        ICalendarProperty? parent = todo.Properties
             .Where(p => p.Name == "RELATED-TO")
             .FirstOrDefault(p => (p.Parameters.Get("RELTYPE") ?? "PARENT").Equals("PARENT", StringComparison.OrdinalIgnoreCase));
 
-        var sortOrderText = todo.Properties.FirstOrDefault(p => p.Name == "X-APPLE-SORT-ORDER")?.Value?.ToString();
+        string? sortOrderText = todo.Properties.FirstOrDefault(p => p.Name == "X-APPLE-SORT-ORDER")?.Value?.ToString();
 
         return new TaskFields(
             Summary: todo.Summary,
@@ -94,7 +95,7 @@ public static class IcsItemParser
             ParentUid: parent?.Value?.ToString(),
             RecurrenceRule: todo.RecurrenceRule?.ToString(),
             Categories: todo.Categories.ToList(),
-            SortOrder: long.TryParse(sortOrderText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var order) ? order : null)
+            SortOrder: long.TryParse(sortOrderText, NumberStyles.Integer, CultureInfo.InvariantCulture, out long order) ? order : null)
         {
             SeriesCompletedEarly = IsSeriesCompletedEarly(todo),
             Geo = todo.GeographicLocation is { } geo && Tasks.GeoPoint.IsValid(geo.Latitude, geo.Longitude)
@@ -120,14 +121,14 @@ public static class IcsItemParser
     /// </summary>
     internal static Tasks.TaskAlarm? ReadAlarm(Alarm alarm)
     {
-        var action = string.IsNullOrEmpty(alarm.Action) ? "DISPLAY" : alarm.Action.ToUpperInvariant();
+        string action = string.IsNullOrEmpty(alarm.Action) ? "DISPLAY" : alarm.Action.ToUpperInvariant();
         if (action is not ("DISPLAY" or "AUDIO") || alarm.Trigger is not { } trigger) return null;
         if (alarm.Properties.ContainsKey("X-APPLE-PROXIMITY")) return null;
         try
         {
             if (trigger.IsRelative && trigger.Duration is { } duration)
             {
-                var related = string.Equals(trigger.Related, "END", StringComparison.OrdinalIgnoreCase) ? "END" : "START";
+                string related = string.Equals(trigger.Related, "END", StringComparison.OrdinalIgnoreCase) ? "END" : "START";
                 return new Tasks.TaskAlarm(related, (long)duration.ToTimeSpanUnspecified().TotalSeconds, null, action);
             }
             if (trigger.DateTime is { } at && ToUtc(at) is { } utc && at.Value.Year >= 1980)
@@ -160,10 +161,10 @@ public static class IcsItemParser
         if (!value.HasTime)
             return new IcsDateValue(value.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), value.TzId, null);
 
-        var isUtc = value.IsUtc;
-        var local = value.Value.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture) + (isUtc ? "Z" : "");
-        var tzId = isUtc ? null : value.TzId;
-        var utc = isUtc || tzId is not null ? ToUtc(value) : null;
+        bool isUtc = value.IsUtc;
+        string local = value.Value.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture) + (isUtc ? "Z" : "");
+        string? tzId = isUtc ? null : value.TzId;
+        string? utc = isUtc || tzId is not null ? ToUtc(value) : null;
         return new IcsDateValue(local, tzId, utc);
     }
 

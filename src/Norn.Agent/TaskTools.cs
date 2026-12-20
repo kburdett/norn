@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using System.Text.Json;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using Norn.Core.Tasks;
@@ -19,7 +20,7 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
 
     public IEnumerable<McpServerTool> Tools()
     {
-        var json = HuginnJson.Options;
+        JsonSerializerOptions json = HuginnJson.Options;
         yield return McpServerTool.Create(ListTaskLists, new() { Name = "list_task_lists", Title = "List task lists", ReadOnly = true, SerializerOptions = json });
         yield return McpServerTool.Create(SearchTasks, new() { Name = "search_tasks", Title = "Find tasks", ReadOnly = true, SerializerOptions = json });
         yield return McpServerTool.Create(GetTask, new() { Name = "get_task", Title = "Get a task", ReadOnly = true, SerializerOptions = json });
@@ -27,7 +28,7 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
 
     public IEnumerable<McpServerResource> Resources()
     {
-        var json = HuginnJson.Options;
+        JsonSerializerOptions json = HuginnJson.Options;
         yield return McpServerResource.Create(ListsResource, new() { UriTemplate = "norn://lists", Name = "lists", Title = "Task lists", MimeType = "application/json", SerializerOptions = json });
         yield return McpServerResource.Create(TodayResource, new() { UriTemplate = "norn://today", Name = "today", Title = "Today", MimeType = "application/json", SerializerOptions = json });
         yield return McpServerResource.Create(OverdueResource, new() { UriTemplate = "norn://overdue", Name = "overdue", Title = "Overdue", MimeType = "application/json", SerializerOptions = json });
@@ -77,10 +78,10 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
     internal TaskResults Search(PimStore s, string? query, string? list, string? view, string? category, bool includeCompleted, int limit)
     {
         if (limit is < 1 or > MaxResults) throw new McpException($"limit must be from 1 to {MaxResults}.");
-        var kind = ParseView(view);
-        var listId = list is null ? (long?)null : ResolveList(s, list);
+        SmartList? kind = ParseView(view);
+        long? listId = list is null ? (long?)null : ResolveList(s, list);
         category = string.IsNullOrWhiteSpace(category) ? null : category.Trim();
-        var now = clock.GetLocalNow();
+        DateTimeOffset now = clock.GetLocalNow();
 
         IEnumerable<StoredTask> tasks;
         if (!string.IsNullOrWhiteSpace(query))
@@ -89,21 +90,21 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
         }
         else
         {
-            var all = s.GetTasks(listId);
+            IReadOnlyList<StoredTask> all = s.GetTasks(listId);
             tasks = all.Where(t => t.NeedsDoing).OrderBy(t => t.DueAt(now.Offset) is null)
                 .ThenBy(t => t.DueAt(now.Offset)?.SortKey ?? DateTime.MaxValue)
                 .ThenBy(t => t.Summary, StringComparer.CurrentCultureIgnoreCase)
                 .Concat(all.Where(t => !t.NeedsDoing).OrderByDescending(t => t.CompletedUtc, StringComparer.Ordinal));
         }
 
-        var matches = tasks
+        List<StoredTask> matches = tasks
             .Where(t => t.Uid is not null)
             .Where(t => kind is { } k
                 ? SmartLists.Includes(k, t.NeedsDoing, t.DueAt(now.Offset), t.StartAt(now.Offset), now)
                 : includeCompleted || t.NeedsDoing)
             .Where(t => category is null || SplitCategories(t.Categories).Contains(category, StringComparer.CurrentCultureIgnoreCase))
             .ToList();
-        var shown = matches.Take(limit).Select(t => Summary(t, now)).ToList();
+        List<TaskSummary> shown = matches.Take(limit).Select(t => Summary(t, now)).ToList();
         return new TaskResults(Iso(DateOnly.FromDateTime(now.DateTime)), shown.Count, matches.Count > shown.Count, shown);
     }
 
@@ -112,14 +113,14 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
         if (string.IsNullOrWhiteSpace(uid)) throw new McpException("uid is required: use one from search_tasks.");
         if (s.FindItemsByUid(uid) is not [var item, ..])
             throw new McpException($"There's no task with uid \"{uid}\". It may have been deleted; search_tasks finds current ones.");
-        var detail = s.GetTaskDetail(item.Id);
+        TaskDetail? detail = s.GetTaskDetail(item.Id);
         if (detail?.Task is not { } task)
             throw new McpException($"Norn can't read the task with uid \"{uid}\": its text on the server isn't valid iCalendar.");
 
-        var now = clock.GetLocalNow();
-        var today = DateOnly.FromDateTime(now.DateTime);
-        var due = TaskMoment.Parse(task.Due?.Value, task.Due?.Utc, now.Offset);
-        var open = task.Status is not ("COMPLETED" or "CANCELLED") || task.SeriesCompletedEarly;
+        DateTimeOffset now = clock.GetLocalNow();
+        DateOnly today = DateOnly.FromDateTime(now.DateTime);
+        TaskMoment? due = TaskMoment.Parse(task.Due?.Value, task.Due?.Utc, now.Offset);
+        bool open = task.Status is not ("COMPLETED" or "CANCELLED") || task.SeriesCompletedEarly;
 
         TaskLink? parent = null;
         if (task.ParentUid is { } parentUid && s.FindItemsByUid(parentUid) is [var parentItem, ..]
@@ -127,7 +128,7 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
         {
             parent = new TaskLink(parentUid, Title(parentTask.Summary), StatusName(parentTask.Status));
         }
-        var subtasks = s.GetTasks(detail.CalendarId)
+        List<TaskLink> subtasks = s.GetTasks(detail.CalendarId)
             .Where(t => t.ParentUid == uid && t.Uid is not null)
             .Select(t => new TaskLink(t.Uid!, Title(t.Summary), StatusName(t.Status)))
             .ToList();
@@ -158,7 +159,7 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
 
     internal static TaskSummary Summary(StoredTask t, DateTimeOffset now)
     {
-        var due = t.DueAt(now.Offset);
+        TaskMoment? due = t.DueAt(now.Offset);
         return new TaskSummary(
             t.Uid!,
             Title(t.Summary),
@@ -176,8 +177,8 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
     private static SmartList? ParseView(string? view)
     {
         if (string.IsNullOrWhiteSpace(view)) return null;
-        var name = view.Trim();
-        return name.All(char.IsLetter) && Enum.TryParse<SmartList>(name, ignoreCase: true, out var kind)
+        string name = view.Trim();
+        return name.All(char.IsLetter) && Enum.TryParse<SmartList>(name, ignoreCase: true, out SmartList kind)
             ? kind
             : throw new McpException($"\"{view}\" isn't a view. Use today, upcoming, overdue, current or all.");
     }
@@ -185,11 +186,11 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
     /// <summary>A list by id, or by name when only one list has it.</summary>
     internal static long ResolveList(PimStore s, string list)
     {
-        var lists = s.GetTaskLists();
-        var text = list.Trim();
-        if (long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && lists.Any(l => l.Id == id)) return id;
+        IReadOnlyList<TaskListSummary> lists = s.GetTaskLists();
+        string text = list.Trim();
+        if (long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out long id) && lists.Any(l => l.Id == id)) return id;
 
-        var named = lists.Where(l => string.Equals(l.Name, text, StringComparison.OrdinalIgnoreCase)).ToList();
+        List<TaskListSummary> named = lists.Where(l => string.Equals(l.Name, text, StringComparison.OrdinalIgnoreCase)).ToList();
         return named.Count switch
         {
             1 => named[0].Id,
@@ -203,7 +204,7 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
     internal static string Reminder(TaskAlarm alarm, TimeZoneInfo zone)
     {
         if (alarm.AbsoluteUtc is null) return ReminderText.Relative(alarm.OffsetSeconds ?? 0, alarm.Related == "END" ? "due" : "start");
-        return DateTimeOffset.TryParse(alarm.AbsoluteUtc, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
+        return DateTimeOffset.TryParse(alarm.AbsoluteUtc, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset at)
             ? "At " + TimeZoneInfo.ConvertTime(at, zone).ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture)
             : "At " + alarm.AbsoluteUtc;
     }

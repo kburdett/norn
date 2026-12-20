@@ -18,7 +18,7 @@ public class QuickAddTests
     [Fact]
     public void PlainTextIsJustATitle()
     {
-        var result = Parse("Pay water bill");
+        QuickAddResult result = Parse("Pay water bill");
         Assert.Equal("Pay water bill", result.Title);
         Assert.Null(result.Due);
         Assert.Null(result.Start);
@@ -31,7 +31,7 @@ public class QuickAddTests
     [Fact]
     public void TheDesignExample()
     {
-        var result = Parse("Pay water bill fri #Inbox %Errands p3");
+        QuickAddResult result = Parse("Pay water bill fri #Inbox %Errands p3");
 
         Assert.Equal("Pay water bill", result.Title);
         Assert.Equal(Day(12, 4), result.Due);
@@ -58,7 +58,7 @@ public class QuickAddTests
     [InlineData("2026-12-05", 12, 5)]
     public void Days(string phrase, int month, int day)
     {
-        var result = Parse($"Task {phrase}");
+        QuickAddResult result = Parse($"Task {phrase}");
         Assert.Equal("Task", result.Title);
         Assert.Equal(Day(month, day), result.Due);
     }
@@ -75,7 +75,7 @@ public class QuickAddTests
     [InlineData("fri 12pm", 12, 0)]
     public void DaysWithTimes(string phrase, int hour, int minute)
     {
-        var result = Parse($"Call {phrase}");
+        QuickAddResult result = Parse($"Call {phrase}");
         Assert.Equal("Call", result.Title);
         Assert.Equal(new TaskDate(new DateOnly(2026, 12, 4), new TimeOnly(hour, minute)), result.Due);
     }
@@ -90,7 +90,7 @@ public class QuickAddTests
     [InlineData("Read chapter 2026")]
     public void WordsThatOnlyLookLikeDatesStayInTheTitle(string text)
     {
-        var result = Parse(text);
+        QuickAddResult result = Parse(text);
         Assert.Equal(text, result.Title);
         Assert.Null(result.Due);
     }
@@ -98,11 +98,11 @@ public class QuickAddTests
     [Fact]
     public void QuotedTextIsNeverATokenAndOnlyTheFirstDateCounts()
     {
-        var result = Parse("Call \"Sun Life\" about the claim mon");
+        QuickAddResult result = Parse("Call \"Sun Life\" about the claim mon");
         Assert.Equal("Call Sun Life about the claim", result.Title);
         Assert.Equal(Day(12, 7), result.Due);
 
-        var twoDates = Parse("Move meeting mon to fri");
+        QuickAddResult twoDates = Parse("Move meeting mon to fri");
         Assert.Equal("Move meeting to fri", twoDates.Title);
         Assert.Equal(Day(12, 7), twoDates.Due);
     }
@@ -122,7 +122,7 @@ public class QuickAddTests
     [InlineData("every weekend", "FREQ=WEEKLY;BYDAY=SA,SU")]
     public void Repeats(string phrase, string rule)
     {
-        var result = Parse($"Water plants {phrase}");
+        QuickAddResult result = Parse($"Water plants {phrase}");
         Assert.Equal("Water plants", result.Title);
         Assert.Equal(rule, result.RecurrenceRule);
         Assert.False(result.RepeatFromCompletion);
@@ -131,7 +131,7 @@ public class QuickAddTests
     [Fact]
     public void ARepeatWithoutADateStartsAtItsFirstOccurrenceWithStartEqualToDue()
     {
-        var daily = Parse("Stretch every day");
+        QuickAddResult daily = Parse("Stretch every day");
         Assert.Equal(new TaskDate(Today), daily.Due);
         Assert.Equal(daily.Due, daily.Start);
 
@@ -143,7 +143,7 @@ public class QuickAddTests
     [Fact]
     public void ARepeatWithATimeKeepsTheTimeOnStartAndDue()
     {
-        var result = Parse("Standup every weekday 9:30am");
+        QuickAddResult result = Parse("Standup every weekday 9:30am");
         Assert.Equal(new TaskDate(Today, new TimeOnly(9, 30)), result.Due);
         Assert.Equal(result.Due, result.Start);
     }
@@ -151,7 +151,7 @@ public class QuickAddTests
     [Fact]
     public void RepeatAfterCompletion()
     {
-        var result = Parse("Haircut every! 4 weeks");
+        QuickAddResult result = Parse("Haircut every! 4 weeks");
         Assert.Equal("FREQ=WEEKLY;INTERVAL=4", result.RecurrenceRule);
         Assert.True(result.RepeatFromCompletion);
     }
@@ -159,7 +159,7 @@ public class QuickAddTests
     [Fact]
     public void AnExplicitStartDate()
     {
-        var result = Parse("Taxes {dec 10} dec 31");
+        QuickAddResult result = Parse("Taxes {dec 10} dec 31");
         Assert.Equal("Taxes", result.Title);
         Assert.Equal(Day(12, 10), result.Start);
         Assert.Equal(Day(12, 31), result.Due);
@@ -172,7 +172,7 @@ public class QuickAddTests
         Assert.Equal("Fix shelf", Parse("Fix shelf #home projects").Title);
         Assert.Equal("Homelab", Parse("Patch router #homelab").List);
 
-        var unknown = Parse("Fix #nothing");
+        QuickAddResult unknown = Parse("Fix #nothing");
         Assert.Null(unknown.List);
         Assert.Equal("Fix #nothing", unknown.Title);
     }
@@ -180,14 +180,14 @@ public class QuickAddTests
     [Fact]
     public void CategoriesWithPercentOrAtAndPriorities()
     {
-        var result = Parse("Groceries %Errands @Household %errands p4");
+        QuickAddResult result = Parse("Groceries %Errands @Household %errands p4");
         Assert.Equal(["Errands", "Household"], result.Categories);
         Assert.Equal(1, result.Priority); // p4: high, RFC 5545 PRIORITY 1
 
         // The picker's numbers: p3 medium, p2 low, p1 none (and it's still a token, not title text).
         Assert.Equal(5, Parse("Soon p3").Priority);
         Assert.Equal(9, Parse("Someday p2").Priority);
-        var none = Parse("Whenever p1");
+        QuickAddResult none = Parse("Whenever p1");
         Assert.Null(none.Priority);
         Assert.Equal("Whenever", none.Title);
     }
@@ -195,7 +195,7 @@ public class QuickAddTests
     [Fact]
     public void ThePreviewSaysWhatWasUnderstood()
     {
-        var result = Parse("Pay water bill fri 5pm every! month #Inbox %Errands p4");
+        QuickAddResult result = Parse("Pay water bill fri 5pm every! month #Inbox %Errands p4");
         Assert.Equal("Due Fri, Dec 4, 5:00 PM · Every month after completion · %Errands · High priority",
             QuickAdd.Describe(result, Today, CultureInfo.GetCultureInfo("en-US")).Replace(' ', ' '));
     }
@@ -203,9 +203,9 @@ public class QuickAddTests
     [Fact]
     public void ANewTaskFromQuickAddHasTheFields()
     {
-        var result = Parse("Standup every weekday 9:30am %Work p4");
-        var ics = TaskEdits.NewTask("new@norn.invalid", result, "America/New_York", new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.FromHours(-5)));
-        var fields = IcsItemParser.Parse(ics).Task!;
+        QuickAddResult result = Parse("Standup every weekday 9:30am %Work p4");
+        string ics = TaskEdits.NewTask("new@norn.invalid", result, "America/New_York", new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.FromHours(-5)));
+        TaskFields fields = IcsItemParser.Parse(ics).Task!;
 
         Assert.Equal("Standup", fields.Summary);
         Assert.Equal("2026-12-01T09:30:00", fields.Due!.Value);
@@ -220,7 +220,7 @@ public class QuickAddTests
     [Fact]
     public void RepeatAfterCompletionIsWrittenAsNornsMarker()
     {
-        var ics = TaskEdits.NewTask("new@norn.invalid", Parse("Haircut every! 4 weeks"), "America/New_York", DateTimeOffset.UtcNow);
+        string ics = TaskEdits.NewTask("new@norn.invalid", Parse("Haircut every! 4 weeks"), "America/New_York", DateTimeOffset.UtcNow);
         Assert.Contains($"{TaskRecurrence.RepeatFromProperty}:COMPLETION", ics, StringComparison.Ordinal);
     }
 
@@ -237,7 +237,7 @@ public class QuickAddTests
     [InlineData("!1w", -604800L)]
     public void ARelativeReminder(string token, long offset)
     {
-        var result = Parse($"Pay water bill fri {token}");
+        QuickAddResult result = Parse($"Pay water bill fri {token}");
         Assert.Equal("Pay water bill", result.Title);
         Assert.Equal([new QuickReminder(offset, null)], result.Reminders);
     }
@@ -257,7 +257,7 @@ public class QuickAddTests
     [InlineData("Too long !1000m")]
     public void OtherExclamationsStayInTheTitle(string text)
     {
-        var result = Parse(text);
+        QuickAddResult result = Parse(text);
         Assert.Empty(result.Reminders);
         Assert.Equal(text.Replace("\"", "", StringComparison.Ordinal), result.Title);
     }
@@ -271,7 +271,7 @@ public class QuickAddTests
     [Fact]
     public void ThePreviewDescribesReminders()
     {
-        var us = CultureInfo.GetCultureInfo("en-US");
+        CultureInfo us = CultureInfo.GetCultureInfo("en-US");
         Assert.Equal("Due Fri, Dec 4 · Reminder 30 minutes before due · Reminder at 5:00 PM",
             QuickAdd.Describe(Parse("Pay fri !30m !5pm"), Today, us).Replace(' ', ' ')); // ICU: narrow space before PM
         Assert.Equal("Starts Fri, Dec 4 · Reminder at start time", QuickAdd.Describe(Parse("Pay {fri} !"), Today, us));
@@ -281,8 +281,8 @@ public class QuickAddTests
     [Fact]
     public void ANewTaskGetsItsReminders()
     {
-        var now = new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.FromHours(-5));
-        var ics = TaskEdits.NewTask("new@norn.invalid", Parse("Pay water bill fri !30m !5pm"), "America/New_York", now);
+        DateTimeOffset now = new(2026, 12, 1, 8, 0, 0, TimeSpan.FromHours(-5));
+        string ics = TaskEdits.NewTask("new@norn.invalid", Parse("Pay water bill fri !30m !5pm"), "America/New_York", now);
 
         Assert.Equal(
             [new TaskAlarm("END", -1800, null, "DISPLAY"), new TaskAlarm(null, null, "2026-12-04T22:00:00Z", "DISPLAY")],
@@ -293,8 +293,8 @@ public class QuickAddTests
     [Fact]
     public void ANewTaskWithNoDateKeepsOnlyATimeReminder()
     {
-        var now = new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.FromHours(-5));
-        var ics = TaskEdits.NewTask("new@norn.invalid", Parse("Call mom !30m !5pm"), "America/New_York", now);
+        DateTimeOffset now = new(2026, 12, 1, 8, 0, 0, TimeSpan.FromHours(-5));
+        string ics = TaskEdits.NewTask("new@norn.invalid", Parse("Call mom !30m !5pm"), "America/New_York", now);
 
         // !30m has nothing to be before; !5pm is today.
         Assert.Equal([new TaskAlarm(null, null, "2026-12-01T22:00:00Z", "DISPLAY")], IcsItemParser.Parse(ics).Task!.Alarms);
@@ -303,7 +303,7 @@ public class QuickAddTests
     [Fact]
     public void AStartOnlyTaskRemindsRelativeToItsStart()
     {
-        var ics = TaskEdits.NewTask("new@norn.invalid", Parse("Review {fri 9am} !15m"), "America/New_York", DateTimeOffset.UtcNow);
+        string ics = TaskEdits.NewTask("new@norn.invalid", Parse("Review {fri 9am} !15m"), "America/New_York", DateTimeOffset.UtcNow);
         Assert.Equal([new TaskAlarm("START", -900, null, "DISPLAY")], IcsItemParser.Parse(ics).Task!.Alarms);
     }
 }

@@ -83,13 +83,13 @@ public sealed partial class PimStore
     /// <summary>Items with this UID, in any list.</summary>
     public IReadOnlyList<StoredItem> FindItemsByUid(string uid)
     {
-        using var command = Command("""
+        using SqliteCommand command = Command("""
             SELECT i.id, i.collection_id, COALESCE(c.display_name, c.href), i.href, i.etag, i.uid, i.raw_ics, i.local_state
             FROM items i JOIN collections c ON c.id = i.collection_id
             WHERE i.uid = $uid AND i.local_state <> 'deleted'
             """, ("$uid", uid));
-        using var reader = command.ExecuteReader();
-        var items = new List<StoredItem>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<StoredItem> items = new();
         while (reader.Read())
         {
             items.Add(new StoredItem(reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2), reader.GetString(3),
@@ -101,12 +101,12 @@ public sealed partial class PimStore
     /// <summary>Calendars of an account, by display name (case-insensitive) or href.</summary>
     public IReadOnlyList<StoredCalendar> FindCalendars(string nameOrHref)
     {
-        using var command = Command("""
+        using SqliteCommand command = Command("""
             SELECT account_id, href FROM collections
             WHERE display_name = $name COLLATE NOCASE OR href = $name
             """, ("$name", nameOrHref));
-        using var reader = command.ExecuteReader();
-        var keys = new List<(long, string)>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<(long, string)> keys = new();
         while (reader.Read()) keys.Add((reader.GetInt64(0), reader.GetString(1)));
         reader.Close();
         return keys.Select(k => GetCollection(k.Item1, k.Item2)!).ToList();
@@ -118,14 +118,14 @@ public sealed partial class PimStore
     /// </summary>
     public StoredItem RecordLocalCreate(long calendarId, string uid, string rawIcs)
     {
-        var calendar = GetCalendarById(calendarId);
+        StoredCalendar calendar = GetCalendarById(calendarId);
         EnsureWritable(calendar);
-        var href = calendar.Href.TrimEnd('/') + "/" + SafeResourceName(uid) + ".ics";
-        var parsed = IcsItemParser.Parse(rawIcs);
+        string href = calendar.Href.TrimEnd('/') + "/" + SafeResourceName(uid) + ".ics";
+        ParsedItem parsed = IcsItemParser.Parse(rawIcs);
 
-        using var transaction = _connection.BeginTransaction();
+        using SqliteTransaction transaction = _connection.BeginTransaction();
         long itemId;
-        using (var insert = Command("""
+        using (SqliteCommand insert = Command("""
             INSERT INTO items (collection_id, href, etag, uid, component, raw_ics, local_state)
             VALUES ($collection, $href, NULL, $uid, $component, $raw, 'new')
             RETURNING id
@@ -150,17 +150,17 @@ public sealed partial class PimStore
     public void RecordLocalEdits(IReadOnlyList<(long ItemId, string NewRawIcs)> edits)
     {
         ArgumentNullException.ThrowIfNull(edits);
-        var prepared = new List<(StoredItem Item, string Raw, ParsedItem Parsed, string? Pending)>();
-        foreach (var (itemId, newRawIcs) in edits)
+        List<(StoredItem Item, string Raw, ParsedItem Parsed, string? Pending)> prepared = new();
+        foreach ((long itemId, string? newRawIcs) in edits)
         {
-            var item = GetItem(itemId);
+            StoredItem item = GetItem(itemId);
             EnsureWritable(GetCalendarById(item.CalendarId));
             EnsureEditable(item);
             prepared.Add((item, newRawIcs, IcsItemParser.Parse(newRawIcs), PendingOperation(itemId)));
         }
 
-        using var transaction = _connection.BeginTransaction();
-        foreach (var (item, raw, parsed, pending) in prepared)
+        using SqliteTransaction transaction = _connection.BeginTransaction();
+        foreach ((StoredItem? item, string? raw, ParsedItem? parsed, string? pending) in prepared)
         {
             if (pending is null)
                 InsertOutbox(transaction, item.Id, "update", item.ETag, item.RawIcs);
@@ -181,8 +181,8 @@ public sealed partial class PimStore
     /// </summary>
     public CompletionOutcome CompleteTask(long itemId, DateTimeOffset now)
     {
-        var item = GetItem(itemId);
-        var completion = TaskEdits.Complete(item.RawIcs, now);
+        StoredItem item = GetItem(itemId);
+        TaskCompletion completion = TaskEdits.Complete(item.RawIcs, now);
         RecordAdvance(item, completion.Ics, reopenSubtasks: completion.Outcome == CompletionOutcome.Advanced, now);
         return completion.Outcome;
     }
@@ -201,14 +201,14 @@ public sealed partial class PimStore
     /// <summary>Everything the detail pane shows about one task, or null if it's gone.</summary>
     public TaskDetail? GetTaskDetail(long itemId)
     {
-        using var command = Command("""
+        using SqliteCommand command = Command("""
             SELECT i.raw_ics, i.local_state, i.parse_error, c.read_only, COALESCE(c.display_name, c.href), c.id, c.account_id
             FROM items i JOIN collections c ON c.id = i.collection_id
             WHERE i.id = $id AND i.local_state <> 'deleted'
             """, ("$id", itemId));
-        using var reader = command.ExecuteReader();
+        using SqliteDataReader reader = command.ExecuteReader();
         if (!reader.Read()) return null;
-        var parseError = NullableString(reader, 2);
+        string? parseError = NullableString(reader, 2);
         TaskFields? fields = null;
         if (parseError is null)
         {
@@ -239,7 +239,7 @@ public sealed partial class PimStore
     /// </summary>
     public void RepairEarlyCompletion(long itemId, DateTimeOffset now)
     {
-        var item = GetItem(itemId);
+        StoredItem item = GetItem(itemId);
         RecordAdvance(item, TaskEdits.RepairEarlyCompletion(item.RawIcs, now), reopenSubtasks: true, now);
     }
 
@@ -249,10 +249,10 @@ public sealed partial class PimStore
 
     private void RecordAdvance(StoredItem item, string newRawIcs, bool reopenSubtasks, DateTimeOffset now)
     {
-        var edits = new List<(long, string)> { (item.Id, newRawIcs) };
+        List<(long, string)> edits = new() { (item.Id, newRawIcs) };
         if (reopenSubtasks && item.Uid is not null)
         {
-            foreach (var sub in CompletedDescendants(item.CalendarId, item.Uid))
+            foreach (StoredItem sub in CompletedDescendants(item.CalendarId, item.Uid))
                 edits.Add((sub.Id, TaskEdits.Reopen(sub.RawIcs, now)));
         }
         RecordLocalEdits(edits);
@@ -266,7 +266,7 @@ public sealed partial class PimStore
     /// </summary>
     private List<StoredItem> Descendants(long calendarId, string uid, bool completedOnly)
     {
-        using var command = Command($"""
+        using SqliteCommand command = Command($"""
             WITH RECURSIVE sub(item_id, uid, depth) AS (
                 SELECT i.id, i.uid, 1 FROM items i JOIN tasks t ON t.item_id = i.id
                 WHERE i.collection_id = $collection AND t.parent_uid = $uid
@@ -278,8 +278,8 @@ public sealed partial class PimStore
               {(completedOnly ? "AND t.status IN ('COMPLETED', 'CANCELLED')" : "")}
             ORDER BY sub.depth
             """, ("$collection", calendarId), ("$uid", uid));
-        using var reader = command.ExecuteReader();
-        var ids = new List<long>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<long> ids = new();
         while (reader.Read()) ids.Add(reader.GetInt64(0));
         reader.Close();
         return ids.Distinct().Select(GetItem).ToList();
@@ -288,14 +288,14 @@ public sealed partial class PimStore
     /// <summary>Every category used on any task (open or completed), for the category picker, sorted.</summary>
     public IReadOnlyList<string> GetCategoryNames()
     {
-        using var command = Command("""
+        using SqliteCommand command = Command("""
             SELECT t.categories FROM tasks t JOIN items i ON i.id = t.item_id
             WHERE t.categories IS NOT NULL AND i.local_state <> 'deleted'
             """);
-        using var reader = command.ExecuteReader();
-        var names = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
+        using SqliteDataReader reader = command.ExecuteReader();
+        HashSet<string> names = new(StringComparer.CurrentCultureIgnoreCase);
         while (reader.Read())
-            foreach (var name in reader.GetString(0).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            foreach (string name in reader.GetString(0).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 names.Add(name);
         return names.Order(StringComparer.CurrentCultureIgnoreCase).ToList();
     }
@@ -303,7 +303,7 @@ public sealed partial class PimStore
     /// <summary>How many subtasks (any depth) a delete or move would take along.</summary>
     public int CountSubtasks(long itemId)
     {
-        var item = GetItem(itemId);
+        StoredItem item = GetItem(itemId);
         return item.Uid is null ? 0 : Descendants(item.CalendarId, item.Uid, completedOnly: false).Count;
     }
 
@@ -313,9 +313,9 @@ public sealed partial class PimStore
     /// </summary>
     public void DeleteTask(long itemId)
     {
-        var item = GetItem(itemId);
-        var subtasks = item.Uid is null ? [] : Descendants(item.CalendarId, item.Uid, completedOnly: false);
-        foreach (var sub in Enumerable.Reverse(subtasks)) RecordLocalDelete(sub.Id);
+        StoredItem item = GetItem(itemId);
+        List<StoredItem> subtasks = item.Uid is null ? [] : Descendants(item.CalendarId, item.Uid, completedOnly: false);
+        foreach (StoredItem? sub in Enumerable.Reverse(subtasks)) RecordLocalDelete(sub.Id);
         RecordLocalDelete(itemId);
     }
 
@@ -325,10 +325,10 @@ public sealed partial class PimStore
     /// </summary>
     public void MoveTask(long itemId, long targetCalendarId)
     {
-        var item = GetItem(itemId);
-        var subtasks = item.Uid is null ? [] : Descendants(item.CalendarId, item.Uid, completedOnly: false);
+        StoredItem item = GetItem(itemId);
+        List<StoredItem> subtasks = item.Uid is null ? [] : Descendants(item.CalendarId, item.Uid, completedOnly: false);
         RecordLocalMove(itemId, targetCalendarId);
-        foreach (var sub in subtasks) RecordLocalMove(sub.Id, targetCalendarId);
+        foreach (StoredItem sub in subtasks) RecordLocalMove(sub.Id, targetCalendarId);
     }
 
     /// <summary>
@@ -337,12 +337,12 @@ public sealed partial class PimStore
     /// </summary>
     public void RecordLocalDelete(long itemId)
     {
-        var item = GetItem(itemId);
+        StoredItem item = GetItem(itemId);
         EnsureWritable(GetCalendarById(item.CalendarId));
         EnsureEditable(item);
 
-        var pending = PendingOperation(itemId);
-        using var transaction = _connection.BeginTransaction();
+        string? pending = PendingOperation(itemId);
+        using SqliteTransaction transaction = _connection.BeginTransaction();
         switch (pending)
         {
             case "create":
@@ -367,9 +367,9 @@ public sealed partial class PimStore
     /// </summary>
     public void RecordLocalMove(long itemId, long targetCalendarId)
     {
-        var item = GetItem(itemId);
-        var source = GetCalendarById(item.CalendarId);
-        var target = GetCalendarById(targetCalendarId);
+        StoredItem item = GetItem(itemId);
+        StoredCalendar source = GetCalendarById(item.CalendarId);
+        StoredCalendar target = GetCalendarById(targetCalendarId);
         EnsureWritable(source);
         EnsureWritable(target);
         EnsureEditable(item);
@@ -377,9 +377,9 @@ public sealed partial class PimStore
         if (source.AccountId != target.AccountId)
             throw new InvalidOperationException("Moving a task between accounts isn't supported.");
 
-        var newHref = target.Href.TrimEnd('/') + "/" + item.Href[(item.Href.LastIndexOf('/') + 1)..];
-        var pending = PendingOperation(itemId);
-        using var transaction = _connection.BeginTransaction();
+        string newHref = target.Href.TrimEnd('/') + "/" + item.Href[(item.Href.LastIndexOf('/') + 1)..];
+        string? pending = PendingOperation(itemId);
+        using SqliteTransaction transaction = _connection.BeginTransaction();
         switch (pending)
         {
             case "create":
@@ -408,7 +408,7 @@ public sealed partial class PimStore
     /// </summary>
     public IReadOnlyList<OutboxEntry> GetPendingChanges(long calendarId, DateTimeOffset now)
     {
-        using var command = Command("""
+        using SqliteCommand command = Command("""
             SELECT o.id, o.item_id, i.collection_id, i.href, i.raw_ics, o.op, o.base_etag, o.source_href, o.uploaded,
                    o.attempts, o.last_error, o.base_ics
             FROM outbox o JOIN items i ON i.id = o.item_id
@@ -416,11 +416,11 @@ public sealed partial class PimStore
               AND (o.next_attempt_at IS NULL OR o.next_attempt_at <= $now)
             ORDER BY o.id
             """, ("$collection", calendarId), ("$now", Format(now)));
-        using var reader = command.ExecuteReader();
-        var entries = new List<OutboxEntry>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<OutboxEntry> entries = new();
         while (reader.Read())
         {
-            var baseETag = NullableString(reader, 6);
+            string? baseETag = NullableString(reader, 6);
             OutboxOperation operation = reader.GetString(5) switch
             {
                 "create" => new OutboxOperation.Create(),
@@ -443,7 +443,7 @@ public sealed partial class PimStore
     public void CompletePush(OutboxEntry entry, string etag, string? serverIcs)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        using var transaction = _connection.BeginTransaction();
+        using SqliteTransaction transaction = _connection.BeginTransaction();
         Execute(transaction, "DELETE FROM outbox WHERE id = $id", ("$id", entry.Id));
         Execute(transaction, """
             UPDATE items SET etag = $etag, local_state = 'clean', server_modified = $now, raw_ics = COALESCE($raw, raw_ics)
@@ -457,7 +457,7 @@ public sealed partial class PimStore
     public void CompleteMoveUpload(OutboxEntry entry, string etag)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        using var transaction = _connection.BeginTransaction();
+        using SqliteTransaction transaction = _connection.BeginTransaction();
         Execute(transaction, "UPDATE outbox SET uploaded = 1, attempts = 0, last_error = NULL, next_attempt_at = NULL WHERE id = $id", ("$id", entry.Id));
         Execute(transaction, "UPDATE items SET etag = $etag WHERE id = $id", ("$etag", etag), ("$id", entry.ItemId));
         transaction.Commit();
@@ -467,7 +467,7 @@ public sealed partial class PimStore
     public void CompleteDelete(OutboxEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        using var command = Command("DELETE FROM items WHERE id = $id", ("$id", entry.ItemId));
+        using SqliteCommand command = Command("DELETE FROM items WHERE id = $id", ("$id", entry.ItemId));
         command.ExecuteNonQuery();
     }
 
@@ -479,7 +479,7 @@ public sealed partial class PimStore
     public void MarkConflict(OutboxEntry entry, string? serverETag, string? serverIcs, string reason)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        using var transaction = _connection.BeginTransaction();
+        using SqliteTransaction transaction = _connection.BeginTransaction();
         Execute(transaction, """
             UPDATE outbox SET conflict_etag = $etag, conflict_ics = $ics, last_error = $reason WHERE id = $id
             """, ("$etag", serverETag), ("$ics", serverIcs), ("$reason", reason), ("$id", entry.Id));
@@ -497,8 +497,8 @@ public sealed partial class PimStore
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(merge);
-        var parsed = IcsItemParser.Parse(merge.Ics);
-        using var transaction = _connection.BeginTransaction();
+        ParsedItem parsed = IcsItemParser.Parse(merge.Ics);
+        using SqliteTransaction transaction = _connection.BeginTransaction();
         Execute(transaction, """
             UPDATE items SET raw_ics = $raw, etag = $etag, parse_error = NULL, local_state = 'dirty' WHERE id = $id
             """, ("$raw", merge.Ics), ("$etag", serverETag), ("$id", entry.ItemId));
@@ -522,8 +522,8 @@ public sealed partial class PimStore
     /// <summary>The local version kept aside by a merge, or null if there is none.</summary>
     public ConflictCopy? GetConflictCopy(long itemId)
     {
-        using var command = Command("SELECT local_ics, fields, created_at FROM conflict_copies WHERE item_id = $id", ("$id", itemId));
-        using var reader = command.ExecuteReader();
+        using SqliteCommand command = Command("SELECT local_ics, fields, created_at FROM conflict_copies WHERE item_id = $id", ("$id", itemId));
+        using SqliteDataReader reader = command.ExecuteReader();
         return reader.Read()
             ? new ConflictCopy(itemId, reader.GetString(0), reader.GetString(1).Split('\n', StringSplitOptions.RemoveEmptyEntries), reader.GetString(2))
             : null;
@@ -532,7 +532,7 @@ public sealed partial class PimStore
     /// <summary>"Use mine": puts the kept local values back for the fields the merge gave to the server.</summary>
     public void ApplyConflictCopy(long itemId, DateTimeOffset now)
     {
-        var copy = GetConflictCopy(itemId) ?? throw new InvalidOperationException("This task has no conflict copy.");
+        ConflictCopy copy = GetConflictCopy(itemId) ?? throw new InvalidOperationException("This task has no conflict copy.");
         RecordLocalEdit(itemId, TaskMerge.ApplyLocal(GetItem(itemId).RawIcs, copy.LocalIcs, copy.Fields, now));
         DiscardConflictCopy(itemId);
     }
@@ -540,7 +540,7 @@ public sealed partial class PimStore
     /// <summary>"Discard": keeps the merged version and forgets the local values.</summary>
     public void DiscardConflictCopy(long itemId)
     {
-        using var command = Command("DELETE FROM conflict_copies WHERE item_id = $id", ("$id", itemId));
+        using SqliteCommand command = Command("DELETE FROM conflict_copies WHERE item_id = $id", ("$id", itemId));
         command.ExecuteNonQuery();
     }
 
@@ -556,18 +556,18 @@ public sealed partial class PimStore
     {
         string op;
         string? conflictETag, conflictIcs;
-        using (var command = Command("""
+        using (SqliteCommand command = Command("""
             SELECT o.op, o.conflict_etag, o.conflict_ics FROM outbox o JOIN items i ON i.id = o.item_id
             WHERE o.item_id = $id AND i.local_state = 'conflict'
             """, ("$id", itemId)))
-        using (var reader = command.ExecuteReader())
+        using (SqliteDataReader reader = command.ExecuteReader())
         {
             if (!reader.Read()) throw new InvalidOperationException("This task has no conflict to resolve.");
             (op, conflictETag, conflictIcs) = (reader.GetString(0), NullableString(reader, 1), NullableString(reader, 2));
         }
-        var serverGone = conflictIcs is null;
+        bool serverGone = conflictIcs is null;
 
-        using var transaction = _connection.BeginTransaction();
+        using SqliteTransaction transaction = _connection.BeginTransaction();
         if (keepMine)
         {
             switch (op)
@@ -628,12 +628,12 @@ public sealed partial class PimStore
     /// <summary>The versions kept for a conflicted item, or null if it isn't in conflict.</summary>
     public ConflictVersions? GetConflict(long itemId)
     {
-        using var command = Command("""
+        using SqliteCommand command = Command("""
             SELECT o.base_ics, i.raw_ics, o.conflict_etag, o.conflict_ics, o.last_error, o.op
             FROM outbox o JOIN items i ON i.id = o.item_id
             WHERE o.item_id = $id AND i.local_state = 'conflict'
             """, ("$id", itemId));
-        using var reader = command.ExecuteReader();
+        using SqliteDataReader reader = command.ExecuteReader();
         return reader.Read()
             ? new ConflictVersions(NullableString(reader, 0), reader.GetString(1), NullableString(reader, 2), NullableString(reader, 3), reader.GetString(4)) { Operation = reader.GetString(5) }
             : null;
@@ -643,9 +643,9 @@ public sealed partial class PimStore
     public void RecordPushFailure(OutboxEntry entry, string error, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        var attempts = entry.Attempts + 1;
-        var delay = TimeSpan.FromMinutes(Math.Min(60, Math.Pow(2, attempts - 1)));
-        using var command = Command("""
+        int attempts = entry.Attempts + 1;
+        TimeSpan delay = TimeSpan.FromMinutes(Math.Min(60, Math.Pow(2, attempts - 1)));
+        using SqliteCommand command = Command("""
             UPDATE outbox SET attempts = $attempts, last_error = $error, next_attempt_at = $next WHERE id = $id
             """, ("$attempts", attempts), ("$error", error), ("$next", Format(now + delay)), ("$id", entry.Id));
         command.ExecuteNonQuery();
@@ -654,14 +654,14 @@ public sealed partial class PimStore
     /// <summary>Lets every waiting change retry now (e.g. a manual sync).</summary>
     public void RetryNow()
     {
-        using var command = Command("UPDATE outbox SET next_attempt_at = NULL");
+        using SqliteCommand command = Command("UPDATE outbox SET next_attempt_at = NULL");
         command.ExecuteNonQuery();
     }
 
     /// <summary>All pending changes, for display.</summary>
     public IReadOnlyList<OutboxSummary> GetOutbox()
     {
-        using var command = Command("""
+        using SqliteCommand command = Command("""
             SELECT COALESCE(c.display_name, c.href), t.summary, i.uid, o.op, i.local_state, o.attempts, o.last_error, o.next_attempt_at
             FROM outbox o
             JOIN items i ON i.id = o.item_id
@@ -669,8 +669,8 @@ public sealed partial class PimStore
             LEFT JOIN tasks t ON t.item_id = i.id
             ORDER BY o.id
             """);
-        using var reader = command.ExecuteReader();
-        var rows = new List<OutboxSummary>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<OutboxSummary> rows = new();
         while (reader.Read())
         {
             rows.Add(new OutboxSummary(reader.GetString(0), NullableString(reader, 1), NullableString(reader, 2), reader.GetString(3),
@@ -681,18 +681,18 @@ public sealed partial class PimStore
 
     private HashSet<string> PendingMoveSources(long calendarId)
     {
-        using var command = Command(
+        using SqliteCommand command = Command(
             "SELECT source_href FROM outbox WHERE op = 'move' AND source_collection_id = $collection",
             ("$collection", calendarId));
-        using var reader = command.ExecuteReader();
-        var hrefs = new HashSet<string>(StringComparer.Ordinal);
+        using SqliteDataReader reader = command.ExecuteReader();
+        HashSet<string> hrefs = new(StringComparer.Ordinal);
         while (reader.Read()) hrefs.Add(reader.GetString(0));
         return hrefs;
     }
 
     private string? PendingOperation(long itemId)
     {
-        using var command = Command("SELECT op FROM outbox WHERE item_id = $id", ("$id", itemId));
+        using SqliteCommand command = Command("SELECT op FROM outbox WHERE item_id = $id", ("$id", itemId));
         return command.ExecuteScalar() as string;
     }
 
@@ -709,11 +709,11 @@ public sealed partial class PimStore
 
     private StoredItem GetItem(long itemId)
     {
-        using var command = Command("""
+        using SqliteCommand command = Command("""
             SELECT i.id, i.collection_id, COALESCE(c.display_name, c.href), i.href, i.etag, i.uid, i.raw_ics, i.local_state
             FROM items i JOIN collections c ON c.id = i.collection_id WHERE i.id = $id
             """, ("$id", itemId));
-        using var reader = command.ExecuteReader();
+        using SqliteDataReader reader = command.ExecuteReader();
         if (!reader.Read()) throw new InvalidOperationException($"No item {itemId.ToString(CultureInfo.InvariantCulture)}.");
         return new StoredItem(reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2), reader.GetString(3),
             NullableString(reader, 4), NullableString(reader, 5), reader.GetString(6), reader.GetString(7));
@@ -721,10 +721,10 @@ public sealed partial class PimStore
 
     private StoredCalendar GetCalendarById(long calendarId)
     {
-        using var command = Command("SELECT account_id, href FROM collections WHERE id = $id", ("$id", calendarId));
-        using var reader = command.ExecuteReader();
+        using SqliteCommand command = Command("SELECT account_id, href FROM collections WHERE id = $id", ("$id", calendarId));
+        using SqliteDataReader reader = command.ExecuteReader();
         if (!reader.Read()) throw new InvalidOperationException($"No list {calendarId.ToString(CultureInfo.InvariantCulture)}.");
-        var (accountId, href) = (reader.GetInt64(0), reader.GetString(1));
+        (long accountId, string? href) = (reader.GetInt64(0), reader.GetString(1));
         reader.Close();
         return GetCollection(accountId, href)!;
     }
@@ -749,7 +749,7 @@ public sealed partial class PimStore
 
     private void Execute(SqliteTransaction transaction, string sql, params (string Name, object? Value)[] parameters)
     {
-        using var command = Command(sql, parameters);
+        using SqliteCommand command = Command(sql, parameters);
         command.Transaction = transaction;
         command.ExecuteNonQuery();
     }
