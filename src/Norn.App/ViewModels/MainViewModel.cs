@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Data.Common;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -434,9 +435,10 @@ public sealed partial class MainViewModel : ObservableObject
         {
             await entry.Undo();
         }
-        catch (Exception ex) when (ex is InvalidOperationException or FormatException)
+        catch (Exception ex) when (IsEditFailure(ex))
         {
-            AppLog.For("Norn.Edits").EditFailed(entry.ItemId ?? 0, ex.Message);
+            LogEditFailure(entry.ItemId ?? 0, ex);
+            if (_detached) return;
             ShowStatus(InfoBarSeverity.Error, "Couldn't undo that", ex.Message);
             return;
         }
@@ -518,9 +520,11 @@ public sealed partial class MainViewModel : ObservableObject
         {
             await Accounts.UndoAgentActivityAsync(row.Id);
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (IsEditFailure(ex))
         {
-            ShowStatus(InfoBarSeverity.Warning, "Couldn't undo that", ex.Message);
+            LogEditFailure(0, ex);
+            if (_detached) return;
+            ShowStatus(ex is InvalidOperationException ? InfoBarSeverity.Warning : InfoBarSeverity.Error, "Couldn't undo that", ex.Message);
             return;
         }
         row.IsUndone = true;
@@ -657,6 +661,13 @@ public sealed partial class MainViewModel : ObservableObject
             ReportSync(summary, error: null, _clock.GetLocalNow());
             if (summary.Succeeded) ShowStatus(InfoBarSeverity.Success, "Rebuilt from the server", $"{name} was downloaded afresh.");
         }
+        catch (Exception ex) when (IsEditFailure(ex))
+        {
+            LogEditFailure(0, ex);
+            if (_detached) return;
+            Load();
+            ShowStatus(InfoBarSeverity.Error, $"Couldn't rebuild {name}", ex.Message);
+        }
         finally
         {
             IsSyncing = false;
@@ -667,7 +678,18 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Removes an account, its lists and tasks from Norn, and its saved password.</summary>
     public async Task RemoveAccountAsync(long accountId, string name)
     {
-        await Accounts.RemoveAccountAsync(accountId);
+        try
+        {
+            await Accounts.RemoveAccountAsync(accountId);
+        }
+        catch (Exception ex) when (IsEditFailure(ex))
+        {
+            LogEditFailure(0, ex);
+            if (_detached) return;
+            ShowStatus(InfoBarSeverity.Error, $"Couldn't remove {name}", ex.Message);
+            return;
+        }
+        if (_detached) return;
         CurrentView = null;
         Load();
         Settings?.Refresh();
@@ -795,11 +817,11 @@ public sealed partial class MainViewModel : ObservableObject
         {
             await edit(itemId);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or FormatException)
+        catch (Exception ex) when (IsEditFailure(ex))
         {
-            // Read-only list, a conflict, or text that can't be edited. Refresh anyway, so a
-            // checkbox the click toggled shows the real state again.
-            AppLog.For("Norn.Edits").EditFailed(itemId, ex.Message);
+            // Refresh anyway, so a checkbox the click toggled (and disabled while saving) shows
+            // the real state again.
+            LogEditFailure(itemId, ex);
             if (_detached) return false;
             ShowStatus(InfoBarSeverity.Error, failureTitle, ex.Message);
             if (CurrentView is { } current) Show(current);
@@ -810,6 +832,21 @@ public sealed partial class MainViewModel : ObservableObject
         if (fromList) Edited?.Invoke(this, itemId); // from the pane, focus stays where the user moved it
         _scheduler.Request(SyncTrigger.LocalChange);
         return true;
+    }
+
+    /// <summary>
+    /// A failed change the user is told about, with the reason: a refusal (a read-only list, a
+    /// conflict, text that can't be edited), the database busy or the disk full, or Credential
+    /// Manager refusing. Anything else is unexpected, and goes to <see cref="UiErrors"/>.
+    /// </summary>
+    private static bool IsEditFailure(Exception ex) =>
+        ex is InvalidOperationException or FormatException or DbException or IOException or CredentialStoreException;
+
+    /// <summary>A refusal is logged by its message; storage trouble with its stack, to diagnose.</summary>
+    private static void LogEditFailure(long itemId, Exception ex)
+    {
+        if (ex is InvalidOperationException or FormatException) AppLog.For("Norn.Edits").EditFailed(itemId, ex.Message);
+        else AppLog.For("Norn.Edits").EditFailedUnexpectedly(itemId, ex);
     }
 
     private static bool IsOpen(StoredTask task) => task.IsOpen;

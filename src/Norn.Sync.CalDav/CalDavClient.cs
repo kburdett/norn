@@ -11,7 +11,28 @@ namespace Norn.Sync.CalDav;
 /// <param name="Body">The response body.</param>
 /// <param name="SentCredentials">Whether credentials were sent with the final request.</param>
 /// <param name="ETag">The response's ETag header, if any (e.g. after a PUT).</param>
-internal sealed record DavResult(HttpStatusCode StatusCode, Uri Url, string Body, bool SentCredentials, string? ETag = null);
+internal sealed record DavResult(HttpStatusCode StatusCode, Uri Url, string Body, bool SentCredentials, string? ETag = null)
+{
+    /// <summary>Parses the body as a 207 Multi-Status document.</summary>
+    /// <exception cref="CalDavException">The body isn't a multistatus document Norn can read.</exception>
+    public DavMultiStatus ParseMultiStatus()
+    {
+        try
+        {
+            return DavXml.ParseMultiStatus(Body, Url);
+        }
+        catch (FormatException ex)
+        {
+            throw new CalDavException($"{Url.GetLeftPart(UriPartial.Authority)} sent a response Norn couldn't read ({Url}).", ex);
+        }
+    }
+
+    /// <summary>The error for a response whose status wasn't the expected one.</summary>
+    /// <param name="action">What Norn was doing, e.g. "listing calendars".</param>
+    /// <param name="hint">Optional advice appended to the message (start it with a space).</param>
+    public CalDavException UnexpectedStatus(string action, string hint = "") =>
+        new($"The server returned {(int)StatusCode} {StatusCode} while {action} ({Url}).{hint}", StatusCode);
+}
 
 /// <summary>
 /// HTTP client for one CalDAV account. It follows redirects itself so it can enforce Norn's
@@ -124,7 +145,19 @@ public sealed class CalDavClient : IDisposable
                     continue;
                 }
 
-                string content = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                string content;
+                try
+                {
+                    content = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is HttpRequestException or IOException)
+                {
+                    throw new CalDavException($"Couldn't reach {url.GetLeftPart(UriPartial.Authority)}: {ex.Message}", ex);
+                }
+                catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    throw new CalDavException($"{url.GetLeftPart(UriPartial.Authority)} didn't respond within {_http.Timeout.TotalSeconds:0} seconds.", ex);
+                }
                 Log?.Invoke($"  {(int)response.StatusCode} {response.ReasonPhrase}");
                 string? etag = response.Headers.TryGetValues("ETag", out IEnumerable<string>? etags) ? etags.FirstOrDefault() : null;
                 return new DavResult(response.StatusCode, url, content, sendCredentials, etag);

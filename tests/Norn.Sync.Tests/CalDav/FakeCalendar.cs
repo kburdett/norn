@@ -47,6 +47,9 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
     /// </summary>
     public bool RewritesUploads { get; set; }
 
+    /// <summary>Collection paths whose requests get a 207 with a body that isn't XML (e.g. a proxy's error page).</summary>
+    public HashSet<string> Garbled { get; } = new(StringComparer.Ordinal);
+
     /// <summary>
     /// One entry per request: "PROPFIND", "sync-collection", "calendar-query", "multiget N",
     /// "PUT name", "DELETE name". Collection requests to <see cref="OtherPath"/> are prefixed "other:".
@@ -100,6 +103,15 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
         string path = request.RequestUri!.AbsolutePath;
         string? collection = path == Path || path == OtherPath ? path : null;
         string prefix = collection == OtherPath ? "other:" : "";
+
+        if (collection is not null && Garbled.Contains(collection))
+        {
+            Requests.Add(prefix + "garbled");
+            return new HttpResponseMessage(HttpStatusCode.MultiStatus)
+            {
+                Content = new StringContent("<html><body>Bad gateway", Encoding.UTF8, "text/html"),
+            };
+        }
 
         if (collection is not null)
         {

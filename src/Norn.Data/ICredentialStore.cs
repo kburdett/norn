@@ -3,6 +3,7 @@ namespace Norn.Data;
 /// <summary>
 /// Where account passwords live (design: "Credentials stay in Windows Credential Manager";
 /// never in SQLite, which holds only <see cref="StoredAccount.CredentialReference"/>).
+/// Each method throws <see cref="CredentialStoreException"/> when the store can't be used.
 /// </summary>
 public interface ICredentialStore
 {
