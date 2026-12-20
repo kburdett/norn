@@ -50,25 +50,27 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
             Put(w, "title", title); Put(w, "list", list); Put(w, "due", due); Put(w, "start", start);
             Put(w, "priority", priority); Put(w, "notes", notes); Put(w, "categories", categories); Put(w, "repeat", repeat);
         });
-        string name = string.IsNullOrWhiteSpace(title) ? throw new McpException("title is required.") : title.Trim();
-        TaskDate? dueDate = ParseDate(due, nameof(due), allowClear: false);
-        TaskDate? startDate = ParseDate(start, nameof(start), allowClear: false);
-        int? rfcPriority = ParsePriority(priority);
-        string? rule = ParseRepeat(repeat, dueDate);
-        string[] tags = Categories(categories);
-
-        return WriteAsync("create_task", s =>
+        return WriteAsync("create_task", () =>
         {
-            long listId = list is null ? FirstWritableList(s) : TaskTools.ResolveList(s, list);
-            DateTimeOffset now = clock.GetLocalNow();
-            // A repeating task needs a start date (RFC 5545): its due date, as quick add does.
-            QuickAddResult fields = new(name, dueDate, startDate ?? (rule is null ? null : dueDate), rule, false, null, tags, rfcPriority);
-            string uid = Guid.NewGuid().ToString("D");
-            string raw = TaskEdits.NewTask(uid, fields, ZoneId, now);
-            if (!string.IsNullOrWhiteSpace(notes)) raw = TaskEdits.SetDescription(raw, notes, now);
-            StoredItem item = s.RecordLocalCreate(listId, uid, raw);
-            return Record(s, server, "create_task", arguments, $"Added “{name}” to {item.ListName}", AgentUndo.DeleteCreated,
-                [], s.Snapshot(item.Id, withSubtasks: false), item.Id, now);
+            string name = string.IsNullOrWhiteSpace(title) ? throw new McpException("title is required.") : title.Trim();
+            TaskDate? dueDate = ParseDate(due, nameof(due), allowClear: false);
+            TaskDate? startDate = ParseDate(start, nameof(start), allowClear: false);
+            int? rfcPriority = ParsePriority(priority);
+            string? rule = ParseRepeat(repeat, dueDate);
+            string[] tags = Categories(categories);
+            return s =>
+            {
+                long listId = list is null ? FirstWritableList(s) : TaskTools.ResolveList(s, list);
+                DateTimeOffset now = clock.GetLocalNow();
+                // A repeating task needs a start date (RFC 5545): its due date, as quick add does.
+                QuickAddResult fields = new(name, dueDate, startDate ?? (rule is null ? null : dueDate), rule, false, null, tags, rfcPriority);
+                string uid = Guid.NewGuid().ToString("D");
+                string raw = TaskEdits.NewTask(uid, fields, ZoneId, now);
+                if (!string.IsNullOrWhiteSpace(notes)) raw = TaskEdits.SetDescription(raw, notes, now);
+                StoredItem item = s.RecordLocalCreate(listId, uid, raw);
+                return Record(s, server, "create_task", arguments, $"Added “{name}” to {item.ListName}", AgentUndo.DeleteCreated,
+                    [], s.Snapshot(item.Id, withSubtasks: false), item.Id, now);
+            };
         });
     }
 
@@ -88,31 +90,33 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
             Put(w, "uid", uid); Put(w, "title", title); Put(w, "due", due); Put(w, "start", start);
             Put(w, "priority", priority); Put(w, "notes", notes); Put(w, "categories", categories);
         });
-        if (title is not null && string.IsNullOrWhiteSpace(title)) throw new McpException("title can't be empty.");
-        TaskDate? dueDate = ParseDate(due, nameof(due), allowClear: true);
-        TaskDate? startDate = ParseDate(start, nameof(start), allowClear: true);
-        int? rfcPriority = priority is null ? null : ParsePriority(priority);
-        string[]? tags = categories is null ? null : Categories(categories);
-
-        return WriteAsync("update_task", s =>
+        return WriteAsync("update_task", () =>
         {
-            StoredItem item = FindItem(s, uid);
-            DateTimeOffset now = clock.GetLocalNow();
-            string raw = item.RawIcs;
-            List<string> changed = new();
-            if (title is not null) { raw = TaskEdits.Rename(raw, title.Trim(), now); changed.Add("title"); }
-            if (due is not null) { raw = TaskEdits.SetDue(raw, dueDate, ZoneId, now); changed.Add("due date"); }
-            if (start is not null) { raw = TaskEdits.SetStart(raw, startDate, ZoneId, now); changed.Add("start date"); }
-            if (priority is not null) { raw = TaskEdits.SetPriority(raw, rfcPriority, now); changed.Add("priority"); }
-            if (notes is not null) { raw = TaskEdits.SetDescription(raw, IsClear(notes) ? null : notes, now); changed.Add("notes"); }
-            if (tags is not null) { raw = TaskEdits.SetCategories(raw, tags, now); changed.Add("categories"); }
-            if (changed.Count == 0) throw new McpException("Nothing to change: pass at least one of title, due, start, priority, notes or categories.");
+            if (title is not null && string.IsNullOrWhiteSpace(title)) throw new McpException("title can't be empty.");
+            TaskDate? dueDate = ParseDate(due, nameof(due), allowClear: true);
+            TaskDate? startDate = ParseDate(start, nameof(start), allowClear: true);
+            int? rfcPriority = priority is null ? null : ParsePriority(priority);
+            string[]? tags = categories is null ? null : Categories(categories);
+            return s =>
+            {
+                StoredItem item = FindItem(s, uid);
+                DateTimeOffset now = clock.GetLocalNow();
+                string raw = item.RawIcs;
+                List<string> changed = new();
+                if (title is not null) { raw = TaskEdits.Rename(raw, title.Trim(), now); changed.Add("title"); }
+                if (due is not null) { raw = TaskEdits.SetDue(raw, dueDate, ZoneId, now); changed.Add("due date"); }
+                if (start is not null) { raw = TaskEdits.SetStart(raw, startDate, ZoneId, now); changed.Add("start date"); }
+                if (priority is not null) { raw = TaskEdits.SetPriority(raw, rfcPriority, now); changed.Add("priority"); }
+                if (notes is not null) { raw = TaskEdits.SetDescription(raw, IsClear(notes) ? null : notes, now); changed.Add("notes"); }
+                if (tags is not null) { raw = TaskEdits.SetCategories(raw, tags, now); changed.Add("categories"); }
+                if (changed.Count == 0) throw new McpException("Nothing to change: pass at least one of title, due, start, priority, notes or categories.");
 
-            IReadOnlyList<ItemSnapshot> before = s.Snapshot(item.Id, withSubtasks: false);
-            s.RecordLocalEdit(item.Id, raw);
-            string description = $"Changed the {Join(changed)} of {Quoted(before[0].RawIcs)}" + (title is null ? "" : $" (now “{title.Trim()}”)");
-            return Record(s, server, "update_task", arguments, description, AgentUndo.RestoreEdits,
-                before, s.Snapshot(item.Id, withSubtasks: false), item.Id, now);
+                IReadOnlyList<ItemSnapshot> before = s.Snapshot(item.Id, withSubtasks: false);
+                s.RecordLocalEdit(item.Id, raw);
+                string description = $"Changed the {Join(changed)} of {Quoted(before[0].RawIcs)}" + (title is null ? "" : $" (now “{title.Trim()}”)");
+                return Record(s, server, "update_task", arguments, description, AgentUndo.RestoreEdits,
+                    before, s.Snapshot(item.Id, withSubtasks: false), item.Id, now);
+            };
         });
     }
 
@@ -120,7 +124,7 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
     private Task<ChangeResult> CompleteTask(McpServer server, [Description("The task's uid, from search_tasks.")] string uid)
     {
         string arguments = Arguments(w => Put(w, "uid", uid));
-        return WriteAsync("complete_task", s =>
+        return WriteAsync("complete_task", () => s =>
         {
             StoredItem item = FindItem(s, uid);
             TaskFields? task = s.GetTaskDetail(item.Id)?.Task;
@@ -148,7 +152,7 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         [Description("The list to move it to: a name or id from list_task_lists.")] string list)
     {
         string arguments = Arguments(w => { Put(w, "uid", uid); Put(w, "list", list); });
-        return WriteAsync("move_task", s =>
+        return WriteAsync("move_task", () => s =>
         {
             StoredItem item = FindItem(s, uid);
             long target = TaskTools.ResolveList(s, list);
@@ -169,12 +173,13 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
     }
 
     /// <summary>
-    /// Runs one tool's write through the app. Refusals (<see cref="McpException"/>, and the
+    /// Checks one tool's arguments (<paramref name="prepare"/>, which returns the write) and runs
+    /// its write through the app, both inside the guard, so bad input is logged as a refusal too. Refusals (<see cref="McpException"/>, and the
     /// store's <see cref="InvalidOperationException"/>: a read-only list, a conflict) reach the
     /// agent as they are; anything else is logged and reported without details.
     /// </summary>
-    private Task<ChangeResult> WriteAsync(string tool, Func<PimStore, ChangeResult> write) =>
-        GuardAsync(logger, tool, () => writer.WriteAsync(write));
+    private Task<ChangeResult> WriteAsync(string tool, Func<Func<PimStore, ChangeResult>> prepare) =>
+        GuardAsync(logger, tool, () => writer.WriteAsync(prepare()));
 
     /// <inheritdoc cref="WriteAsync"/>
     internal static async Task<T> GuardAsync<T>(ILogger logger, string tool, Func<Task<T>> call)

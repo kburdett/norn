@@ -17,7 +17,10 @@ namespace Norn.App.Services;
 /// </summary>
 public static class UiErrors
 {
-    private static int s_reporting;
+    // Per thread: a report that fails and re-enters on the same thread is the loop to stop; another
+    // thread failing at the same moment is a separate error, and is reported too.
+    [ThreadStatic]
+    private static bool s_reporting;
 
     /// <summary>Raised (on any thread) after an unexpected exception was logged, for the error toast.</summary>
     public static event EventHandler<Exception>? Reported;
@@ -27,7 +30,8 @@ public static class UiErrors
     {
         ArgumentNullException.ThrowIfNull(exception);
         // An exception while reporting one (the toast's own code failing) mustn't loop.
-        if (Interlocked.Exchange(ref s_reporting, 1) == 1) return;
+        if (s_reporting) return;
+        s_reporting = true;
         try
         {
             AppLog.For("Norn").Unhandled(exception);
@@ -42,7 +46,7 @@ public static class UiErrors
         }
         finally
         {
-            Volatile.Write(ref s_reporting, 0);
+            s_reporting = false;
         }
     }
 

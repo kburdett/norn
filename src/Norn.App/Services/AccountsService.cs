@@ -1,5 +1,6 @@
 using Norn.Core.Ics;
 using Norn.Data;
+using Norn.Diagnostics;
 using Norn.Sync;
 using Norn.Sync.CalDav;
 
@@ -44,8 +45,8 @@ public sealed partial class AccountsService : IDisposable
         _credentials = credentials;
     }
 
-    /// <summary>The CalDAV HTTP handler, wrapped so requests are logged (verbose only).</summary>
-    private HttpLoggingHandler Handler() => new(_httpLog) { InnerHandler = CalDavClient.CreateDefaultHandler() };
+    /// <summary>The CalDAV HTTP handler, wrapped so requests are logged (verbose only; the user name is left out of paths).</summary>
+    private HttpLoggingHandler Handler(string userName) => new(_httpLog, userName) { InnerHandler = CalDavClient.CreateDefaultHandler() };
 
     /// <summary>Connects, discovers and stores a new account, then runs its first sync.</summary>
     /// <exception cref="CalDavException">The server couldn't be reached, or the login failed.</exception>
@@ -53,7 +54,7 @@ public sealed partial class AccountsService : IDisposable
     public Task<SyncSummary> AddAccountAsync(Uri serverUrl, string userName, string password, CancellationToken cancellationToken = default) =>
         RunAsync(async () =>
         {
-            StoredAccount account = await CalDavAccounts.AddAsync(_writer, _credentials, serverUrl, userName, password, Handler(), cancellationToken).ConfigureAwait(false);
+            StoredAccount account = await CalDavAccounts.AddAsync(_writer, _credentials, serverUrl, userName, password, Handler(userName), cancellationToken).ConfigureAwait(false);
             _log.AccountAdded(account.Id, serverUrl.Host);
             return await SyncCoreAsync(new[] { account }, new SyncOptions(), cancellationToken).ConfigureAwait(false);
         });
@@ -240,7 +241,7 @@ public sealed partial class AccountsService : IDisposable
             : account.CredentialReference is { } reference ? _credentials.GetPassword(reference, account.UserName) : null;
         if (secret is null) throw new CalDavException("No password is saved for this account. Enter it to test the connection.");
 
-        CalDavDiscoveryResult discovery = await CalDavAccounts.TestAsync(account.ServerUrl, userName.Trim(), secret, Handler()).ConfigureAwait(false);
+        CalDavDiscoveryResult discovery = await CalDavAccounts.TestAsync(account.ServerUrl, userName.Trim(), secret, Handler(userName.Trim())).ConfigureAwait(false);
         Uri? known = _writer.GetPrincipalUrl(accountId);
         bool same = known is null || string.Equals(known.AbsolutePath.TrimEnd('/'), discovery.PrincipalUrl.AbsolutePath.TrimEnd('/'), StringComparison.Ordinal);
         return new ConnectionCheck(discovery.Calendars.Count(c => c.SupportsTasks), same);
@@ -266,7 +267,7 @@ public sealed partial class AccountsService : IDisposable
         {
             try
             {
-                using CalDavClient client = CalDavAccounts.Connect(account, _credentials, Handler());
+                using CalDavClient client = CalDavAccounts.Connect(account, _credentials, Handler(account.UserName));
                 reports.Add(await CalDavAccounts.SyncAsync(client, _writer, account, options, cancellationToken: cancellationToken).ConfigureAwait(false));
             }
             catch (Exception ex) when (ex is CalDavException or CredentialStoreException)

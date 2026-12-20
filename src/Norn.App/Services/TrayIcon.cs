@@ -65,6 +65,7 @@ internal sealed unsafe partial class TrayIcon : IDisposable
         if (_window == 0) throw new Win32Exception(Marshal.GetLastPInvokeError());
         _icon = LoadImageW(0, iconPath, 1 /* IMAGE_ICON */, GetSystemMetrics(49 /* SM_CXSMICON */),
             GetSystemMetrics(50 /* SM_CYSMICON */), 0x10 /* LR_LOADFROMFILE */);
+        if (_icon == 0) AppLog.For("Norn").TrayIconFailed($"loaded from {iconPath}");
         Add();
     }
 
@@ -102,7 +103,8 @@ internal sealed unsafe partial class TrayIcon : IDisposable
         data.CallbackMessage = CallbackMessage;
         data.Icon = _icon;
         Copy(_tip, data.Tip, 128);
-        _ = ShellNotifyIconW(0 /* NIM_ADD */, &data);
+        // Fails when Explorer isn't running yet (an early sign-in); its TaskbarCreated adds it then.
+        if (!ShellNotifyIconW(0 /* NIM_ADD */, &data)) AppLog.For("Norn").TrayIconFailed("added");
         // Version 4: NIN_SELECT for a click, WM_CONTEXTMENU (with where) for a right-click or menu key.
         data.Version = 4;
         _ = ShellNotifyIconW(4 /* NIM_SETVERSION */, &data);

@@ -220,6 +220,9 @@ dotnet_diagnostic.MA0016.severity = none
 dotnet_diagnostic.MA0004.severity = none
 # MA0002 (pass a string comparer): xUnit asserts on strings already compare ordinally; a comparer on every assert is noise.
 dotnet_diagnostic.MA0002.severity = suggestion
+# CA1848/CA1873 (source-generated LoggerMessage): tests call loggers directly to exercise them; speed is irrelevant.
+dotnet_diagnostic.CA1848.severity = none
+dotnet_diagnostic.CA1873.severity = none
 
 # Spikes are short-lived experiments, not linted (see spikes/Directory.Build.props): keep the editor quiet too.
 [spikes/**.cs]

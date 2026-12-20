@@ -35,6 +35,7 @@ public sealed class ReminderState
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
+            AppLog.For("Norn.Reminders").FileUnreadable("reminders.json", ex.Message);
             return new ReminderState();
         }
     }
@@ -51,6 +52,7 @@ public sealed class ReminderState
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Worst case a reminder shows twice after a restart.
+            AppLog.For("Norn.Reminders").FileNotSaved("reminders.json", ex.Message);
         }
     }
 }
