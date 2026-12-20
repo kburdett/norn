@@ -16,7 +16,7 @@ namespace Norn.App.Services;
 /// </remarks>
 public static class AppLog
 {
-    private static ILoggerFactory? _factory;
+    private static ILoggerFactory? s_factory;
 
     /// <summary>The folder the log files are in.</summary>
     public static string Folder => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(AppPaths.Database)) ?? ".", "logs");
@@ -28,7 +28,7 @@ public static class AppLog
     public static void Start(bool verbose)
     {
         Verbose = verbose;
-        _factory = LoggerFactory.Create(builder => builder
+        s_factory = LoggerFactory.Create(builder => builder
             .SetMinimumLevel(LogLevel.Debug)
             .AddFilter((_, level) => level >= (Verbose ? LogLevel.Debug : LogLevel.Information))
             .AddProvider(new FileLoggerProvider(Folder))
@@ -38,16 +38,16 @@ public static class AppLog
     /// <summary>Turns verbose logging on or off (from the settings page; takes effect at once).</summary>
     public static void SetVerbose(bool verbose) => Verbose = verbose;
 
-    public static ILogger For(string category) => (_factory ?? Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance).CreateLogger(category);
+    public static ILogger For(string category) => (s_factory ?? Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance).CreateLogger(category);
 
-    public static void Stop() => _factory?.Dispose();
+    public static void Stop() => s_factory?.Dispose();
 }
 
 /// <summary>Writes log lines to <c>norn-YYYYMMDD.log</c>, rolling to <c>-1</c>, <c>-2</c> … past 10 MB; deletes files older than 7 days.</summary>
 internal sealed partial class FileLoggerProvider : ILoggerProvider
 {
     private const long MaxBytes = 10 * 1024 * 1024;
-    private static readonly TimeSpan KeepFor = TimeSpan.FromDays(7);
+    private static readonly TimeSpan s_keepFor = TimeSpan.FromDays(7);
 
     private readonly string _folder;
     private readonly Lock _lock = new();
@@ -61,7 +61,7 @@ internal sealed partial class FileLoggerProvider : ILoggerProvider
         {
             Directory.CreateDirectory(folder);
             foreach (string old in Directory.EnumerateFiles(folder, "norn-*.log"))
-                if (File.GetLastWriteTimeUtc(old) < DateTime.UtcNow - KeepFor) File.Delete(old);
+                if (File.GetLastWriteTimeUtc(old) < DateTime.UtcNow - s_keepFor) File.Delete(old);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

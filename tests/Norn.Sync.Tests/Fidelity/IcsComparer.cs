@@ -31,7 +31,7 @@ public sealed record IcsDifference(string Path, char Change, string Property)
 /// </remarks>
 public static class IcsComparer
 {
-    private static readonly Dictionary<string, string> DefaultValueType = new(StringComparer.Ordinal)
+    private static readonly Dictionary<string, string> s_defaultValueType = new(StringComparer.Ordinal)
     {
         ["DTSTART"] = "DATE-TIME",
         ["DUE"] = "DATE-TIME",
@@ -165,7 +165,7 @@ public static class IcsComparer
     private static bool IsDefaultValueType(string property, (string Name, List<string> Values) parameter) =>
         parameter.Name == "VALUE"
         && parameter.Values.Count == 1
-        && DefaultValueType.TryGetValue(property, out string? type)
+        && s_defaultValueType.TryGetValue(property, out string? type)
         && string.Equals(parameter.Values[0], type, StringComparison.OrdinalIgnoreCase);
 
     private static string QuoteIfNeeded(string value) =>

@@ -8,13 +8,13 @@ namespace Norn.Sync.Tests.CalDav;
 /// <summary>Push against a simulated server that enforces If-Match / If-None-Match.</summary>
 public sealed class CalDavPusherTests : IDisposable
 {
-    private static readonly DateTimeOffset Now = new(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset s_now = new(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
 
     private readonly TempDatabase _db = new();
     private readonly PimStore _store;
     private readonly FakeCalendar _server = new();
     private readonly CalDavClient _client;
-    private readonly ManualClock _clock = new(Now);
+    private readonly ManualClock _clock = new(s_now);
     private readonly long _accountId;
 
     public CalDavPusherTests()
@@ -50,7 +50,7 @@ public sealed class CalDavPusherTests : IDisposable
     private void Rename(string uid, string summary)
     {
         StoredItem item = Item(uid);
-        _store.RecordLocalEdit(item.Id, TaskEdits.Rename(item.RawIcs, summary, Now));
+        _store.RecordLocalEdit(item.Id, TaskEdits.Rename(item.RawIcs, summary, s_now));
     }
 
     private string? LocalSummary(string uid) => _store.GetTasks().SingleOrDefault(t => t.Uid == uid)?.Summary;
@@ -60,7 +60,7 @@ public sealed class CalDavPusherTests : IDisposable
     [Fact]
     public async Task CreatesANewTaskOnlyIfNothingIsThere()
     {
-        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", Now));
+        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", s_now));
 
         PushReport report = await Push();
 
@@ -75,7 +75,7 @@ public sealed class CalDavPusherTests : IDisposable
     [Fact]
     public async Task PulledAfterPushingDownloadsNothing()
     {
-        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", Now));
+        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", s_now));
         await Push();
 
         PullReport pull = await Pull();
@@ -290,7 +290,7 @@ public sealed class CalDavPusherTests : IDisposable
     [Fact]
     public async Task EditsToANewTaskFoldIntoOneUpload()
     {
-        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "First title", Now));
+        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "First title", s_now));
         Rename("new", "Second title");
 
         Assert.Equal("create", Assert.Single(_store.GetOutbox()).Operation);
@@ -303,7 +303,7 @@ public sealed class CalDavPusherTests : IDisposable
     [Fact]
     public async Task ANewTaskDeletedBeforePushingNeverReachesTheServer()
     {
-        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Oops", Now));
+        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Oops", s_now));
         _store.RecordLocalDelete(Item("new").Id);
 
         await Push();
@@ -367,7 +367,7 @@ public sealed class CalDavPusherTests : IDisposable
     [Fact]
     public async Task FailuresRetryAfterAGrowingDelay()
     {
-        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", Now));
+        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", s_now));
         _server.FailNext("PUT", HttpStatusCode.ServiceUnavailable);
         _server.FailNext("PUT", HttpStatusCode.ServiceUnavailable);
 
@@ -388,7 +388,7 @@ public sealed class CalDavPusherTests : IDisposable
     public async Task AServerThatRewritesUploadsIsReadBack()
     {
         _server.RewritesUploads = true;
-        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", Now));
+        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", s_now));
 
         await Push();
 
@@ -403,6 +403,6 @@ public sealed class CalDavPusherTests : IDisposable
         StoredCalendar readOnly = _store.UpsertCollection(_accountId, "/remote.php/dav/calendars/norn/shared/", "Shared", null, true, false, true);
 
         Assert.Throws<InvalidOperationException>(() =>
-            _store.RecordLocalCreate(readOnly.Id, "new", TaskEdits.NewTask("new", "Nope", Now)));
+            _store.RecordLocalCreate(readOnly.Id, "new", TaskEdits.NewTask("new", "Nope", s_now)));
     }
 }

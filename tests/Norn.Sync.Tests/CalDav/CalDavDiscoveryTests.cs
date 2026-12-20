@@ -6,7 +6,7 @@ namespace Norn.Sync.Tests.CalDav;
 public class CalDavDiscoveryTests
 {
     private const string Server = "https://cloud.example.com";
-    private static readonly CalDavCredentials Login = new("norn", "secret-app-password");
+    private static readonly CalDavCredentials s_login = new("norn", "secret-app-password");
 
     // Responses shaped like Nextcloud's (SabreDAV): its prefixes, relative hrefs, and the
     // non-calendar collections it lists in the calendar home.
@@ -111,7 +111,7 @@ public class CalDavDiscoveryTests
 
     private static async Task<CalDavDiscoveryResult> Discover(FakeDavServer server, string serverUrl = Server)
     {
-        using CalDavClient client = new(new Uri(serverUrl), Login, server);
+        using CalDavClient client = new(new Uri(serverUrl), s_login, server);
         return await CalDavDiscovery.DiscoverAsync(client, TestContext.Current.CancellationToken);
     }
 
@@ -242,7 +242,7 @@ public class CalDavDiscoveryTests
     [InlineData("ftp://cloud.example.com/")]
     public void RejectsNonHttpsServer(string url)
     {
-        Assert.Throws<ArgumentException>(() => new CalDavClient(new Uri(url), Login));
+        Assert.Throws<ArgumentException>(() => new CalDavClient(new Uri(url), s_login));
     }
 
     [Theory]
@@ -250,14 +250,14 @@ public class CalDavDiscoveryTests
     [InlineData("http://127.0.0.1/")]
     public void AllowsPlainHttpToLoopback(string url)
     {
-        using CalDavClient client = new(new Uri(url), Login);
+        using CalDavClient client = new(new Uri(url), s_login);
         Assert.Equal(new Uri(url), client.ServerUrl);
     }
 
     [Fact]
     public void CredentialsNeverPrintThePassword()
     {
-        Assert.DoesNotContain("secret-app-password", Login.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("secret-app-password", s_login.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

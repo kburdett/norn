@@ -4,7 +4,7 @@ namespace Norn.Core.Tests.Ics;
 
 public class TaskMergeTests
 {
-    private static readonly DateTimeOffset Now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset s_now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 
     private static string Task(string summary, int sequence, params string[] lines) => string.Join("\r\n", [
         "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Tasks.org//EN",
@@ -13,7 +13,7 @@ public class TaskMergeTests
 
     private static TaskFields Fields(string ics) => IcsItemParser.Parse(ics).Task!;
 
-    private static readonly string Base = Task("Pay bill", 1, "STATUS:NEEDS-ACTION", "DUE;VALUE=DATE:20261204", "PRIORITY:5", "X-TASKS-ORG:keep");
+    private static readonly string s_base = Task("Pay bill", 1, "STATUS:NEEDS-ACTION", "DUE;VALUE=DATE:20261204", "PRIORITY:5", "X-TASKS-ORG:keep");
 
     [Fact]
     public void ChangesToDifferentFieldsBothSurvive()
@@ -21,7 +21,7 @@ public class TaskMergeTests
         string local = Task("Pay bill", 2, "STATUS:NEEDS-ACTION", "DUE;VALUE=DATE:20261204", "PRIORITY:1", "X-TASKS-ORG:keep");
         string server = Task("Pay water bill", 2, "STATUS:NEEDS-ACTION", "DUE;VALUE=DATE:20261204", "PRIORITY:5", "X-TASKS-ORG:keep");
 
-        MergeResult merged = TaskMerge.Merge(Base, local, server, Now);
+        MergeResult merged = TaskMerge.Merge(s_base, local, server, s_now);
 
         Assert.Empty(merged.Conflicts);
         Assert.Equal("Pay water bill", Fields(merged.Ics).Summary); // server's change
@@ -36,7 +36,7 @@ public class TaskMergeTests
         string local = Task("Pay the bill today", 2, "STATUS:NEEDS-ACTION", "DUE;VALUE=DATE:20261204", "PRIORITY:5", "X-TASKS-ORG:keep");
         string server = Task("Pay water bill", 2, "STATUS:NEEDS-ACTION", "DUE;VALUE=DATE:20261204", "PRIORITY:5", "X-TASKS-ORG:keep");
 
-        MergeResult merged = TaskMerge.Merge(Base, local, server, Now);
+        MergeResult merged = TaskMerge.Merge(s_base, local, server, s_now);
 
         MergeConflict conflict = Assert.Single(merged.Conflicts);
         Assert.Equal("Title", conflict.Field);
@@ -45,7 +45,7 @@ public class TaskMergeTests
         Assert.Equal("Pay water bill", Fields(merged.Ics).Summary);
 
         // "Use mine" puts the local title back, keeping everything else as merged.
-        string applied = TaskMerge.ApplyLocal(merged.Ics, local, ["Title"], Now);
+        string applied = TaskMerge.ApplyLocal(merged.Ics, local, ["Title"], s_now);
         Assert.Equal("Pay the bill today", Fields(applied).Summary);
     }
 
@@ -53,7 +53,7 @@ public class TaskMergeTests
     public void TheSameChangeOnBothSidesIsNotAConflict()
     {
         string both = Task("Pay water bill", 2, "STATUS:NEEDS-ACTION", "DUE;VALUE=DATE:20261204", "PRIORITY:5", "X-TASKS-ORG:keep");
-        Assert.Empty(TaskMerge.Merge(Base, both, both, Now).Conflicts);
+        Assert.Empty(TaskMerge.Merge(s_base, both, both, s_now).Conflicts);
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public class TaskMergeTests
             "DUE;VALUE=DATE:20261204", "PRIORITY:5", "X-TASKS-ORG:keep");
         string server = Task("Pay water bill", 2, "STATUS:NEEDS-ACTION", "DUE;VALUE=DATE:20261204", "PRIORITY:5", "X-TASKS-ORG:keep");
 
-        MergeResult merged = TaskMerge.Merge(Base, local, server, Now);
+        MergeResult merged = TaskMerge.Merge(s_base, local, server, s_now);
 
         Assert.Empty(merged.Conflicts);
         TaskFields fields = Fields(merged.Ics);
@@ -79,7 +79,7 @@ public class TaskMergeTests
         string local = Task("Trash", 2, "STATUS:NEEDS-ACTION", "DTSTART;VALUE=DATE:20261208", "DUE;VALUE=DATE:20261208", "RRULE:FREQ=WEEKLY");
         string server = Task("Trash", 2, "STATUS:NEEDS-ACTION", "DTSTART;VALUE=DATE:20261202", "DUE;VALUE=DATE:20261202", "RRULE:FREQ=WEEKLY;BYDAY=WE");
 
-        MergeResult merged = TaskMerge.Merge(baseTask, local, server, Now);
+        MergeResult merged = TaskMerge.Merge(baseTask, local, server, s_now);
 
         Assert.Equal("Dates and repeat", Assert.Single(merged.Conflicts).Field);
         TaskFields fields = Fields(merged.Ics);
@@ -95,7 +95,7 @@ public class TaskMergeTests
         string local = Task("Call", 2, "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Call", "TRIGGER:-PT15M", "END:VALARM");
         string server = Task("Call Ana", 2);
 
-        MergeResult merged = TaskMerge.Merge(baseTask, local, server, Now);
+        MergeResult merged = TaskMerge.Merge(baseTask, local, server, s_now);
 
         Assert.Empty(merged.Conflicts);
         Assert.Contains("TRIGGER:-PT15M", merged.Ics, StringComparison.Ordinal);
@@ -106,10 +106,10 @@ public class TaskMergeTests
     public void ALocalTimeZoneTheServerDoesntHaveIsCarriedOver()
     {
         string baseTask = Task("Call", 1);
-        string local = TaskEdits.SetDue(baseTask, new TaskDate(new DateOnly(2026, 12, 4), new TimeOnly(9, 0)), "America/New_York", Now);
+        string local = TaskEdits.SetDue(baseTask, new TaskDate(new DateOnly(2026, 12, 4), new TimeOnly(9, 0)), "America/New_York", s_now);
         string server = Task("Call Ana", 2);
 
-        MergeResult merged = TaskMerge.Merge(baseTask, local, server, Now);
+        MergeResult merged = TaskMerge.Merge(baseTask, local, server, s_now);
 
         Assert.Empty(merged.Conflicts);
         Assert.Contains("BEGIN:VTIMEZONE", merged.Ics, StringComparison.Ordinal);
@@ -123,7 +123,7 @@ public class TaskMergeTests
         string local = Task("Pay bill", 2, "STATUS:NEEDS-ACTION", "DUE;VALUE=DATE:20261204", "PRIORITY:1", "X-TASKS-ORG:keep");
         string server = Task("Pay bill", 2, "STATUS:NEEDS-ACTION", "DUE;VALUE=DATE:20261204", "PRIORITY:5", "X-TASKS-ORG:keep", "X-APPLE-SORT-ORDER:12");
 
-        MergeResult merged = TaskMerge.Merge(Base, local, server, Now);
+        MergeResult merged = TaskMerge.Merge(s_base, local, server, s_now);
 
         Assert.Empty(merged.Conflicts);
         Assert.Contains("X-APPLE-SORT-ORDER:12", merged.Ics, StringComparison.Ordinal);
@@ -136,7 +136,7 @@ public class TaskMergeTests
         string local = Task("Mine", 0, "PRIORITY:1");
         string server = Task("Theirs", 0);
 
-        MergeResult merged = TaskMerge.Merge(null, local, server, Now);
+        MergeResult merged = TaskMerge.Merge(null, local, server, s_now);
 
         Assert.Equal("Title", Assert.Single(merged.Conflicts).Field);
         Assert.Equal("Theirs", Fields(merged.Ics).Summary);

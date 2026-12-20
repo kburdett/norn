@@ -61,7 +61,7 @@ public sealed record NoteBlock(NoteBlockKind Kind, IReadOnlyList<NoteInline> Inl
 public static partial class Notes
 {
     // Single line breaks are kept: notes written on a phone rely on them, unlike Markdown's rule.
-    private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
+    private static readonly MarkdownPipeline s_pipeline = new MarkdownPipelineBuilder()
         .UseAutoLinks()
         .UseTaskLists()
         .UseEmphasisExtras()
@@ -73,7 +73,7 @@ public static partial class Notes
     {
         List<NoteBlock> blocks = new();
         if (string.IsNullOrWhiteSpace(text)) return blocks;
-        MarkdownDocument document = Markdown.Parse(text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n'), Pipeline);
+        MarkdownDocument document = Markdown.Parse(text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n'), s_pipeline);
         foreach (Block block in document) AddBlock(blocks, block, listDepth: 0, quoted: false, maps);
         return blocks;
     }

@@ -7,7 +7,7 @@ namespace Norn.Sync.Tests.Fidelity;
 /// </summary>
 public static class KnownLosses
 {
-    private static readonly Dictionary<string, HashSet<string>> ByInput = new(StringComparer.Ordinal)
+    private static readonly Dictionary<string, HashSet<string>> s_byInput = new(StringComparer.Ordinal)
     {
         // A multi-valued parameter on an X- property (OTHER=1,2: two values) is written back as
         // one quoted value (OTHER="1,2"). Not seen in real task data. ADR 0003, "Known loss".
@@ -25,5 +25,5 @@ public static class KnownLosses
     };
 
     public static IReadOnlySet<string> For(string inputName) =>
-        ByInput.TryGetValue(inputName, out HashSet<string>? losses) ? losses : new HashSet<string>();
+        s_byInput.TryGetValue(inputName, out HashSet<string>? losses) ? losses : new HashSet<string>();
 }

@@ -5,15 +5,15 @@ namespace Norn.Core.Tests.Tasks;
 public class SmartListsTests
 {
     // Monday Nov 30, 2026, 3:00 PM in New York (UTC-5).
-    private static readonly DateTimeOffset Now = new(2026, 11, 30, 15, 0, 0, TimeSpan.FromHours(-5));
+    private static readonly DateTimeOffset s_now = new(2026, 11, 30, 15, 0, 0, TimeSpan.FromHours(-5));
 
-    private static TaskMoment? Due(string? value, string? utc = null) => TaskMoment.Parse(value, utc, Now.Offset);
+    private static TaskMoment? Due(string? value, string? utc = null) => TaskMoment.Parse(value, utc, s_now.Offset);
 
     private static bool In(SmartList list, string? due, string? utc = null, bool open = true) =>
-        SmartLists.Includes(list, open, Due(due, utc), start: null, Now);
+        SmartLists.Includes(list, open, Due(due, utc), start: null, s_now);
 
     private static bool Current(string? start, string? startUtc = null, bool open = true) =>
-        SmartLists.Includes(SmartList.Current, open, due: null, Due(start, startUtc), Now);
+        SmartLists.Includes(SmartList.Current, open, due: null, Due(start, startUtc), s_now);
 
     [Theory]
     [InlineData(null, null, true)]                                         // no start date: current

@@ -22,7 +22,7 @@ internal sealed class BulkTools(HuginnStore store, IAgentWriter writer, IAgentCo
     internal const int MaxTasks = 100;
 
     /// <summary>How long the user has to answer before the request is withdrawn (and declined).</summary>
-    internal static readonly TimeSpan AnswerTime = TimeSpan.FromMinutes(2);
+    internal static readonly TimeSpan s_answerTime = TimeSpan.FromMinutes(2);
 
     public IEnumerable<McpServerTool> Tools()
     {
@@ -247,10 +247,10 @@ internal sealed class BulkTools(HuginnStore store, IAgentWriter writer, IAgentCo
         }).ConfigureAwait(false);
     }
 
-    /// <summary>Asks the user; no answer within <see cref="AnswerTime"/> is a no.</summary>
+    /// <summary>Asks the user; no answer within <see cref="s_answerTime"/> is a no.</summary>
     private async Task<bool> AskAsync(string tool, AgentConfirmation request, CancellationToken cancellationToken)
     {
-        using CancellationTokenSource timeout = new(AnswerTime, clock);
+        using CancellationTokenSource timeout = new(s_answerTime, clock);
         using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);
         try
         {
@@ -261,7 +261,7 @@ internal sealed class BulkTools(HuginnStore store, IAgentWriter writer, IAgentCo
         catch (OperationCanceledException e) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
             logger.ToolDeclined(tool);
-            throw new McpException($"The user didn't answer within {AnswerTime.TotalMinutes:0} minutes, so nothing was changed.", e);
+            throw new McpException($"The user didn't answer within {s_answerTime.TotalMinutes:0} minutes, so nothing was changed.", e);
         }
     }
 

@@ -627,7 +627,7 @@ public sealed partial class MainWindow : Window
     /// Quick add's syntax help (design: "Quick add syntax"): one row per kind of token, its
     /// examples in a monospace font, and a short note where the examples need one.
     /// </summary>
-    private static readonly (string Kind, string[] Examples, string? Note)[] QuickAddSyntax =
+    private static readonly (string Kind, string[] Examples, string? Note)[] s_quickAddSyntax =
     [
         ("Due", ["today", "tmr", "fri", "next week", "in 3 days", "dec 5", "2026-12-05"], null),
         ("Time", ["5pm", "5:30pm", "at 17:00"], "after a date; alone, it's today"),
@@ -660,7 +660,7 @@ public sealed partial class MainWindow : Window
             QuickAddHelp.Children.Add(content);
             row++;
         }
-        foreach ((string? kind, string[]? examples, string? note) in QuickAddSyntax)
+        foreach ((string? kind, string[]? examples, string? note) in s_quickAddSyntax)
         {
             TextBlock text = new() { Style = caption, TextWrapping = TextWrapping.Wrap };
             for (int i = 0; i < examples.Length; i++)

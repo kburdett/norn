@@ -28,7 +28,7 @@ public static class CalDavCalendarSync
 
     private const int MaxTruncatedRounds = 100;
 
-    private static readonly string StateQuery = DavXml.Propfind(DavNames.SyncToken, DavNames.GetCTag);
+    private static readonly string s_stateQuery = DavXml.Propfind(DavNames.SyncToken, DavNames.GetCTag);
 
     /// <summary>
     /// Changes since <paramref name="syncToken"/>, or every member if it is null. An expired
@@ -98,7 +98,7 @@ public static class CalDavCalendarSync
         CalDavClient client, Uri collectionUrl, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(client);
-        DavResult result = await client.PropfindAsync(collectionUrl, depth: 0, StateQuery, cancellationToken).ConfigureAwait(false);
+        DavResult result = await client.PropfindAsync(collectionUrl, depth: 0, s_stateQuery, cancellationToken).ConfigureAwait(false);
         EnsureMultiStatus(result, "reading the list's state");
         IReadOnlyList<DavResponse> responses = DavXml.ParseMultiStatus(result.Body, result.Url).Responses;
         DavResponse? response = responses.Count > 0 ? responses[0] : null;
@@ -112,7 +112,7 @@ public static class CalDavCalendarSync
         CalDavClient client, Uri collectionUrl, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(client);
-        DavResult result = await client.ReportAsync(collectionUrl, depth: 1, CalendarQueryBody, cancellationToken).ConfigureAwait(false);
+        DavResult result = await client.ReportAsync(collectionUrl, depth: 1, s_calendarQueryBody, cancellationToken).ConfigureAwait(false);
         EnsureMultiStatus(result, "listing the tasks");
         return DavXml.ParseMultiStatus(result.Body, result.Url).Responses
             .Where(r => !SamePath(r.Url, collectionUrl))
@@ -165,7 +165,7 @@ public static class CalDavCalendarSync
                 new XElement(DavNames.Dav + "prop", new XElement(DavNames.GetETag)))
             .ToString(SaveOptions.DisableFormatting);
 
-    private static readonly string CalendarQueryBody =
+    private static readonly string s_calendarQueryBody =
         """<?xml version="1.0" encoding="utf-8"?>"""
         + new XElement(DavNames.CalDav + "calendar-query",
                 new XAttribute(XNamespace.Xmlns + "d", DavNames.Dav.NamespaceName),

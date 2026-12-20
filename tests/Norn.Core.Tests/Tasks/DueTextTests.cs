@@ -6,15 +6,15 @@ namespace Norn.Core.Tests.Tasks;
 public class DueTextTests
 {
     // Friday Nov 27, 2026, 3:00 PM in New York (UTC-5).
-    private static readonly DateTimeOffset Now = new(2026, 11, 27, 15, 0, 0, TimeSpan.FromHours(-5));
-    private static readonly CultureInfo Us = CultureInfo.GetCultureInfo("en-US");
+    private static readonly DateTimeOffset s_now = new(2026, 11, 27, 15, 0, 0, TimeSpan.FromHours(-5));
+    private static readonly CultureInfo s_us = CultureInfo.GetCultureInfo("en-US");
 
-    private static DueDisplay Describe(string value, string? utc = null) => DueText.Describe(value, utc, Now, Us)!;
+    private static DueDisplay Describe(string value, string? utc = null) => DueText.Describe(value, utc, s_now, s_us)!;
 
     // The culture's own clock format: ICU versions differ in the space before AM/PM (Linux uses
     // U+202F NARROW NO-BREAK SPACE, Windows an ordinary space).
     private static string Time(int hour, int minute) =>
-        new DateTime(2026, 1, 1, hour, minute, 0).ToString(Us.DateTimeFormat.ShortTimePattern, Us);
+        new DateTime(2026, 1, 1, hour, minute, 0).ToString(s_us.DateTimeFormat.ShortTimePattern, s_us);
 
     [Theory]
     [InlineData("2026-11-27", "Today")]
@@ -63,6 +63,6 @@ public class DueTextTests
     [Fact]
     public void NoDueDateIsNull()
     {
-        Assert.Null(DueText.Describe(null, null, Now, Us));
+        Assert.Null(DueText.Describe(null, null, s_now, s_us));
     }
 }

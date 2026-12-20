@@ -18,23 +18,23 @@ public class ListColorTests
     [InlineData("blue")]
     public void RejectsAnythingElse(string? value) => Assert.Null(ListColor.Parse(value));
 
-    private static readonly Rgba Dark = new(0x20, 0x20, 0x20, 0xFF);
-    private static readonly Rgba Light = new(0xF3, 0xF3, 0xF3, 0xFF);
+    private static readonly Rgba s_dark = new(0x20, 0x20, 0x20, 0xFF);
+    private static readonly Rgba s_light = new(0xF3, 0xF3, 0xF3, 0xFF);
 
     [Fact]
     public void AReadableColorIsLeftAlone()
     {
         Rgba yellow = new(0xFA, 0xCC, 0x15, 0xFF);
-        Assert.Equal(yellow, ListColor.ReadableOn(yellow, Dark));
+        Assert.Equal(yellow, ListColor.ReadableOn(yellow, s_dark));
     }
 
     [Fact]
     public void ADarkListColorIsLightenedOnADarkBackgroundUntilReadable()
     {
         Rgba teal = ListColor.Parse("#4D7071")!.Value; // the test server's list color
-        Rgba shown = ListColor.ReadableOn(teal, Dark);
+        Rgba shown = ListColor.ReadableOn(teal, s_dark);
 
-        Assert.True(ListColor.Contrast(shown, Dark) >= ListColor.ReadableContrast);
+        Assert.True(ListColor.Contrast(shown, s_dark) >= ListColor.ReadableContrast);
         Assert.True(shown.G > teal.G && shown.G >= shown.R); // lighter, still greenish
     }
 
@@ -42,12 +42,12 @@ public class ListColorTests
     public void ALightListColorIsDarkenedOnALightBackground()
     {
         Rgba pale = new(0xFA, 0xCC, 0x15, 0xFF);
-        Rgba shown = ListColor.ReadableOn(pale, Light);
+        Rgba shown = ListColor.ReadableOn(pale, s_light);
 
-        Assert.True(ListColor.Contrast(shown, Light) >= ListColor.ReadableContrast);
+        Assert.True(ListColor.Contrast(shown, s_light) >= ListColor.ReadableContrast);
         Assert.True(shown.R < pale.R);
     }
 
     [Fact]
-    public void TransparencyIsDroppedForText() => Assert.Equal(255, ListColor.ReadableOn(new Rgba(255, 255, 255, 0x40), Dark).A);
+    public void TransparencyIsDroppedForText() => Assert.Equal(255, ListColor.ReadableOn(new Rgba(255, 255, 255, 0x40), s_dark).A);
 }

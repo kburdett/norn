@@ -590,7 +590,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         string? uid = null;
-        if (await EditAsync(0, "Couldn't add the task", async _ => uid = await Accounts.AddTaskAsync(list.Id, fields, LocalTimeZone), fromList: false))
+        if (await EditAsync(0, "Couldn't add the task", async _ => uid = await Accounts.AddTaskAsync(list.Id, fields, s_localTimeZone), fromList: false))
         {
             QuickAddText = ""; // only once it's saved, so a failure doesn't lose what was typed
             if (uid is { } added) Record($"Added “{fields.Title}” to {list.Name}", null, () => Accounts.DeleteByUidAsync(added));
@@ -605,7 +605,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool HasDetail => Detail is not null;
 
     /// <summary>The zone new times are written in: the computer's, as an IANA ID (what CalDAV clients expect).</summary>
-    private static readonly string LocalTimeZone =
+    private static readonly string s_localTimeZone =
         TimeZoneInfo.Local.HasIanaId ? TimeZoneInfo.Local.Id
         : TimeZoneInfo.TryConvertWindowsIdToIanaId(TimeZoneInfo.Local.Id, out string? iana) ? iana
         : "UTC";
@@ -619,7 +619,7 @@ public sealed partial class MainViewModel : ObservableObject
             Detail = null;
             return;
         }
-        TaskDetailViewModel pane = new(detail, SaveFieldAsync, LocalTimeZone, CultureInfo.CurrentCulture);
+        TaskDetailViewModel pane = new(detail, SaveFieldAsync, s_localTimeZone, CultureInfo.CurrentCulture);
         pane.SetConflicts(_store.GetConflictCopy(itemId), _store.GetConflict(itemId), detail.RawIcs, CultureInfo.CurrentCulture);
         pane.SourceIcs = detail.RawIcs;
         pane.SetMoveTargets(Lists.Where(l => l.AccountId == detail.AccountId && (!l.IsReadOnly || l.Id == detail.CalendarId)).ToList(), detail.CalendarId);

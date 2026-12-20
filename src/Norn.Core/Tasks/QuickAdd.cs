@@ -40,7 +40,7 @@ public sealed record QuickReminder(long? OffsetSeconds, TimeOnly? At);
 /// </summary>
 public static class QuickAdd
 {
-    private static readonly string[] DayCodes = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+    private static readonly string[] s_dayCodes = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 
     /// <summary>Parses <paramref name="text"/>, resolving dates against <paramref name="today"/>.</summary>
     /// <param name="listNames">The writable lists, for <c>#List</c> (longest name wins, case-insensitive).</param>
@@ -484,7 +484,7 @@ public static class QuickAdd
         if (picked.Count == 0) return false;
 
         days = picked.Distinct().ToArray();
-        string byDay = string.Join(',', days.OrderBy(d => ((int)d + 6) % 7).Select(d => DayCodes[(int)d]));
+        string byDay = string.Join(',', days.OrderBy(d => ((int)d + 6) % 7).Select(d => s_dayCodes[(int)d]));
         consumed = at - index;
         rule = "FREQ=WEEKLY" + (interval > 1 ? $";INTERVAL={interval}" : "") + ";BYDAY=" + byDay;
         return true;
@@ -504,7 +504,7 @@ public static class QuickAdd
         _ => null,
     };
 
-    private static readonly string[] MonthNames =
+    private static readonly string[] s_monthNames =
         ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 
     /// <summary>A month by its full name, its first three letters, or "sept".</summary>
@@ -512,7 +512,7 @@ public static class QuickAdd
     {
         if (word is null) return null;
         if (word == "sept") return 9;
-        int index = Array.FindIndex(MonthNames, n => n == word || (word.Length == 3 && n.StartsWith(word, StringComparison.Ordinal)));
+        int index = Array.FindIndex(s_monthNames, n => n == word || (word.Length == 3 && n.StartsWith(word, StringComparison.Ordinal)));
         return index < 0 ? null : index + 1;
     }
 

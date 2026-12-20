@@ -18,7 +18,7 @@ public sealed partial class ReminderService : IDisposable
     public const int GroupAbove = 3;
 
     /// <summary>Checks at least this often, so sleep, clock changes and zone changes are caught up.</summary>
-    private static readonly TimeSpan MaxWait = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan s_maxWait = TimeSpan.FromMinutes(5);
 
     private readonly PimStore _store;
     private readonly TimeProvider _clock;
@@ -108,8 +108,8 @@ public sealed partial class ReminderService : IDisposable
         // Next: the soonest reminder or snooze still to come.
         DateTimeOffset? next = new[] { Reminders.Next(sources, s => s.FireAt(zone), now), _state.Snoozes.Select(s => (DateTimeOffset?)s.UntilUtc).Min() }
             .Where(t => t is not null).Min();
-        TimeSpan wait = next is { } at ? at - now : MaxWait;
-        _timer.Interval = wait < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : wait > MaxWait ? MaxWait : wait;
+        TimeSpan wait = next is { } at ? at - now : s_maxWait;
+        _timer.Interval = wait < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : wait > s_maxWait ? s_maxWait : wait;
         _timer.Start();
     }
 

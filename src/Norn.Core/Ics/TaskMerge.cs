@@ -33,9 +33,9 @@ public sealed record MergeResult(string Ics, IReadOnlyList<MergeConflict> Confli
 /// </summary>
 public static class TaskMerge
 {
-    private static readonly HashSet<string> Bookkeeping = new(StringComparer.OrdinalIgnoreCase) { "DTSTAMP", "LAST-MODIFIED", "SEQUENCE" };
+    private static readonly HashSet<string> s_bookkeeping = new(StringComparer.OrdinalIgnoreCase) { "DTSTAMP", "LAST-MODIFIED", "SEQUENCE" };
 
-    private static readonly Dictionary<string, string> Groups = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, string> s_groups = new(StringComparer.OrdinalIgnoreCase)
     {
         ["STATUS"] = "Completion",
         ["COMPLETED"] = "Completion",
@@ -59,7 +59,7 @@ public static class TaskMerge
     private const string Reminders = "Reminders";
 
     /// <summary>The user-facing name of the field a property belongs to ("Title", "Dates and repeat", or the property's own name).</summary>
-    public static string FieldName(string propertyName) => Groups.TryGetValue(propertyName, out string? group) ? group : propertyName;
+    public static string FieldName(string propertyName) => s_groups.TryGetValue(propertyName, out string? group) ? group : propertyName;
 
     /// <summary>
     /// A field's value in words, for showing a conflict: "Pay water bill", "High priority",
@@ -181,7 +181,7 @@ public static class TaskMerge
         PropertySerializer properties = new();
         foreach (ICalendarProperty property in todo.Properties)
         {
-            if (Bookkeeping.Contains(property.Name) || property.Name.Equals("UID", StringComparison.OrdinalIgnoreCase)) continue;
+            if (s_bookkeeping.Contains(property.Name) || property.Name.Equals("UID", StringComparison.OrdinalIgnoreCase)) continue;
             Add(fields, FieldName(property.Name), properties.SerializeToString(property) ?? "");
         }
         ComponentSerializer components = new();

@@ -31,9 +31,9 @@ public sealed record CalDavDiscoveryResult(Uri PrincipalUrl, Uri CalendarHomeUrl
 /// </summary>
 public static class CalDavDiscovery
 {
-    private static readonly string PrincipalQuery = DavXml.Propfind(DavNames.CurrentUserPrincipal);
-    private static readonly string HomeQuery = DavXml.Propfind(DavNames.CalendarHomeSet);
-    private static readonly string CalendarsQuery = DavXml.Propfind(
+    private static readonly string s_principalQuery = DavXml.Propfind(DavNames.CurrentUserPrincipal);
+    private static readonly string s_homeQuery = DavXml.Propfind(DavNames.CalendarHomeSet);
+    private static readonly string s_calendarsQuery = DavXml.Propfind(
         DavNames.ResourceType,
         DavNames.DisplayName,
         DavNames.SupportedCalendarComponentSet,
@@ -63,7 +63,7 @@ public static class CalDavDiscovery
         List<string> tried = new();
         foreach (Uri? candidate in candidates)
         {
-            DavResult result = await client.PropfindAsync(candidate, depth: 0, PrincipalQuery, cancellationToken).ConfigureAwait(false);
+            DavResult result = await client.PropfindAsync(candidate, depth: 0, s_principalQuery, cancellationToken).ConfigureAwait(false);
             if (result.StatusCode == HttpStatusCode.Unauthorized)
             {
                 if (result.SentCredentials) throw AuthenticationFailed(client, result.StatusCode);
@@ -91,7 +91,7 @@ public static class CalDavDiscovery
 
     private static async Task<Uri> FindCalendarHomeAsync(CalDavClient client, Uri principal, CancellationToken cancellationToken)
     {
-        DavResult result = await client.PropfindAsync(principal, depth: 0, HomeQuery, cancellationToken).ConfigureAwait(false);
+        DavResult result = await client.PropfindAsync(principal, depth: 0, s_homeQuery, cancellationToken).ConfigureAwait(false);
         EnsureMultiStatus(client, result, "reading the calendar home");
         return DavXml.ParseMultiStatus(result.Body, result.Url).Responses
             .Select(r => DavXml.HrefIn(r[DavNames.CalendarHomeSet], result.Url))
@@ -101,7 +101,7 @@ public static class CalDavDiscovery
 
     private static async Task<IReadOnlyList<CalDavCalendar>> ListCalendarsAsync(CalDavClient client, Uri home, CancellationToken cancellationToken)
     {
-        DavResult result = await client.PropfindAsync(home, depth: 1, CalendarsQuery, cancellationToken).ConfigureAwait(false);
+        DavResult result = await client.PropfindAsync(home, depth: 1, s_calendarsQuery, cancellationToken).ConfigureAwait(false);
         EnsureMultiStatus(client, result, "listing calendars");
 
         return DavXml.ParseMultiStatus(result.Body, result.Url).Responses

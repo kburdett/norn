@@ -10,7 +10,7 @@ namespace Norn.Sync.Tests;
 /// </summary>
 public partial class CorpusRoundFiveTests
 {
-    private static readonly DateTimeOffset CompletedOnThePhone = new(2026, 12, 1, 0, 8, 0, TimeSpan.FromHours(-5));
+    private static readonly DateTimeOffset s_completedOnThePhone = new(2026, 12, 1, 0, 8, 0, TimeSpan.FromHours(-5));
 
     /// <summary>Each VTODO in a capture file, as its own one-task calendar, by UID letter.</summary>
     private static Dictionary<string, string> Tasks(string file)
@@ -21,18 +21,18 @@ public partial class CorpusRoundFiveTests
             m => "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n" + m.Value + "END:VCALENDAR\r\n");
     }
 
-    private static readonly Dictionary<string, string> Before = Tasks("00-round5-input.ics");
-    private static readonly Dictionary<string, string> After = Tasks("01-tasksorg.ics");
+    private static readonly Dictionary<string, string> s_before = Tasks("00-round5-input.ics");
+    private static readonly Dictionary<string, string> s_after = Tasks("01-tasksorg.ics");
 
     [Fact]
     public void CompletingOneOccurrenceEarlyMatchesTasksOrgAndIsNeverFlagged()
     {
         // Q: due Dec 4, ticked off on Nov 30 (local): Dec 11, still open.
-        TaskCompletion done = TaskEdits.Complete(Before["q"], CompletedOnThePhone);
+        TaskCompletion done = TaskEdits.Complete(s_before["q"], s_completedOnThePhone);
 
         Assert.Equal(CompletionOutcome.Advanced, done.Outcome);
-        Assert.Equal(IcsItemParser.Parse(After["q"]).Task!.Due, IcsItemParser.Parse(done.Ics).Task!.Due);
-        Assert.False(TaskEdits.IsSeriesCompletedEarly(After["q"]));
+        Assert.Equal(IcsItemParser.Parse(s_after["q"]).Task!.Due, IcsItemParser.Parse(done.Ics).Task!.Due);
+        Assert.False(TaskEdits.IsSeriesCompletedEarly(s_after["q"]));
     }
 
     [Theory]
@@ -41,7 +41,7 @@ public partial class CorpusRoundFiveTests
     public void EndingASeriesInTasksOrgRemovesTheRuleSoItIsNotFlagged(string uid)
     {
         // Set an end date at the current occurrence, then completed: Tasks.org drops the RRULE.
-        TaskFields task = IcsItemParser.Parse(After[uid]).Task!;
+        TaskFields task = IcsItemParser.Parse(s_after[uid]).Task!;
         Assert.Equal("COMPLETED", task.Status);
         Assert.Null(task.RecurrenceRule);
         Assert.False(task.SeriesCompletedEarly);
@@ -50,9 +50,9 @@ public partial class CorpusRoundFiveTests
     [Fact]
     public void UntickingInTasksOrgReopensTheSameOccurrenceAndClearsTheFlag()
     {
-        Assert.True(TaskEdits.IsSeriesCompletedEarly(Before["s"]));
+        Assert.True(TaskEdits.IsSeriesCompletedEarly(s_before["s"]));
 
-        TaskFields task = IcsItemParser.Parse(After["s"]).Task!;
+        TaskFields task = IcsItemParser.Parse(s_after["s"]).Task!;
         Assert.Equal("NEEDS-ACTION", task.Status);
         Assert.Equal("2026-12-03", task.Due!.Value);
         Assert.Null(task.CompletedUtc);
@@ -62,9 +62,9 @@ public partial class CorpusRoundFiveTests
     [Fact]
     public void TasksOrgDropsNornsEndedRuleWhenItRewritesTheTaskWhichStaysUnflagged()
     {
-        Assert.False(TaskEdits.IsSeriesCompletedEarly(Before["t"]));
+        Assert.False(TaskEdits.IsSeriesCompletedEarly(s_before["t"]));
 
-        TaskFields task = IcsItemParser.Parse(After["t"]).Task!;
+        TaskFields task = IcsItemParser.Parse(s_after["t"]).Task!;
         Assert.Equal("COMPLETED", task.Status);
         Assert.Null(task.RecurrenceRule);
         Assert.False(task.SeriesCompletedEarly);

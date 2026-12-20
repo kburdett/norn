@@ -21,9 +21,9 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
     public static readonly Uri Url = new(Origin + Path);
     public static readonly Uri OtherUrl = new(Origin + OtherPath);
 
-    private static readonly XNamespace D = "DAV:";
-    private static readonly XNamespace C = "urn:ietf:params:xml:ns:caldav";
-    private static readonly XNamespace CS = "http://calendarserver.org/ns/";
+    private static readonly XNamespace s_d = "DAV:";
+    private static readonly XNamespace s_c = "urn:ietf:params:xml:ns:caldav";
+    private static readonly XNamespace s_cs = "http://calendarserver.org/ns/";
 
     private readonly Dictionary<string, (string ETag, string Data)> _items = new(StringComparer.Ordinal);
     private readonly List<(int Version, string Href)> _log = [];
@@ -158,8 +158,8 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
 
     private HttpResponseMessage State(string collection)
     {
-        XElement prop = new(D + "prop", new XElement(CS + "getctag", _version.ToString(CultureInfo.InvariantCulture)));
-        if (SupportsSyncCollection) prop.Add(new XElement(D + "sync-token", CurrentToken));
+        XElement prop = new(s_d + "prop", new XElement(s_cs + "getctag", _version.ToString(CultureInfo.InvariantCulture)));
+        if (SupportsSyncCollection) prop.Add(new XElement(s_d + "sync-token", CurrentToken));
         return MultiStatus(Response(collection, prop));
     }
 
@@ -191,16 +191,16 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
         int newVersion = truncated ? changes[^1].Version : _version;
 
         List<XElement> responses = changes.Select(e => _items.TryGetValue(e.Href, out (string ETag, string Data) item)
-            ? Response(e.Href, new XElement(D + "prop", new XElement(D + "getetag", item.ETag)))
-            : new XElement(D + "response", new XElement(D + "href", e.Href), new XElement(D + "status", "HTTP/1.1 404 Not Found"))).ToList();
+            ? Response(e.Href, new XElement(s_d + "prop", new XElement(s_d + "getetag", item.ETag)))
+            : new XElement(s_d + "response", new XElement(s_d + "href", e.Href), new XElement(s_d + "status", "HTTP/1.1 404 Not Found"))).ToList();
         if (truncated)
-            responses.Add(new XElement(D + "response", new XElement(D + "href", collection), new XElement(D + "status", "HTTP/1.1 507 Insufficient Storage")));
-        return MultiStatus([.. responses, new XElement(D + "sync-token", Token(newVersion))]);
+            responses.Add(new XElement(s_d + "response", new XElement(s_d + "href", collection), new XElement(s_d + "status", "HTTP/1.1 507 Insufficient Storage")));
+        return MultiStatus([.. responses, new XElement(s_d + "sync-token", Token(newVersion))]);
     }
 
     private HttpResponseMessage CalendarQuery(string collection) =>
         MultiStatus(_items.Where(i => i.Key.StartsWith(collection, StringComparison.Ordinal))
-            .Select(i => Response(i.Key, new XElement(D + "prop", new XElement(D + "getetag", i.Value.ETag)))).ToArray());
+            .Select(i => Response(i.Key, new XElement(s_d + "prop", new XElement(s_d + "getetag", i.Value.ETag)))).ToArray());
 
     private HttpResponseMessage Multiget(string prefix, string body)
     {
@@ -209,8 +209,8 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
         return MultiStatus(hrefs
             .Where(h => !HideFromMultiget.Contains(h))
             .Select(h => _items.TryGetValue(h, out (string ETag, string Data) item)
-                ? Response(h, new XElement(D + "prop", new XElement(D + "getetag", item.ETag), new XElement(C + "calendar-data", item.Data)))
-                : new XElement(D + "response", new XElement(D + "href", h), new XElement(D + "status", "HTTP/1.1 404 Not Found")))
+                ? Response(h, new XElement(s_d + "prop", new XElement(s_d + "getetag", item.ETag), new XElement(s_c + "calendar-data", item.Data)))
+                : new XElement(s_d + "response", new XElement(s_d + "href", h), new XElement(s_d + "status", "HTTP/1.1 404 Not Found")))
             .ToArray());
     }
 
@@ -223,16 +223,16 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
     }
 
     private static XElement Response(string href, XElement prop) =>
-        new(D + "response", new XElement(D + "href", href),
-            new XElement(D + "propstat", prop, new XElement(D + "status", "HTTP/1.1 200 OK")));
+        new(s_d + "response", new XElement(s_d + "href", href),
+            new XElement(s_d + "propstat", prop, new XElement(s_d + "status", "HTTP/1.1 200 OK")));
 
     private static HttpResponseMessage MultiStatus(params XElement[] content) => new(HttpStatusCode.MultiStatus)
     {
         Content = new StringContent(
-            new XElement(D + "multistatus",
-                new XAttribute(XNamespace.Xmlns + "d", D.NamespaceName),
-                new XAttribute(XNamespace.Xmlns + "cal", C.NamespaceName),
-                new XAttribute(XNamespace.Xmlns + "cs", CS.NamespaceName),
+            new XElement(s_d + "multistatus",
+                new XAttribute(XNamespace.Xmlns + "d", s_d.NamespaceName),
+                new XAttribute(XNamespace.Xmlns + "cal", s_c.NamespaceName),
+                new XAttribute(XNamespace.Xmlns + "cs", s_cs.NamespaceName),
                 content).ToString(),
             Encoding.UTF8, "application/xml"),
     };

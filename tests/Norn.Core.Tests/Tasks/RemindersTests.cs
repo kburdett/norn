@@ -6,7 +6,7 @@ namespace Norn.Core.Tests.Tasks;
 /// <summary>Reading reminders (VALARM) and working out when they fire (design: "Reminders").</summary>
 public class RemindersTests
 {
-    private static readonly TimeZoneInfo NewYork = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+    private static readonly TimeZoneInfo s_newYork = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
 
     private static string Task(params string[] lines) => string.Join("\r\n", [
         "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Tasks.org//EN",
@@ -53,7 +53,7 @@ public class RemindersTests
     public void FiresRelativeToTheDueTimeInItsZone()
     {
         TaskAlarm alarm = new("END", -1800, null, "DISPLAY");
-        Assert.Equal(Utc("2026-12-09T13:30:00Z"), Reminders.TriggerAt(alarm, "2026-12-09T09:00:00", "2026-12-09T14:00:00Z", null, null, NewYork));
+        Assert.Equal(Utc("2026-12-09T13:30:00Z"), Reminders.TriggerAt(alarm, "2026-12-09T09:00:00", "2026-12-09T14:00:00Z", null, null, s_newYork));
     }
 
     [Fact]
@@ -61,22 +61,22 @@ public class RemindersTests
     {
         TaskAlarm alarm = new("START", 0, null, "DISPLAY");
         // 9:00 floating in New York in summer is 13:00 UTC; in winter 14:00 UTC.
-        Assert.Equal(Utc("2026-07-01T13:00:00Z"), Reminders.TriggerAt(alarm, null, null, "2026-07-01T09:00:00", null, NewYork));
-        Assert.Equal(Utc("2026-12-01T14:00:00Z"), Reminders.TriggerAt(alarm, null, null, "2026-12-01T09:00:00", null, NewYork));
+        Assert.Equal(Utc("2026-07-01T13:00:00Z"), Reminders.TriggerAt(alarm, null, null, "2026-07-01T09:00:00", null, s_newYork));
+        Assert.Equal(Utc("2026-12-01T14:00:00Z"), Reminders.TriggerAt(alarm, null, null, "2026-12-01T09:00:00", null, s_newYork));
     }
 
     [Fact]
     public void ADateOnlyDateCountsAsNineInTheMorning()
     {
         TaskAlarm alarm = new("END", -1800, null, "DISPLAY");
-        Assert.Equal(Utc("2026-12-04T13:30:00Z"), Reminders.TriggerAt(alarm, "2026-12-04", null, null, null, NewYork));
+        Assert.Equal(Utc("2026-12-04T13:30:00Z"), Reminders.TriggerAt(alarm, "2026-12-04", null, null, null, s_newYork));
     }
 
     [Fact]
     public void AReminderRelativeToAMissingDateNeverFires()
     {
-        Assert.Null(Reminders.TriggerAt(new TaskAlarm("END", -1800, null, "DISPLAY"), null, null, "2026-12-04", null, NewYork));
-        Assert.Null(Reminders.TriggerAt(new TaskAlarm("START", 0, null, "DISPLAY"), "2026-12-04", null, null, null, NewYork));
+        Assert.Null(Reminders.TriggerAt(new TaskAlarm("END", -1800, null, "DISPLAY"), null, null, "2026-12-04", null, s_newYork));
+        Assert.Null(Reminders.TriggerAt(new TaskAlarm("START", 0, null, "DISPLAY"), "2026-12-04", null, null, null, s_newYork));
     }
 
     [Fact]

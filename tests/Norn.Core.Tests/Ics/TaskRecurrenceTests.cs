@@ -11,7 +11,7 @@ namespace Norn.Core.Tests.Ics;
 public class TaskRecurrenceTests
 {
     /// <summary>When round 1 was completed on the phone: Nov 27, 3 pm in New York.</summary>
-    private static readonly DateTimeOffset RoundOne = new(2026, 11, 27, 15, 0, 14, TimeSpan.FromHours(-5));
+    private static readonly DateTimeOffset s_roundOne = new(2026, 11, 27, 15, 0, 14, TimeSpan.FromHours(-5));
 
     private static string Task(params string[] lines) => string.Join("\r\n", [
         "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Tasks.org//EN",
@@ -22,7 +22,7 @@ public class TaskRecurrenceTests
     private static string? Line(string ics, string name) =>
         ics.Split("\r\n").FirstOrDefault(l => l.StartsWith(name + ":", StringComparison.Ordinal) || l.StartsWith(name + ";", StringComparison.Ordinal));
 
-    private static TaskCompletion Complete(string ics, DateTimeOffset? when = null) => TaskEdits.Complete(ics, when ?? RoundOne);
+    private static TaskCompletion Complete(string ics, DateTimeOffset? when = null) => TaskEdits.Complete(ics, when ?? s_roundOne);
 
     [Fact]
     public void CaseAWeeklyAdvancesOneWeekAndStaysOpen()
@@ -205,7 +205,7 @@ public class TaskRecurrenceTests
     [Fact]
     public void CompleteForeverEndsTheRuleAtTheCurrentOccurrence()
     {
-        string ics = TaskEdits.CompleteForever(Task("DTSTART;VALUE=DATE:20261128", "DUE;VALUE=DATE:20261130", "RRULE:FREQ=DAILY;COUNT=5"), RoundOne);
+        string ics = TaskEdits.CompleteForever(Task("DTSTART;VALUE=DATE:20261128", "DUE;VALUE=DATE:20261130", "RRULE:FREQ=DAILY;COUNT=5"), s_roundOne);
 
         Assert.Equal("RRULE:FREQ=DAILY;UNTIL=20261130", Line(ics, "RRULE"));
         Assert.Equal("DUE;VALUE=DATE:20261130", Line(ics, "DUE"));
@@ -216,7 +216,7 @@ public class TaskRecurrenceTests
     [Fact]
     public void CompleteForeverOnATimedTaskUsesUtcUntil()
     {
-        string ics = TaskEdits.CompleteForever(Task("DUE;TZID=America/New_York:20261208T130000", "RRULE:FREQ=MONTHLY;BYDAY=2TU"), RoundOne);
+        string ics = TaskEdits.CompleteForever(Task("DUE;TZID=America/New_York:20261208T130000", "RRULE:FREQ=MONTHLY;BYDAY=2TU"), s_roundOne);
         Assert.Equal("RRULE:FREQ=MONTHLY;UNTIL=20261208T180000Z;BYDAY=2TU", Line(ics, "RRULE"));
     }
 
@@ -230,7 +230,7 @@ public class TaskRecurrenceTests
 
         Assert.True(TaskEdits.IsSeriesCompletedEarly(thunderbird));
 
-        string repaired = TaskEdits.RepairEarlyCompletion(thunderbird, RoundOne);
+        string repaired = TaskEdits.RepairEarlyCompletion(thunderbird, s_roundOne);
         Assert.Equal("DUE;TZID=America/New_York:20270112T130000", Line(repaired, "DUE"));
         Assert.Equal("STATUS:NEEDS-ACTION", Line(repaired, "STATUS"));
         Assert.Null(Line(repaired, "COMPLETED"));
@@ -249,8 +249,8 @@ public class TaskRecurrenceTests
     [Fact]
     public void ReopenClearsTheCompletion()
     {
-        string completed = TaskEdits.Complete(Task("DUE;VALUE=DATE:20261203"), RoundOne).Ics;
-        string reopened = TaskEdits.Reopen(completed, RoundOne);
+        string completed = TaskEdits.Complete(Task("DUE;VALUE=DATE:20261203"), s_roundOne).Ics;
+        string reopened = TaskEdits.Reopen(completed, s_roundOne);
 
         Assert.Equal("STATUS:NEEDS-ACTION", Line(reopened, "STATUS"));
         Assert.Null(Line(reopened, "COMPLETED"));

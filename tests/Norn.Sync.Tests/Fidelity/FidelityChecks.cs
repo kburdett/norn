@@ -17,11 +17,11 @@ public sealed record FidelityInput(string Name, string Text)
 /// </summary>
 public static class FidelityChecks
 {
-    private static readonly string[] InputFolders = ["corpus", "fixtures"];
+    private static readonly string[] s_inputFolders = ["corpus", "fixtures"];
 
     /// <summary>The real captures in <c>corpus/</c> plus the hand-written files in <c>fixtures/</c>.</summary>
     public static IReadOnlyList<FidelityInput> LoadInputs(string baseDirectory) =>
-        InputFolders
+        s_inputFolders
             .Select(folder => Path.Combine(baseDirectory, folder))
             .Where(Directory.Exists)
             .SelectMany(dir => Directory.EnumerateFiles(dir, "*.ics", SearchOption.AllDirectories))

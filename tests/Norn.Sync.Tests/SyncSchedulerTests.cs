@@ -9,13 +9,13 @@ namespace Norn.Sync.Tests;
 /// </summary>
 public sealed class SyncSchedulerTests : IAsyncDisposable
 {
-    private static readonly SyncSchedule Schedule = new(
+    private static readonly SyncSchedule s_schedule = new(
         Interval: TimeSpan.FromMinutes(15),
         StartupDelay: TimeSpan.FromSeconds(2),
         LocalChangeDelay: TimeSpan.FromSeconds(3),
         NetworkRestoredDelay: TimeSpan.FromSeconds(3));
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan s_patience = TimeSpan.FromSeconds(10);
 
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero));
     private readonly Channel<SyncTrigger> _syncs = Channel.CreateUnbounded<SyncTrigger>();
@@ -34,7 +34,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
             },
             succeeded: ok => ok,
             isOnline: () => _online,
-            _clock, Schedule);
+            _clock, s_schedule);
         _scheduler.Completed += (_, run) => _completed.Writer.TryWrite(run);
     }
 
@@ -42,9 +42,9 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private async Task<SyncTrigger> NextSync() => await _syncs.Reader.ReadAsync(Token).AsTask().WaitAsync(Patience, Token);
+    private async Task<SyncTrigger> NextSync() => await _syncs.Reader.ReadAsync(Token).AsTask().WaitAsync(s_patience, Token);
 
-    private async Task<SyncRun<bool>> NextCompletion() => await _completed.Reader.ReadAsync(Token).AsTask().WaitAsync(Patience, Token);
+    private async Task<SyncRun<bool>> NextCompletion() => await _completed.Reader.ReadAsync(Token).AsTask().WaitAsync(s_patience, Token);
 
     /// <summary>Gives the loop a moment (real time) to act, then checks it didn't sync.</summary>
     private async Task AssertNoSync()
@@ -57,7 +57,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
     private async Task StartAndSettle()
     {
         _scheduler.Start();
-        _clock.Advance(Schedule.StartupDelay);
+        _clock.Advance(s_schedule.StartupDelay);
         Assert.Equal(SyncTrigger.Startup, await NextSync());
         await NextCompletion();
     }
@@ -68,7 +68,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
         _scheduler.Start();
         await AssertNoSync();
 
-        _clock.Advance(Schedule.StartupDelay);
+        _clock.Advance(s_schedule.StartupDelay);
 
         Assert.Equal(SyncTrigger.Startup, await NextSync());
     }
@@ -78,7 +78,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
     {
         await StartAndSettle();
 
-        _clock.Advance(Schedule.Interval - TimeSpan.FromSeconds(1));
+        _clock.Advance(s_schedule.Interval - TimeSpan.FromSeconds(1));
         await AssertNoSync();
         _clock.Advance(TimeSpan.FromSeconds(1));
 
@@ -90,7 +90,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
     {
         await StartAndSettle();
 
-        SyncRun<bool> run = await _scheduler.SyncNowAsync(Token).WaitAsync(Patience, Token);
+        SyncRun<bool> run = await _scheduler.SyncNowAsync(Token).WaitAsync(s_patience, Token);
 
         Assert.Equal(SyncTrigger.Manual, run.Trigger);
         Assert.True(run.Succeeded);
@@ -102,13 +102,13 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
         TaskCompletionSource<bool> release = new();
         _behaviour = (trigger, _) => trigger == SyncTrigger.Startup ? release.Task : Task.FromResult(true);
         _scheduler.Start();
-        _clock.Advance(Schedule.StartupDelay);
+        _clock.Advance(s_schedule.StartupDelay);
         Assert.Equal(SyncTrigger.Startup, await NextSync()); // the startup sync is now running
 
         Task<SyncRun<bool>> manual = _scheduler.SyncNowAsync(Token);
         release.SetResult(true);
 
-        SyncRun<bool> run = await manual.WaitAsync(Patience, Token);
+        SyncRun<bool> run = await manual.WaitAsync(s_patience, Token);
         Assert.Equal(SyncTrigger.Manual, run.Trigger); // not the startup sync's result
         Assert.Equal(SyncTrigger.Manual, await NextSync());
     }
@@ -119,7 +119,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
         TaskCompletionSource<bool> release = new();
         _behaviour = (trigger, _) => trigger == SyncTrigger.Startup ? release.Task : Task.FromResult(true);
         _scheduler.Start();
-        _clock.Advance(Schedule.StartupDelay);
+        _clock.Advance(s_schedule.StartupDelay);
         await NextSync();
 
         _scheduler.Request(SyncTrigger.Manual);
@@ -160,13 +160,13 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
         TaskCompletionSource waiting = new();
         _scheduler.WaitingForNetwork += (_, _) => waiting.TrySetResult();
 
-        _clock.Advance(Schedule.Interval);
-        await waiting.Task.WaitAsync(Patience, Token);
+        _clock.Advance(s_schedule.Interval);
+        await waiting.Task.WaitAsync(s_patience, Token);
         await AssertNoSync();
 
         _online = true;
         _scheduler.Request(SyncTrigger.NetworkRestored);
-        _clock.Advance(Schedule.NetworkRestoredDelay);
+        _clock.Advance(s_schedule.NetworkRestoredDelay);
 
         Assert.Equal(SyncTrigger.NetworkRestored, await NextSync());
     }
@@ -195,7 +195,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
         await StartAndSettle();
         _online = false;
 
-        SyncRun<bool> run = await _scheduler.SyncNowAsync(Token).WaitAsync(Patience, Token);
+        SyncRun<bool> run = await _scheduler.SyncNowAsync(Token).WaitAsync(s_patience, Token);
 
         Assert.Equal(SyncTrigger.Manual, run.Trigger);
     }
@@ -216,7 +216,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
         }
 
         _behaviour = (_, _) => Task.FromResult(true);
-        _clock.Advance(Schedule.Interval);
+        _clock.Advance(s_schedule.Interval);
         await NextSync();
         await NextCompletion(); // success resets: the next sync is a full interval away
 
@@ -229,7 +229,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
     {
         _behaviour = (_, _) => throw new InvalidOperationException("boom");
         _scheduler.Start();
-        _clock.Advance(Schedule.StartupDelay);
+        _clock.Advance(s_schedule.StartupDelay);
         await NextSync();
 
         SyncRun<bool> run = await NextCompletion();
@@ -258,11 +258,11 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
             return true;
         };
         _scheduler.Start();
-        _clock.Advance(Schedule.StartupDelay);
+        _clock.Advance(s_schedule.StartupDelay);
         await NextSync();
 
-        await _scheduler.DisposeAsync().AsTask().WaitAsync(Patience, Token);
+        await _scheduler.DisposeAsync().AsTask().WaitAsync(s_patience, Token);
 
-        await cancelled.Task.WaitAsync(Patience, Token);
+        await cancelled.Task.WaitAsync(s_patience, Token);
     }
 }

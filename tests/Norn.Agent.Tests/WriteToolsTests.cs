@@ -8,7 +8,7 @@ namespace Norn.Agent.Tests;
 /// <summary>Huginn's write tools, the agent activity they record, and undoing from it.</summary>
 public sealed class WriteToolsTests : IAsyncLifetime
 {
-    private static readonly DateTimeOffset Later = HuginnSession.Now.AddMinutes(5);
+    private static readonly DateTimeOffset s_later = HuginnSession.Now.AddMinutes(5);
 
     private HuginnSession _session = null!;
 
@@ -160,7 +160,7 @@ public sealed class WriteToolsTests : IAsyncLifetime
     public async Task UndoRemovesATaskTheAgentAdded()
     {
         string uid = (await _session.ResultAsync("create_task", """{"title":"Book dentist"}""")).GetProperty("task").GetProperty("uid").GetString()!;
-        Store.UndoAgentActivity(Latest().Id, Later);
+        Store.UndoAgentActivity(Latest().Id, s_later);
         Assert.Empty(Store.FindItemsByUid(uid));
         Assert.Empty(Store.GetOutbox()); // never uploaded, so nothing to tell the server
         Assert.NotNull(Latest().UndoneAt);
@@ -170,7 +170,7 @@ public sealed class WriteToolsTests : IAsyncLifetime
     public async Task UndoPutsAnEditBack()
     {
         await _session.ResultAsync("update_task", """{"uid":"milk","title":"Buy oat milk","priority":"high"}""");
-        Store.UndoAgentActivity(Latest().Id, Later);
+        Store.UndoAgentActivity(Latest().Id, s_later);
         JsonElement milk = await GetAsync("milk");
         Assert.Equal("Buy milk", milk.GetProperty("title").GetString());
         Assert.Equal("low", milk.GetProperty("priority").GetString());
@@ -180,11 +180,11 @@ public sealed class WriteToolsTests : IAsyncLifetime
     public async Task UndoReopensACompletedTaskAndPutsARepeatingOneBack()
     {
         await _session.ResultAsync("complete_task", """{"uid":"taxes"}""");
-        Store.UndoAgentActivity(Latest().Id, Later);
+        Store.UndoAgentActivity(Latest().Id, s_later);
         Assert.Equal("open", (await GetAsync("taxes")).GetProperty("status").GetString());
 
         await _session.ResultAsync("complete_task", """{"uid":"review"}""");
-        Store.UndoAgentActivity(Latest().Id, Later);
+        Store.UndoAgentActivity(Latest().Id, s_later);
         Assert.Equal("2026-12-21", (await GetAsync("review")).GetProperty("due").GetString());
     }
 
@@ -192,7 +192,7 @@ public sealed class WriteToolsTests : IAsyncLifetime
     public async Task UndoMovesTasksBack()
     {
         await _session.ResultAsync("move_task", """{"uid":"taxes","list":"Work"}""");
-        Store.UndoAgentActivity(Latest().Id, Later);
+        Store.UndoAgentActivity(Latest().Id, s_later);
         Assert.Equal(_session.PersonalId, (await GetAsync("taxes")).GetProperty("listId").GetInt64());
         Assert.Equal(_session.PersonalId, (await GetAsync("receipts")).GetProperty("listId").GetInt64());
     }
@@ -202,9 +202,9 @@ public sealed class WriteToolsTests : IAsyncLifetime
     {
         await _session.ResultAsync("update_task", """{"uid":"milk","title":"Buy oat milk"}""");
         StoredItem item = Store.FindItemsByUid("milk").Single();
-        Store.RecordLocalEdit(item.Id, TaskEdits.SetPriority(item.RawIcs, 1, Later)); // the user, afterwards
+        Store.RecordLocalEdit(item.Id, TaskEdits.SetPriority(item.RawIcs, 1, s_later)); // the user, afterwards
 
-        InvalidOperationException refused = Assert.Throws<InvalidOperationException>(() => Store.UndoAgentActivity(Latest().Id, Later));
+        InvalidOperationException refused = Assert.Throws<InvalidOperationException>(() => Store.UndoAgentActivity(Latest().Id, s_later));
         Assert.Equal("“Buy oat milk” has changed since, so undoing this would overwrite the later change.", refused.Message);
         Assert.Equal("Buy oat milk", (await GetAsync("milk")).GetProperty("title").GetString());
         Assert.Null(Latest().UndoneAt);
@@ -215,8 +215,8 @@ public sealed class WriteToolsTests : IAsyncLifetime
     {
         await _session.ResultAsync("update_task", """{"uid":"milk","title":"Buy oat milk"}""");
         StoredItem item = Store.FindItemsByUid("milk").Single();
-        Store.RecordLocalEdit(item.Id, TaskEdits.AsNewRevision(item.RawIcs, item.RawIcs, Later));
-        Store.UndoAgentActivity(Latest().Id, Later);
+        Store.RecordLocalEdit(item.Id, TaskEdits.AsNewRevision(item.RawIcs, item.RawIcs, s_later));
+        Store.UndoAgentActivity(Latest().Id, s_later);
         Assert.Equal("Buy milk", (await GetAsync("milk")).GetProperty("title").GetString());
     }
 
@@ -224,9 +224,9 @@ public sealed class WriteToolsTests : IAsyncLifetime
     public async Task UndoesOnlyOnce()
     {
         await _session.ResultAsync("update_task", """{"uid":"milk","title":"Buy oat milk"}""");
-        Store.UndoAgentActivity(Latest().Id, Later);
+        Store.UndoAgentActivity(Latest().Id, s_later);
         Assert.Equal("That change has already been undone.",
-            Assert.Throws<InvalidOperationException>(() => Store.UndoAgentActivity(Latest().Id, Later)).Message);
+            Assert.Throws<InvalidOperationException>(() => Store.UndoAgentActivity(Latest().Id, s_later)).Message);
     }
 
     [Fact]
@@ -238,7 +238,7 @@ public sealed class WriteToolsTests : IAsyncLifetime
             "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//test//EN", "BEGIN:VTODO", "UID:sub", "DTSTAMP:20261219T090000Z",
             "SUMMARY:Pack", $"RELATED-TO:{uid}", "END:VTODO", "END:VCALENDAR", ""));
 
-        Assert.Contains("has subtasks now", Assert.Throws<InvalidOperationException>(() => Store.UndoAgentActivity(activity, Later)).Message, StringComparison.Ordinal);
+        Assert.Contains("has subtasks now", Assert.Throws<InvalidOperationException>(() => Store.UndoAgentActivity(activity, s_later)).Message, StringComparison.Ordinal);
         Assert.Single(Store.FindItemsByUid(uid));
     }
 }

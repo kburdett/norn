@@ -26,7 +26,7 @@ internal sealed unsafe partial class TrayIcon : IDisposable
     private const uint CallbackMessage = 0x8000 + 1; // WM_APP + 1
     private const uint IconId = 1;
 
-    private static readonly uint TaskbarCreated = RegisterWindowMessageW("TaskbarCreated");
+    private static readonly uint s_taskbarCreated = RegisterWindowMessageW("TaskbarCreated");
     private static TrayIcon? s_current; // one icon per process; the window procedure finds it here
     private static bool s_classRegistered;
 
@@ -202,7 +202,7 @@ internal sealed unsafe partial class TrayIcon : IDisposable
                     }
                     return 0;
                 }
-                if (message == TaskbarCreated)
+                if (message == s_taskbarCreated)
                 {
                     tray.Add(); // Explorer restarted: the icon went with it
                     return 0;

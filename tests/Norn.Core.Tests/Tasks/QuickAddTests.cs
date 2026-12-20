@@ -7,11 +7,11 @@ namespace Norn.Core.Tests.Tasks;
 public class QuickAddTests
 {
     /// <summary>Tuesday, Dec 1, 2026.</summary>
-    private static readonly DateOnly Today = new(2026, 12, 1);
+    private static readonly DateOnly s_today = new(2026, 12, 1);
 
-    private static readonly string[] Lists = ["Inbox", "Home Projects", "Homelab"];
+    private static readonly string[] s_lists = ["Inbox", "Home Projects", "Homelab"];
 
-    private static QuickAddResult Parse(string text) => QuickAdd.Parse(text, Today, Lists);
+    private static QuickAddResult Parse(string text) => QuickAdd.Parse(text, s_today, s_lists);
 
     private static TaskDate Day(int month, int day, int year = 2026) => new(new DateOnly(year, month, day));
 
@@ -81,7 +81,7 @@ public class QuickAddTests
     }
 
     [Fact]
-    public void ATimeAloneIsToday() => Assert.Equal(new TaskDate(Today, new TimeOnly(15, 0)), Parse("Standup 3pm").Due);
+    public void ATimeAloneIsToday() => Assert.Equal(new TaskDate(s_today, new TimeOnly(15, 0)), Parse("Standup 3pm").Due);
 
     [Theory]
     [InlineData("Buy 5 apples")]
@@ -132,11 +132,11 @@ public class QuickAddTests
     public void ARepeatWithoutADateStartsAtItsFirstOccurrenceWithStartEqualToDue()
     {
         QuickAddResult daily = Parse("Stretch every day");
-        Assert.Equal(new TaskDate(Today), daily.Due);
+        Assert.Equal(new TaskDate(s_today), daily.Due);
         Assert.Equal(daily.Due, daily.Start);
 
         // Today is Tuesday: "every tue" starts today, "every fri" this Friday.
-        Assert.Equal(new TaskDate(Today), Parse("Trash every tue").Due);
+        Assert.Equal(new TaskDate(s_today), Parse("Trash every tue").Due);
         Assert.Equal(Day(12, 4), Parse("Report every fri").Due);
     }
 
@@ -144,7 +144,7 @@ public class QuickAddTests
     public void ARepeatWithATimeKeepsTheTimeOnStartAndDue()
     {
         QuickAddResult result = Parse("Standup every weekday 9:30am");
-        Assert.Equal(new TaskDate(Today, new TimeOnly(9, 30)), result.Due);
+        Assert.Equal(new TaskDate(s_today, new TimeOnly(9, 30)), result.Due);
         Assert.Equal(result.Due, result.Start);
     }
 
@@ -197,7 +197,7 @@ public class QuickAddTests
     {
         QuickAddResult result = Parse("Pay water bill fri 5pm every! month #Inbox %Errands p4");
         Assert.Equal("Due Fri, Dec 4, 5:00 PM · Every month after completion · %Errands · High priority",
-            QuickAdd.Describe(result, Today, CultureInfo.GetCultureInfo("en-US")).Replace(' ', ' '));
+            QuickAdd.Describe(result, s_today, CultureInfo.GetCultureInfo("en-US")).Replace(' ', ' '));
     }
 
     [Fact]
@@ -273,9 +273,9 @@ public class QuickAddTests
     {
         CultureInfo us = CultureInfo.GetCultureInfo("en-US");
         Assert.Equal("Due Fri, Dec 4 · Reminder 30 minutes before due · Reminder at 5:00 PM",
-            QuickAdd.Describe(Parse("Pay fri !30m !5pm"), Today, us).Replace(' ', ' ')); // ICU: narrow space before PM
-        Assert.Equal("Starts Fri, Dec 4 · Reminder at start time", QuickAdd.Describe(Parse("Pay {fri} !"), Today, us));
-        Assert.Equal("Reminder needs a date", QuickAdd.Describe(Parse("Pay !30m"), Today, us));
+            QuickAdd.Describe(Parse("Pay fri !30m !5pm"), s_today, us).Replace(' ', ' ')); // ICU: narrow space before PM
+        Assert.Equal("Starts Fri, Dec 4 · Reminder at start time", QuickAdd.Describe(Parse("Pay {fri} !"), s_today, us));
+        Assert.Equal("Reminder needs a date", QuickAdd.Describe(Parse("Pay !30m"), s_today, us));
     }
 
     [Fact]

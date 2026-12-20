@@ -9,7 +9,7 @@ namespace Norn.Agent.Tests;
 /// <summary>Huginn's confirmed tools: deleting, and changing several tasks at once, after asking.</summary>
 public sealed class BulkToolsTests : IAsyncLifetime
 {
-    private static readonly DateTimeOffset Later = HuginnSession.Now.AddMinutes(5);
+    private static readonly DateTimeOffset s_later = HuginnSession.Now.AddMinutes(5);
 
     private readonly FakeConfirmer _confirmer = new();
     private HuginnSession _session = null!;
@@ -105,7 +105,7 @@ public sealed class BulkToolsTests : IAsyncLifetime
         };
         Task<CallToolResult> call = _session.CallAsync("delete_tasks", """{"uids":["milk"]}""");
         await _confirmer.Asked.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-        _session.Clock.Advance(BulkTools.AnswerTime);
+        _session.Clock.Advance(BulkTools.s_answerTime);
 
         CallToolResult result = await call;
         Assert.True(result.IsError);
@@ -122,7 +122,7 @@ public sealed class BulkToolsTests : IAsyncLifetime
             await _session.Writer!.WriteAsync(s =>
             {
                 StoredItem milk = s.FindItemsByUid("milk").Single();
-                s.RecordLocalEdit(milk.Id, TaskEdits.Rename(milk.RawIcs, "Buy oat milk", Later));
+                s.RecordLocalEdit(milk.Id, TaskEdits.Rename(milk.RawIcs, "Buy oat milk", s_later));
                 return 0;
             });
             return true;
@@ -149,7 +149,7 @@ public sealed class BulkToolsTests : IAsyncLifetime
     public async Task UndoPutsDeletedTasksBack()
     {
         await _session.ResultAsync("delete_tasks", """{"uids":["taxes","mom"]}""");
-        Store.UndoAgentActivity(Latest().Id, Later);
+        Store.UndoAgentActivity(Latest().Id, s_later);
 
         Assert.True(Exists("taxes"));
         Assert.True(Exists("mom"));
@@ -164,8 +164,8 @@ public sealed class BulkToolsTests : IAsyncLifetime
     {
         IReadOnlyList<ItemSnapshot> milk = Store.Snapshot(Store.FindItemsByUid("milk").Single().Id, withSubtasks: false);
         await _session.ResultAsync("delete_tasks", """{"uids":["milk"]}""");
-        Store.RestoreDeleted(milk, Later); // the user's own undo, say
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => Store.UndoAgentActivity(Latest().Id, Later));
+        Store.RestoreDeleted(milk, s_later); // the user's own undo, say
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => Store.UndoAgentActivity(Latest().Id, s_later));
         Assert.Equal("“Buy milk” is back already, so there's nothing to undo.", error.Message);
     }
 
@@ -178,7 +178,7 @@ public sealed class BulkToolsTests : IAsyncLifetime
         Assert.Equal("completed", (await GetAsync("milk")).GetProperty("status").GetString());
         Assert.Equal("2026-12-28", (await GetAsync("review")).GetProperty("due").GetString()); // repeating: moved on
 
-        Store.UndoAgentActivity(Latest().Id, Later);
+        Store.UndoAgentActivity(Latest().Id, s_later);
         Assert.Equal("open", (await GetAsync("milk")).GetProperty("status").GetString());
         Assert.Equal("2026-12-21", (await GetAsync("review")).GetProperty("due").GetString());
     }
@@ -202,7 +202,7 @@ public sealed class BulkToolsTests : IAsyncLifetime
         Assert.Equal("Moved 2 tasks: “File taxes” and “Buy milk” to Work (with 1 subtask)", result.GetProperty("done").GetString());
         Assert.All(["taxes", "receipts", "milk"], uid => Assert.Equal(_session.WorkId, Store.FindItemsByUid(uid).Single().CalendarId));
 
-        Store.UndoAgentActivity(Latest().Id, Later);
+        Store.UndoAgentActivity(Latest().Id, s_later);
         Assert.All(["taxes", "receipts", "milk"], uid => Assert.Equal(_session.PersonalId, Store.FindItemsByUid(uid).Single().CalendarId));
     }
 
@@ -234,7 +234,7 @@ public sealed class BulkToolsTests : IAsyncLifetime
             Assert.Equal(["Weekend"], task.GetProperty("categories").EnumerateArray().Select(c => c.GetString()));
         }
 
-        Store.UndoAgentActivity(Latest().Id, Later);
+        Store.UndoAgentActivity(Latest().Id, s_later);
         JsonElement milk = await GetAsync("milk");
         Assert.Equal("2026-12-19", milk.GetProperty("due").GetString());
         Assert.Equal(["Errand"], milk.GetProperty("categories").EnumerateArray().Select(c => c.GetString()));

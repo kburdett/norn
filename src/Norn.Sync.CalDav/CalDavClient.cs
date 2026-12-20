@@ -21,8 +21,8 @@ internal sealed record DavResult(HttpStatusCode StatusCode, Uri Url, string Body
 public sealed class CalDavClient : IDisposable
 {
     private const int MaxRedirects = 5;
-    private static readonly HttpMethod PropfindMethod = new("PROPFIND");
-    private static readonly HttpMethod ReportMethod = new("REPORT");
+    private static readonly HttpMethod s_propfindMethod = new("PROPFIND");
+    private static readonly HttpMethod s_reportMethod = new("REPORT");
 
     private readonly HttpClient _http;
     private readonly AuthenticationHeaderValue _authorization;
@@ -61,10 +61,10 @@ public sealed class CalDavClient : IDisposable
     public Action<string>? Log { get; set; }
 
     internal Task<DavResult> PropfindAsync(Uri url, int depth, string body, CancellationToken cancellationToken) =>
-        SendAsync(PropfindMethod, url, body, depth, cancellationToken);
+        SendAsync(s_propfindMethod, url, body, depth, cancellationToken);
 
     internal Task<DavResult> ReportAsync(Uri url, int depth, string body, CancellationToken cancellationToken) =>
-        SendAsync(ReportMethod, url, body, depth, cancellationToken);
+        SendAsync(s_reportMethod, url, body, depth, cancellationToken);
 
     /// <summary>
     /// Uploads a calendar object. With <paramref name="ifMatch"/> only if the server still has

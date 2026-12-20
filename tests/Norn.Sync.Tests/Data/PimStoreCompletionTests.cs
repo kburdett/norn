@@ -6,7 +6,7 @@ namespace Norn.Sync.Tests.Data;
 /// <summary>Completing through the store: subtasks reopen when a recurring parent advances (corpus round 1, G and H).</summary>
 public sealed class PimStoreCompletionTests : IDisposable
 {
-    private static readonly DateTimeOffset Now = new(2026, 11, 27, 15, 0, 0, TimeSpan.FromHours(-5));
+    private static readonly DateTimeOffset s_now = new(2026, 11, 27, 15, 0, 0, TimeSpan.FromHours(-5));
 
     private readonly TempDatabase _db = new();
     private readonly PimStore _store;
@@ -43,7 +43,7 @@ public sealed class PimStoreCompletionTests : IDisposable
     [Fact]
     public void AdvancingARecurringTaskReopensItsCompletedSubtasksAtAnyDepth()
     {
-        CompletionOutcome outcome = _store.CompleteTask(Get("g").Id, Now);
+        CompletionOutcome outcome = _store.CompleteTask(Get("g").Id, s_now);
 
         Assert.Equal(CompletionOutcome.Advanced, outcome);
         Assert.Equal("2026-12-07", IcsItemParser.Parse(Get("g").RawIcs).Task!.Due!.Value);
@@ -53,13 +53,13 @@ public sealed class PimStoreCompletionTests : IDisposable
         Assert.Equal("clean", Get("open").LocalState);
 
         // Three pending changes: the parent and the two reopened subtasks.
-        Assert.Equal(3, _store.GetPendingChanges(_list.Id, Now).Count);
+        Assert.Equal(3, _store.GetPendingChanges(_list.Id, s_now).Count);
     }
 
     [Fact]
     public void UncheckingReopensOnTheSameDate()
     {
-        _store.ReopenTask(Get("h").Id, Now);
+        _store.ReopenTask(Get("h").Id, s_now);
 
         TaskFields task = IcsItemParser.Parse(Get("h").RawIcs).Task!;
         Assert.Equal("NEEDS-ACTION", task.Status);
@@ -76,13 +76,13 @@ public sealed class PimStoreCompletionTests : IDisposable
 
         Assert.True(_store.GetTasks(shared.Id).Single().IsReadOnly);
         Assert.False(_store.GetTasks(_list.Id)[0].IsReadOnly);
-        Assert.Throws<InvalidOperationException>(() => _store.CompleteTask(_store.FindItemsByUid("x").Single().Id, Now));
+        Assert.Throws<InvalidOperationException>(() => _store.CompleteTask(_store.FindItemsByUid("x").Single().Id, s_now));
     }
 
     [Fact]
     public void CompletingAOneOffTaskLeavesItsSubtasksAlone()
     {
-        Assert.Equal(CompletionOutcome.Completed, _store.CompleteTask(Get("once").Id, Now));
+        Assert.Equal(CompletionOutcome.Completed, _store.CompleteTask(Get("once").Id, s_now));
         Assert.Equal("COMPLETED", Status("once"));
         Assert.Equal("COMPLETED", Status("once-sub"));
         Assert.Equal("clean", Get("once-sub").LocalState);

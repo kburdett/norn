@@ -7,7 +7,7 @@ namespace Norn.Sync.Tests.Data;
 /// <summary>A series completed early by another app: flagged, repaired, or kept as ended on purpose.</summary>
 public sealed class PimStoreEarlyCompletionTests : IDisposable
 {
-    private static readonly DateTimeOffset Now = new(2026, 11, 30, 12, 0, 0, TimeSpan.FromHours(-5));
+    private static readonly DateTimeOffset s_now = new(2026, 11, 30, 12, 0, 0, TimeSpan.FromHours(-5));
 
     private readonly TempDatabase _db = new();
     private PimStore _store;
@@ -53,7 +53,7 @@ public sealed class PimStoreEarlyCompletionTests : IDisposable
     [Fact]
     public void RepairReopensAtTheNextDateWithItsSubtasks()
     {
-        _store.RepairEarlyCompletion(Task("s").ItemId, Now);
+        _store.RepairEarlyCompletion(Task("s").ItemId, s_now);
 
         StoredTask repaired = Task("s");
         Assert.False(repaired.SeriesCompletedEarly);
@@ -66,7 +66,7 @@ public sealed class PimStoreEarlyCompletionTests : IDisposable
     [Fact]
     public void EndedOnPurposeKeepsTheCompletionAndStopsTheFlag()
     {
-        _store.ConfirmSeriesEnded(Task("s").ItemId, Now);
+        _store.ConfirmSeriesEnded(Task("s").ItemId, s_now);
 
         StoredTask ended = Task("s");
         Assert.False(ended.SeriesCompletedEarly);

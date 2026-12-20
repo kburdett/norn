@@ -5,7 +5,7 @@ namespace Norn.Core.Tests.Tasks;
 
 public class RecurrenceTextTests
 {
-    private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
+    private static readonly CultureInfo s_english = CultureInfo.GetCultureInfo("en-US");
 
     [Theory]
     [InlineData("FREQ=WEEKLY", "Every week")]
@@ -21,15 +21,15 @@ public class RecurrenceTextTests
     [InlineData("FREQ=WEEKLY;UNTIL=20261231", "Every week · until 12/31/2026")]
     [InlineData("FREQ=WEEKLY;UNTIL=20261208T180000Z", "Every week · until 12/8/2026")]
     public void DescribesCommonRules(string rule, string expected) =>
-        Assert.Equal(expected, RecurrenceText.Describe(rule, English));
+        Assert.Equal(expected, RecurrenceText.Describe(rule, s_english));
 
     [Theory]
     [InlineData("FREQ=WEEKLY;BYSETPOS=1")]
     [InlineData("FREQ=FORTNIGHTLY")]
     [InlineData("nonsense")]
     public void FallsBackToTheRuleForWhatItCantDescribe(string rule) =>
-        Assert.Equal(rule, RecurrenceText.Describe(rule, English));
+        Assert.Equal(rule, RecurrenceText.Describe(rule, s_english));
 
     [Fact]
-    public void NoRuleIsEmpty() => Assert.Equal("", RecurrenceText.Describe(null, English));
+    public void NoRuleIsEmpty() => Assert.Equal("", RecurrenceText.Describe(null, s_english));
 }
