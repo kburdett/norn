@@ -65,6 +65,15 @@ internal static partial class LogMessages
     [LoggerMessage(Level = LogLevel.Warning, Message = "Sync of account {Account} failed: {Error}")]
     public static partial void AccountSyncFailed(this ILogger logger, long account, string error);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "Sync of account {Account} failed unexpectedly")]
+    public static partial void AccountSyncFailedUnexpectedly(this ILogger logger, long account, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Sync ({Trigger}) failed")]
+    public static partial void SyncFailed(this ILogger logger, Norn.Sync.SyncTrigger trigger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Critical, Message = "Norn couldn't start")]
+    public static partial void StartupFailed(this ILogger logger, Exception exception);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Sync of a list failed: {Error}")]
     public static partial void ListSyncFailed(this ILogger logger, string? error);
 
@@ -74,4 +83,7 @@ internal static partial class LogMessages
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "An edit to item {Item} failed: {Error}")]
     public static partial void EditFailed(this ILogger logger, long item, string error);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "An edit to item {Item} failed unexpectedly")]
+    public static partial void EditFailedUnexpectedly(this ILogger logger, long item, Exception exception);
 }

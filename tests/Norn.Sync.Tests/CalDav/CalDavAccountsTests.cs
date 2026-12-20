@@ -143,6 +143,25 @@ public sealed class CalDavAccountsTests : IDisposable
         Assert.Equal(1, report.Failures);
     }
 
+    [Fact]
+    public async Task AnUnreadableResponseFailsOnlyThatList()
+    {
+        FakeCalendar server = new();
+        server.Put("a", "A");
+        server.Garbled.Add(FakeCalendar.OtherPath);
+        StoredAccount account = _store.UpsertAccount(new Uri(FakeCalendar.Origin), "norn", null, null);
+        _store.UpsertCollection(account.Id, FakeCalendar.OtherPath, "Other", null, true, false, false);
+        _store.UpsertCollection(account.Id, FakeCalendar.Path, "Tasks", null, true, false, false);
+        using CalDavClient client = new(new Uri(FakeCalendar.Origin), new CalDavCredentials("norn", "pw"), server);
+
+        AccountSyncReport report = await CalDavAccounts.SyncAsync(client, _store, account, new SyncOptions(), cancellationToken: Token);
+
+        Assert.Contains("couldn't read", report.Lists.Single(l => l.Name == "Other").Error, StringComparison.Ordinal);
+        Assert.Null(report.Lists.Single(l => l.Name == "Tasks").Error);
+        Assert.Contains(_store.GetTasks(), t => t.Summary == "A");
+        Assert.Equal(1, report.Failures);
+    }
+
     [Theory]
     [InlineData("cloud.example.com", "https://cloud.example.com/")]
     [InlineData("  https://cloud.example.com/nextcloud  ", "https://cloud.example.com/nextcloud")]

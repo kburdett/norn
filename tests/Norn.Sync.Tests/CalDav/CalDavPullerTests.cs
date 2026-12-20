@@ -47,6 +47,20 @@ public sealed class CalDavPullerTests : IDisposable
     }
 
     [Fact]
+    public async Task UnreadableResponseFailsThePullAndLogsAnError()
+    {
+        _server.Garbled.Add(FakeCalendar.Path);
+
+        CalDavException ex = await Assert.ThrowsAsync<CalDavException>(Pull);
+
+        Assert.Contains("couldn't read", ex.Message, StringComparison.Ordinal);
+        Assert.IsType<FormatException>(ex.InnerException, exactMatch: false);
+        SyncLogEntry entry = Assert.Single(_store.GetSyncLog());
+        Assert.Equal("error", entry.Result);
+        Assert.Equal(ex.Message, entry.Detail);
+    }
+
+    [Fact]
     public async Task StoresTextWithCrlfLineEndingsDespiteTheXmlTransport()
     {
         _server.Put("a", "A");

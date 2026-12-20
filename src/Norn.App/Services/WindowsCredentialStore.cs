@@ -14,13 +14,13 @@ internal sealed class WindowsCredentialStore : ICredentialStore
 
     private readonly PasswordVault _vault = new();
 
-    public void Save(string reference, string userName, string password)
+    public void Save(string reference, string userName, string password) => Use("save", () =>
     {
-        Delete(reference, userName); // Add() keeps the first entry; replace it.
+        Remove(reference, userName); // Add() keeps the first entry; replace it.
         _vault.Add(new PasswordCredential(reference, userName, password));
-    }
+    });
 
-    public string? GetPassword(string reference, string userName)
+    public string? GetPassword(string reference, string userName) => Use("read", () =>
     {
         try
         {
@@ -32,9 +32,11 @@ internal sealed class WindowsCredentialStore : ICredentialStore
         {
             return null;
         }
-    }
+    });
 
-    public void Delete(string reference, string userName)
+    public void Delete(string reference, string userName) => Use("remove", () => Remove(reference, userName));
+
+    private void Remove(string reference, string userName)
     {
         try
         {
@@ -43,6 +45,26 @@ internal sealed class WindowsCredentialStore : ICredentialStore
         catch (COMException ex) when (ex.HResult == ElementNotFound)
         {
             // Nothing saved; nothing to remove.
+        }
+    }
+
+    private static void Use(string action, Action operation) => Use(action, () =>
+    {
+        operation();
+        return true;
+    });
+
+    /// <summary>Any other vault failure (locked, unavailable, refused) becomes a message the user can read.</summary>
+    private static T Use<T>(string action, Func<T> operation)
+    {
+        try
+        {
+            return operation();
+        }
+        catch (COMException ex)
+        {
+            throw new CredentialStoreException(
+                $"Windows Credential Manager couldn't {action} the saved password (0x{ex.HResult:X8}). Try again, or sign out of Windows and back in.", ex);
         }
     }
 }

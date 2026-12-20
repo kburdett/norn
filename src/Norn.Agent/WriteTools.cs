@@ -157,6 +157,10 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
             StoredItem item = FindItem(s, uid);
             long target = TaskTools.ResolveList(s, list);
             if (target == item.CalendarId) throw new McpException($"{Quoted(item.RawIcs)} is already in {item.ListName}.");
+            // The store moves the task and then each subtask on its own, so check them all first:
+            // a subtask that can't move would otherwise be left behind, with no undo recorded.
+            string? why = s.WhyAgentCannot(item.Id, AgentChange.Move, target);
+            if (why is not null) throw new McpException(why + " Nothing was changed.");
 
             DateTimeOffset now = clock.GetLocalNow();
             IReadOnlyList<ItemSnapshot> before = s.Snapshot(item.Id, withSubtasks: true);

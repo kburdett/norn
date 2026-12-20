@@ -1,7 +1,7 @@
-using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Norn.App.Services;
+using Norn.Data;
 using Norn.Sync.CalDav;
 
 namespace Norn.App;
@@ -33,7 +33,7 @@ public sealed partial class AddAccountDialog : ContentDialog
             Uri url = CalDavAccounts.ParseServerUrl(ServerBox.Text);
             Result = await _accounts.AddAccountAsync(url, UserBox.Text.Trim(), PasswordInput.Password);
         }
-        catch (Exception ex) when (ex is CalDavException or ArgumentException or FormatException or COMException)
+        catch (Exception ex) when (ex is CalDavException or ArgumentException or FormatException or CredentialStoreException)
         {
             args.Cancel = true;
             ErrorBar.Message = ex.Message;

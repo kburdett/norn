@@ -1,8 +1,8 @@
-using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Norn.App.Services;
 using Norn.App.ViewModels;
+using Norn.Data;
 using Norn.Sync.CalDav;
 
 namespace Norn.App;
@@ -47,7 +47,7 @@ public sealed partial class EditAccountDialog : ContentDialog
             else Show(InfoBarSeverity.Warning, "Connected to a different account",
                 $"Signed in and found {lists}, but this isn't the account Norn has. To use it, add it as a new account.");
         }
-        catch (Exception ex) when (ex is CalDavException or InvalidOperationException or COMException)
+        catch (Exception ex) when (ex is CalDavException or InvalidOperationException or CredentialStoreException)
         {
             Show(InfoBarSeverity.Error, "Couldn't connect", ex.Message);
         }
@@ -67,7 +67,7 @@ public sealed partial class EditAccountDialog : ContentDialog
             await _accounts.UpdateAccountAsync(_account.Id, NameBox.Text.Trim(), UserBox.Text, PasswordInput.Password);
             SavedName = NameBox.Text.Trim();
         }
-        catch (Exception ex) when (ex is CalDavException or InvalidOperationException or ArgumentException or COMException)
+        catch (Exception ex) when (ex is CalDavException or InvalidOperationException or ArgumentException or CredentialStoreException)
         {
             args.Cancel = true;
             Show(InfoBarSeverity.Error, "Couldn't save", ex.Message);
