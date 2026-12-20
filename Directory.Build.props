@@ -14,4 +14,10 @@
     <!-- Releases set it from the tag (release.yml: v1.2.3 is -p:Version=1.2.3). -->
     <Version>0.1.0</Version>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Analyzers beyond the SDK's own; versions in Directory.Packages.props, severities in .editorconfig. -->
+    <PackageReference Include="Roslynator.Analyzers" PrivateAssets="all" />
+    <PackageReference Include="Meziantou.Analyzer" PrivateAssets="all" />
+  </ItemGroup>
 </Project>

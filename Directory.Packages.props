@@ -28,6 +28,12 @@
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
   </ItemGroup>
 
+  <ItemGroup Label="Analyzers">
+    <!-- Build-time only, on every project (Directory.Build.props). -->
+    <PackageVersion Include="Roslynator.Analyzers" Version="5.1.0" />
+    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.359" />
+  </ItemGroup>
+
   <ItemGroup Label="Huginn">
     <!-- Core only: no generic host or DI. Native AOT-clean; see spikes/McpAot. -->
     <PackageVersion Include="ModelContextProtocol.Core" Version="2.5.0" />
