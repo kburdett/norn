@@ -262,9 +262,10 @@ public sealed partial class PimStore
 
     /// <summary>
     /// The task's subtasks at any depth, in its list (RELATED-TO links by UID within a list), deepest
-    /// last. Those with a conflict, or already deleted, are left out.
+    /// last. Those already deleted are left out, and so are those with a conflict unless
+    /// <paramref name="includeConflicts"/> (to refuse a change that would leave one behind).
     /// </summary>
-    private List<StoredItem> Descendants(long calendarId, string uid, bool completedOnly)
+    private List<StoredItem> Descendants(long calendarId, string uid, bool completedOnly, bool includeConflicts = false)
     {
         using SqliteCommand command = Command($"""
             WITH RECURSIVE sub(item_id, uid, depth) AS (
@@ -274,7 +275,7 @@ public sealed partial class PimStore
                 SELECT i.id, i.uid, sub.depth + 1 FROM items i JOIN tasks t ON t.item_id = i.id JOIN sub ON t.parent_uid = sub.uid
                 WHERE i.collection_id = $collection AND sub.depth < 50)
             SELECT sub.item_id FROM sub JOIN tasks t ON t.item_id = sub.item_id JOIN items i ON i.id = sub.item_id
-            WHERE i.local_state NOT IN ('conflict', 'deleted')
+            WHERE i.local_state <> 'deleted' {(includeConflicts ? "" : "AND i.local_state <> 'conflict'")}
               {(completedOnly ? "AND t.status IN ('COMPLETED', 'CANCELLED')" : "")}
             ORDER BY sub.depth
             """, ("$collection", calendarId), ("$uid", uid));

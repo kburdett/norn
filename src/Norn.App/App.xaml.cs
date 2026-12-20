@@ -1,4 +1,6 @@
+using System.Data.Common;
 using System.Net.NetworkInformation;
+using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
@@ -44,7 +46,21 @@ public partial class App : Application
         AppLog.Start(settings.VerboseLogging);
         string? version = typeof(App).Assembly.GetName().Version?.ToString();
         AppLog.For("Norn").Starting(version);
+        try
+        {
+            Launch(settings);
+        }
+#pragma warning disable CA1031 // Anything that stops Norn starting is reported, then Norn exits (see FailStartup).
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            FailStartup(ex);
+        }
+    }
 
+    /// <summary>Builds and starts everything: the stores, sync, reminders, Huginn, the window and the tray.</summary>
+    private void Launch(AppSettings settings)
+    {
         // Two connections: this one for the UI's reads, and the accounts service's for writes
         // (syncing runs off the UI thread). Both live as long as the window.
         PimStore store = PimStore.Open(AppPaths.Database);
@@ -57,6 +73,12 @@ public partial class App : Application
             isOnline: NetworkInterface.GetIsNetworkAvailable,
             TimeProvider.System,
             Norn.Sync.SyncSchedule.Default with { Interval = AppPaths.SyncInterval(settings.SyncIntervalMinutes) });
+        // A sync that failed outright (not an account's reported error) is logged with its stack;
+        // the status bar shows its message.
+        scheduler.Completed += (_, run) =>
+        {
+            if (run.Error is { } error) AppLog.For("Norn.Sync").SyncFailed(run.Trigger, error);
+        };
         NetworkAvailabilityChangedEventHandler onNetwork = (_, e) =>
         {
             if (e.IsAvailable) scheduler.Request(SyncTrigger.NetworkRestored);
@@ -194,6 +216,34 @@ public partial class App : Application
             timer.Start();
         }
     }
+
+    /// <summary>
+    /// Norn couldn't start (a database from a newer version of Norn, a damaged or locked database,
+    /// no tray icon). Carrying on would leave it running with no window and no icon, holding the
+    /// single-instance key so every later launch went to it; so it says why, and exits.
+    /// </summary>
+    private static void FailStartup(Exception exception)
+    {
+        AppLog.For("Norn").StartupFailed(exception);
+        AppPaths.WriteCrashLog(exception);
+        // The CI smoke test has no one to click OK: just exit non-zero.
+        if (Environment.GetEnvironmentVariable("NORN_SMOKE_TEST") != "1")
+        {
+            string reason = exception is DbException
+                ? $"Norn couldn't open its database ({AppPaths.Database}): {exception.Message}"
+                : exception.Message;
+            string details = Path.Combine(AppLog.Folder, "crash.log");
+            _ = MessageBoxW(0, $"{reason}\n\nThe details are in {details}.", "Norn couldn't start", MessageBoxIconError | MessageBoxSetForeground);
+        }
+        AppLog.Stop();
+        Environment.Exit(1);
+    }
+
+    private const uint MessageBoxIconError = 0x10;
+    private const uint MessageBoxSetForeground = 0x10000;
+
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int MessageBoxW(nint owner, string text, string caption, uint type);
 
     /// <summary>A reminder's body or button was clicked (on the UI thread).</summary>
     private static async Task HandleReminderAsync(

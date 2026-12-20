@@ -135,6 +135,22 @@ public sealed class WriteToolsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task WontMoveATaskWhoseSubtaskCantMove()
+    {
+        StoredItem receipts = Store.FindItemsByUid("receipts").Single();
+        Store.RecordLocalEdit(receipts.Id, TaskEdits.SetPriority(receipts.RawIcs, 1, HuginnSession.Now));
+        OutboxEntry pending = Store.GetPendingChanges(_session.PersonalId, s_later).Single(e => e.ItemId == receipts.Id);
+        Store.MarkConflict(pending, "\"server\"", null, "Changed on the server");
+
+        string error = await _session.ErrorAsync("move_task", """{"uid":"taxes","list":"Work"}""");
+        Assert.Contains("has a conflict with the server's version", error, StringComparison.Ordinal);
+        Assert.Contains("Nothing was changed.", error, StringComparison.Ordinal);
+        Assert.Equal(_session.PersonalId, Store.FindItemsByUid("taxes").Single().CalendarId);
+        Assert.Equal(_session.PersonalId, Store.FindItemsByUid("receipts").Single().CalendarId);
+        Assert.Empty(Store.GetAgentActivity());
+    }
+
+    [Fact]
     public async Task RefusesWithASentenceTheAgentCanActOn()
     {
         Assert.Contains("title is required", await _session.ErrorAsync("create_task", """{"title":"  "}"""), StringComparison.Ordinal);
@@ -146,8 +162,8 @@ public sealed class WriteToolsTests : IAsyncLifetime
         Assert.Contains("can't use the repeat rule \"every day\"",
             await _session.ErrorAsync("create_task", """{"title":"X","due":"2026-12-20","repeat":"every day"}"""), StringComparison.Ordinal);
         Assert.Contains("is read-only", await _session.ErrorAsync("create_task", $$"""{"title":"X","list":"{{_session.HomePersonalId}}"}"""), StringComparison.Ordinal);
-        // The store's own refusals come through too (the other account's list is read-only).
-        Assert.Contains("'Personal' is read-only", await _session.ErrorAsync("move_task", $$"""{"uid":"milk","list":"{{_session.HomePersonalId}}"}"""), StringComparison.Ordinal);
+        // A move is checked first (the other account's list is read-only).
+        Assert.Contains("“Personal” is read-only", await _session.ErrorAsync("move_task", $$"""{"uid":"milk","list":"{{_session.HomePersonalId}}"}"""), StringComparison.Ordinal);
         Assert.Contains("Nothing to change", await _session.ErrorAsync("update_task", """{"uid":"milk"}"""), StringComparison.Ordinal);
         Assert.Contains("no task with uid \"nope\"", await _session.ErrorAsync("update_task", """{"uid":"nope","title":"Y"}"""), StringComparison.Ordinal);
 

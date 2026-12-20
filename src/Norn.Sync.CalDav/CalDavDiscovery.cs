@@ -77,9 +77,18 @@ public static class CalDavDiscovery
                 continue;
             }
 
-            Uri? principal = DavXml.ParseMultiStatus(result.Body, result.Url).Responses
-                .Select(r => DavXml.HrefIn(r[DavNames.CurrentUserPrincipal], result.Url))
-                .FirstOrDefault(u => u is not null);
+            Uri? principal;
+            try
+            {
+                principal = DavXml.ParseMultiStatus(result.Body, result.Url).Responses
+                    .Select(r => DavXml.HrefIn(r[DavNames.CurrentUserPrincipal], result.Url))
+                    .FirstOrDefault(u => u is not null);
+            }
+            catch (FormatException)
+            {
+                tried.Add($"{candidate}: a response Norn couldn't read");
+                continue;
+            }
             if (principal is not null) return principal;
             tried.Add($"{candidate}: no current-user-principal in the response");
         }
@@ -93,7 +102,7 @@ public static class CalDavDiscovery
     {
         DavResult result = await client.PropfindAsync(principal, depth: 0, s_homeQuery, cancellationToken).ConfigureAwait(false);
         EnsureMultiStatus(client, result, "reading the calendar home");
-        return DavXml.ParseMultiStatus(result.Body, result.Url).Responses
+        return result.ParseMultiStatus().Responses
             .Select(r => DavXml.HrefIn(r[DavNames.CalendarHomeSet], result.Url))
             .FirstOrDefault(u => u is not null)
             ?? throw new CalDavException($"The server didn't say where the calendars are (no calendar-home-set on {principal}).");
@@ -104,7 +113,7 @@ public static class CalDavDiscovery
         DavResult result = await client.PropfindAsync(home, depth: 1, s_calendarsQuery, cancellationToken).ConfigureAwait(false);
         EnsureMultiStatus(client, result, "listing calendars");
 
-        return DavXml.ParseMultiStatus(result.Body, result.Url).Responses
+        return result.ParseMultiStatus().Responses
             .Where(r => r[DavNames.ResourceType]?.Element(DavNames.Calendar) is not null)
             .Select(ToCalendar)
             .OrderBy(c => c.DisplayName ?? c.Url.AbsolutePath, StringComparer.CurrentCultureIgnoreCase)
@@ -147,7 +156,7 @@ public static class CalDavDiscovery
         if (result.StatusCode == HttpStatusCode.Unauthorized && result.SentCredentials)
             throw AuthenticationFailed(client, result.StatusCode);
         if (result.StatusCode != HttpStatusCode.MultiStatus)
-            throw new CalDavException($"The server returned {(int)result.StatusCode} {result.StatusCode} while {action} ({result.Url}).", result.StatusCode);
+            throw result.UnexpectedStatus(action);
     }
 
     private static CalDavException AuthenticationFailed(CalDavClient client, HttpStatusCode status) =>

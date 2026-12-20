@@ -269,10 +269,17 @@ public sealed partial class AccountsService : IDisposable
                 using CalDavClient client = CalDavAccounts.Connect(account, _credentials, Handler());
                 reports.Add(await CalDavAccounts.SyncAsync(client, _writer, account, options, cancellationToken: cancellationToken).ConfigureAwait(false));
             }
-            catch (CalDavException ex)
+            catch (Exception ex) when (ex is CalDavException or CredentialStoreException)
             {
                 errors.Add($"{account.DisplayName}: {ex.Message}");
                 _log.AccountSyncFailed(account.Id, ex.Message);
+            }
+#pragma warning disable CA1031 // One account's unexpected failure mustn't stop the others; it's logged with its stack and reported.
+            catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+            {
+                errors.Add($"{account.DisplayName}: something went wrong while syncing ({ex.Message}). The details are in the log.");
+                _log.AccountSyncFailedUnexpectedly(account.Id, ex);
             }
         }
         foreach (ListSyncReport? failed in reports.SelectMany(r => r.Lists.Where(l => l.Error is not null)))

@@ -270,6 +270,7 @@ public class CalDavDiscoveryTests
             """;
         FakeDavServer server = new FakeDavServer().MultiStatus($"{Server}/.well-known/caldav", Hostile);
 
-        await Assert.ThrowsAsync<FormatException>(() => Discover(server));
+        CalDavException ex = await Assert.ThrowsAsync<CalDavException>(() => Discover(server));
+        Assert.Contains("couldn't read", ex.Message, StringComparison.Ordinal);
     }
 }

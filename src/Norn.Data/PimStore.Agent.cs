@@ -202,7 +202,7 @@ public sealed partial class PimStore
     {
         StoredItem item = GetItem(itemId);
         List<StoredItem> affected = change == AgentChange.Edit || item.Uid is null ? [item]
-            : [item, .. Descendants(item.CalendarId, item.Uid, completedOnly: false).Select(d => GetItem(d.Id))];
+            : [item, .. Descendants(item.CalendarId, item.Uid, completedOnly: false, includeConflicts: true)];
         StoredCalendar source = GetCalendarById(item.CalendarId);
         if (source.IsReadOnly) return $"{Title(item.RawIcs)} is in “{source.DisplayName ?? source.Href}”, which is read-only.";
         if (change == AgentChange.Move && targetListId is { } targetId)

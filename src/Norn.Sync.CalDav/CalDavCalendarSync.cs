@@ -62,7 +62,7 @@ public static class CalDavCalendarSync
             }
             EnsureMultiStatus(result, "asking for changes");
 
-            DavMultiStatus multiStatus = DavXml.ParseMultiStatus(result.Body, result.Url);
+            DavMultiStatus multiStatus = result.ParseMultiStatus();
             bool truncated = false;
             foreach (DavResponse response in multiStatus.Responses)
             {
@@ -100,7 +100,7 @@ public static class CalDavCalendarSync
         ArgumentNullException.ThrowIfNull(client);
         DavResult result = await client.PropfindAsync(collectionUrl, depth: 0, s_stateQuery, cancellationToken).ConfigureAwait(false);
         EnsureMultiStatus(result, "reading the list's state");
-        IReadOnlyList<DavResponse> responses = DavXml.ParseMultiStatus(result.Body, result.Url).Responses;
+        IReadOnlyList<DavResponse> responses = result.ParseMultiStatus().Responses;
         DavResponse? response = responses.Count > 0 ? responses[0] : null;
         return new CalDavCollectionState(
             NonEmpty(response?[DavNames.SyncToken]?.Value),
@@ -114,7 +114,7 @@ public static class CalDavCalendarSync
         ArgumentNullException.ThrowIfNull(client);
         DavResult result = await client.ReportAsync(collectionUrl, depth: 1, s_calendarQueryBody, cancellationToken).ConfigureAwait(false);
         EnsureMultiStatus(result, "listing the tasks");
-        return DavXml.ParseMultiStatus(result.Body, result.Url).Responses
+        return result.ParseMultiStatus().Responses
             .Where(r => !SamePath(r.Url, collectionUrl))
             .Select(r => ETagOf(r) is { } etag ? new CalDavMember(r.Url, etag) : null)
             .OfType<CalDavMember>()
@@ -139,7 +139,7 @@ public static class CalDavCalendarSync
             EnsureMultiStatus(result, "downloading tasks");
 
             HashSet<string> returned = new(StringComparer.Ordinal);
-            foreach (DavResponse response in DavXml.ParseMultiStatus(result.Body, result.Url).Responses)
+            foreach (DavResponse response in result.ParseMultiStatus().Responses)
             {
                 returned.Add(response.Url.AbsolutePath);
                 string? data = RestoreCrlf(response[DavNames.CalendarData]?.Value);
@@ -201,7 +201,7 @@ public static class CalDavCalendarSync
     {
         if (result.StatusCode == HttpStatusCode.MultiStatus) return;
         string hint = result.StatusCode == HttpStatusCode.Unauthorized ? " Check the user name and password." : "";
-        throw new CalDavException($"The server returned {(int)result.StatusCode} {result.StatusCode} while {action} ({result.Url}).{hint}", result.StatusCode);
+        throw result.UnexpectedStatus(action, hint);
     }
 
     private static string? NonEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

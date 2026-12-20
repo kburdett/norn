@@ -146,6 +146,20 @@ public sealed class BulkToolsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task WontDeleteATaskWhoseSubtaskHasAConflict()
+    {
+        StoredItem receipts = Store.FindItemsByUid("receipts").Single();
+        Store.RecordLocalEdit(receipts.Id, TaskEdits.SetPriority(receipts.RawIcs, 1, HuginnSession.Now));
+        OutboxEntry pending = Store.GetPendingChanges(_session.PersonalId, s_later).Single(e => e.ItemId == receipts.Id);
+        Store.MarkConflict(pending, "\"server\"", null, "Changed on the server");
+
+        Assert.Contains("has a conflict with the server's version", await _session.ErrorAsync("delete_tasks", """{"uids":["taxes"]}"""), StringComparison.Ordinal);
+        Assert.Empty(_confirmer.Requests);
+        Assert.True(Exists("taxes"));
+        Assert.True(Exists("receipts"));
+    }
+
+    [Fact]
     public async Task UndoPutsDeletedTasksBack()
     {
         await _session.ResultAsync("delete_tasks", """{"uids":["taxes","mom"]}""");
