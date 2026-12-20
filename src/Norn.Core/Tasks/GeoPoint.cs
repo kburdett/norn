@@ -36,6 +36,21 @@ public static partial class GeoInput
 {
     public static bool TryParse(string? text, out GeoPoint? point, out GeoInputProblem problem)
     {
+        try
+        {
+            return TryParseCore(text, out point, out problem);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            // Pasted text so odd that a pattern ran out of time: it isn't coordinates we can read.
+            point = null;
+            problem = GeoInputProblem.NotRecognized;
+            return false;
+        }
+    }
+
+    private static bool TryParseCore(string? text, out GeoPoint? point, out GeoInputProblem problem)
+    {
         point = null;
         problem = GeoInputProblem.None;
         var input = text?.Trim() ?? "";

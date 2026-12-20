@@ -227,13 +227,21 @@ public static partial class Notes
         ArgumentNullException.ThrowIfNull(text);
         var result = new List<NoteInline>();
         var at = 0;
-        foreach (Match match in LinkPattern().Matches(text))
+        try
         {
-            var (value, uri, kind) = Classify(match, maps);
-            if (uri is null) continue;
-            if (match.Index > at) result.Add(new NoteInline(text[at..match.Index], style));
-            result.Add(new NoteInline(value, style, uri, kind));
-            at = match.Index + value.Length;
+            foreach (Match match in LinkPattern().Matches(text))
+            {
+                var (value, uri, kind) = Classify(match, maps);
+                if (uri is null) continue;
+                if (match.Index > at) result.Add(new NoteInline(text[at..match.Index], style));
+                result.Add(new NoteInline(value, style, uri, kind));
+                at = match.Index + value.Length;
+            }
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            // Text so odd that finding links ran out of time: show it all as plain text instead.
+            return text.Length == 0 ? [] : [new NoteInline(text, style)];
         }
         if (at < text.Length) result.Add(new NoteInline(text[at..], style));
         return result;
