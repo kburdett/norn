@@ -102,35 +102,38 @@ public static partial class GeoInput
 
     private const string Number = @"-?\d{1,3}(?:\.\d+)?";
 
-    [GeneratedRegex(@"^(?:https?://)?(?:maps\.app\.goo\.gl|goo\.gl/maps)/", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(?:https?://)?(?:maps\.app\.goo\.gl|goo\.gl/maps)/", RegexOptions.IgnoreCase, RegexTimeoutMs)]
     private static partial Regex ShortLink();
 
-    [GeneratedRegex(@"!3d(?<lat>" + Number + @")!4d(?<lon>" + Number + ")")]
+    [GeneratedRegex(@"!3d(?<lat>" + Number + @")!4d(?<lon>" + Number + ")", RegexOptions.None, RegexTimeoutMs)]
     private static partial Regex GooglePin();
 
     /// <summary>?q=, ?query=, ?ll=, ?sll=, ?destination=, ?cp= (Bing uses ~ between them).</summary>
-    [GeneratedRegex(@"[?&](?:q|query|ll|sll|destination|daddr|cp)=(?<lat>" + Number + @")(?:,|%2C|~)\s*(?<lon>" + Number + ")", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"[?&](?:q|query|ll|sll|destination|daddr|cp)=(?<lat>" + Number + @")(?:,|%2C|~)\s*(?<lon>" + Number + ")", RegexOptions.IgnoreCase, RegexTimeoutMs)]
     private static partial Regex QueryPair();
 
-    [GeneratedRegex(@"^geo:(?<lat>" + Number + "),(?<lon>" + Number + ")", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^geo:(?<lat>" + Number + "),(?<lon>" + Number + ")", RegexOptions.IgnoreCase, RegexTimeoutMs)]
     private static partial Regex GeoUri();
 
-    [GeneratedRegex(@"[?&]mlat=(?<lat>" + Number + @")&mlon=(?<lon>" + Number + ")", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"[?&]mlat=(?<lat>" + Number + @")&mlon=(?<lon>" + Number + ")", RegexOptions.IgnoreCase, RegexTimeoutMs)]
     private static partial Regex OsmMarker();
 
-    [GeneratedRegex(@"#map=\d+(?:\.\d+)?/(?<lat>" + Number + ")/(?<lon>" + Number + ")")]
+    [GeneratedRegex(@"#map=\d+(?:\.\d+)?/(?<lat>" + Number + ")/(?<lon>" + Number + ")", RegexOptions.None, RegexTimeoutMs)]
     private static partial Regex OsmView();
 
-    [GeneratedRegex(@"@(?<lat>" + Number + "),(?<lon>" + Number + ")")]
+    [GeneratedRegex(@"@(?<lat>" + Number + "),(?<lon>" + Number + ")", RegexOptions.None, RegexTimeoutMs)]
     private static partial Regex AtPair();
 
     /// <summary>Two decimal numbers, separated by a comma, semicolon or spaces (GEO's own form is "lat;lon").</summary>
-    [GeneratedRegex(@"^\(?\s*(?<lat>" + Number + @")\s*[,;\s]\s*(?<lon>" + Number + @")\s*\)?$")]
+    [GeneratedRegex(@"^\(?\s*(?<lat>" + Number + @")\s*[,;\s]\s*(?<lon>" + Number + @")\s*\)?$", RegexOptions.None, RegexTimeoutMs)]
     private static partial Regex Decimal();
 
     private const string DmsValue = """(?<d>\d{1,3}(?:\.\d+)?)\s*°\s*(?:(?<m>\d{1,2}(?:\.\d+)?)\s*['′]\s*)?(?:(?<s>\d{1,2}(?:\.\d+)?)\s*(?:"|″|''))?""";
 
     /// <summary>The hemisphere letter goes before ("N 38° 53.8'") or after ("38°53'51.7\"N"), not both: else "…' W 77°" gives W to the wrong one.</summary>
-    [GeneratedRegex(@"(?:(?<h1>[NSEW])\s*" + DmsValue + "|" + DmsValue + @"\s*(?<h2>[NSEW])?)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?:(?<h1>[NSEW])\s*" + DmsValue + "|" + DmsValue + @"\s*(?<h2>[NSEW])?)", RegexOptions.IgnoreCase, RegexTimeoutMs)]
     private static partial Regex Dms();
+
+    /// <summary>Caps a match on pasted or synced text, so a pathological input fails fast instead of hanging.</summary>
+    private const int RegexTimeoutMs = 1000;
 }

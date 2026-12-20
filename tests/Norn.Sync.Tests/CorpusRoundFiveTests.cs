@@ -17,7 +17,7 @@ public partial class CorpusRoundFiveTests
     {
         var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "corpus", "round-5", file));
         return TodoPattern().Matches(text).ToDictionary(
-            m => UidPattern().Match(m.Value).Groups[1].Value,
+            m => UidPattern().Match(m.Value).Groups["uid"].Value,
             m => "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n" + m.Value + "END:VCALENDAR\r\n");
     }
 
@@ -70,9 +70,11 @@ public partial class CorpusRoundFiveTests
         Assert.False(task.SeriesCompletedEarly);
     }
 
-    [GeneratedRegex(@"BEGIN:VTODO\r\n.*?END:VTODO\r\n", RegexOptions.Singleline)]
+    [GeneratedRegex(@"BEGIN:VTODO\r\n.*?END:VTODO\r\n", RegexOptions.Singleline, RegexTimeoutMs)]
     private static partial Regex TodoPattern();
 
-    [GeneratedRegex(@"(?m)^UID:norn-test-(\w+)@")]
+    [GeneratedRegex(@"(?m)^UID:norn-test-(?<uid>\w+)@", RegexOptions.None, RegexTimeoutMs)]
     private static partial Regex UidPattern();
+
+    private const int RegexTimeoutMs = 1000;
 }

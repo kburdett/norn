@@ -217,6 +217,10 @@ dotnet_diagnostic.RCS1139.severity = none
 [src/Norn.App/**.cs]
 # MA0004 (ConfigureAwait(false)): wrong here, UI code must come back to the UI thread after an await.
 dotnet_diagnostic.MA0004.severity = none
+# MA0049 (type name matches namespace): WinUI's application class is App, in the Norn.App namespace.
+dotnet_diagnostic.MA0049.severity = none
+# MA0016 (expose collection abstractions): the app's JSON settings classes are mutated with List<T> methods and aren't a public API.
+dotnet_diagnostic.MA0016.severity = none
 
 [tests/**.cs]
 # MA0004 (ConfigureAwait(false)): xUnit's xUnit1030 says the opposite for tests.

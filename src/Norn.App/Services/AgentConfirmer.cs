@@ -20,7 +20,7 @@ internal sealed class AgentConfirmer(DispatcherQueue ui, Func<MainWindow?> windo
                 answer.TrySetResult(false);
                 return;
             }
-            shown.ConfirmAgentAsync(request, cancellationToken).ContinueWith(asked =>
+            _ = shown.ConfirmAgentAsync(request, cancellationToken).ContinueWith(asked =>
             {
                 if (asked.IsCanceled) answer.TrySetCanceled(cancellationToken);
                 else if (asked.Exception is { } e) answer.TrySetException(e.InnerExceptions);

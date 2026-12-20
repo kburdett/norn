@@ -246,7 +246,7 @@ public sealed partial class PimStore : IDisposable
     }
 
     /// <summary>Every item Norn has for the collection, keyed by href.</summary>
-    public Dictionary<string, ItemState> GetItemStates(long collectionId)
+    public IReadOnlyDictionary<string, ItemState> GetItemStates(long collectionId)
     {
         using var command = Command(
             "SELECT id, href, etag, local_state FROM items WHERE collection_id = $collection",

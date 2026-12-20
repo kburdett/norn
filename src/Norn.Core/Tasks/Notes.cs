@@ -275,6 +275,9 @@ public static partial class Notes
             (?:,?\s+(?:Apt|Suite|Ste|Unit|\#)\.?\s*[\w-]+)?
             (?:,\s*[A-Z][\w.'-]*(?:\s+[A-Z][\w.'-]*){0,3})?
             (?:,\s*[A-Z]{2}(?:\s+\d{5}(?:-\d{4})?)?)?)
-        """, RegexOptions.IgnorePatternWhitespace | RegexOptions.CultureInvariant)]
+        """, RegexOptions.IgnorePatternWhitespace | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex LinkPattern();
+
+    /// <summary>Caps a match on pasted or synced text, so a pathological input fails fast instead of hanging.</summary>
+    private const int RegexTimeoutMs = 1000;
 }

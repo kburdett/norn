@@ -167,7 +167,7 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
     {
         if (!SupportsSyncCollection) return new HttpResponseMessage(HttpStatusCode.Forbidden);
 
-        var token = SyncTokenElement().Match(body).Groups[1].Value;
+        var token = SyncTokenElement().Match(body).Groups["token"].Value;
         var since = 0;
         if (token.Length > 0 && (ExpiredTokens.Contains(token) || !TryParseToken(token, out since)))
         {
@@ -204,7 +204,7 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
 
     private HttpResponseMessage Multiget(string prefix, string body)
     {
-        var hrefs = HrefElement().Matches(body).Select(m => m.Groups[1].Value).ToList();
+        var hrefs = HrefElement().Matches(body).Select(m => m.Groups["href"].Value).ToList();
         Requests.Add($"{prefix}multiget {hrefs.Count}");
         return MultiStatus(hrefs
             .Where(h => !HideFromMultiget.Contains(h))
@@ -237,9 +237,11 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
             Encoding.UTF8, "application/xml"),
     };
 
-    [GeneratedRegex("<d:sync-token>([^<]*)</d:sync-token>")]
+    [GeneratedRegex("<d:sync-token>(?<token>[^<]*)</d:sync-token>", RegexOptions.None, RegexTimeoutMs)]
     private static partial Regex SyncTokenElement();
 
-    [GeneratedRegex("<d:href>([^<]*)</d:href>")]
+    [GeneratedRegex("<d:href>(?<href>[^<]*)</d:href>", RegexOptions.None, RegexTimeoutMs)]
     private static partial Regex HrefElement();
+
+    private const int RegexTimeoutMs = 1000;
 }

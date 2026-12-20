@@ -257,10 +257,10 @@ internal sealed class BulkTools(HuginnStore store, IAgentWriter writer, IAgentCo
             if (!allowed) logger.ToolDeclined(tool);
             return allowed;
         }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException e) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
             logger.ToolDeclined(tool);
-            throw new McpException($"The user didn't answer within {AnswerTime.TotalMinutes:0} minutes, so nothing was changed.");
+            throw new McpException($"The user didn't answer within {AnswerTime.TotalMinutes:0} minutes, so nothing was changed.", e);
         }
     }
 

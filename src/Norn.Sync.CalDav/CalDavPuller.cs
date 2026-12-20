@@ -94,7 +94,7 @@ public static class CalDavPuller
 
     private static async Task<PullReport> DownloadAndApplyAsync(
         CalDavClient client, PimStore store, StoredCalendar calendar, Uri calendarUrl,
-        Dictionary<string, ItemState> known, IReadOnlyList<CalDavMember> listed, List<string> deleted,
+        IReadOnlyDictionary<string, ItemState> known, IReadOnlyList<CalDavMember> listed, List<string> deleted,
         CollectionSyncState newState, PullMethod method, CancellationToken cancellationToken)
     {
         // Only download what Norn doesn't already have at that ETag.

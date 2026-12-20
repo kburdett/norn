@@ -34,9 +34,9 @@ public static class UiErrors
             AppPaths.WriteCrashLog(exception);
             Reported?.Invoke(null, exception);
         }
-#pragma warning disable CA1031 // The last line of defence: nothing may escape it.
+#pragma warning disable CA1031, RCS1075 // The last line of defence: nothing may escape it.
         catch (Exception)
-#pragma warning restore CA1031
+#pragma warning restore CA1031, RCS1075
         {
             // Nowhere left to report it.
         }
@@ -73,7 +73,7 @@ public static class UiErrors
     public static void Forget(this Task task)
     {
         ArgumentNullException.ThrowIfNull(task);
-        task.ContinueWith(t => Report(t.Exception!.InnerExceptions.Count == 1 ? t.Exception.InnerException! : t.Exception),
+        _ = task.ContinueWith(t => Report(t.Exception!.InnerExceptions.Count == 1 ? t.Exception.InnerException! : t.Exception),
             CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 

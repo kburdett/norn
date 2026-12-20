@@ -823,7 +823,7 @@ public sealed partial class MainWindow : Window
     private void OnRemindersOpening(object sender, object e)
     {
         if (ViewModel.Detail is not { } detail) return;
-        ReminderDate.Date = detail.DueDate ?? DateTimeOffset.Now.Date;
+        ReminderDate.Date = detail.DueDate ?? new DateTimeOffset(DateTimeOffset.Now.Date);
         ReminderTime.SelectedTime = null;
         ReminderAtAdd.IsEnabled = false;
         BuildReminderRows(detail);
