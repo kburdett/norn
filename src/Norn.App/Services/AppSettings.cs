@@ -44,6 +44,12 @@ public sealed class AppSettings
     /// <summary>Lists whose completed section is expanded (collapsed by default).</summary>
     public List<long> ExpandedCompletedLists { get; set; } = [];
 
+    /// <summary>
+    /// Why the saved settings couldn't be read at start (defaults are used), for the log: they're
+    /// loaded before logging starts.
+    /// </summary>
+    public static string? LoadProblem { get; private set; }
+
     private static string FilePath => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(AppPaths.Database)) ?? ".", "settings.json");
 
     /// <summary>The saved settings, or defaults if there are none (or the file can't be read).</summary>
@@ -57,6 +63,7 @@ public sealed class AppSettings
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
+            LoadProblem = ex.Message;
             return new AppSettings(); // a damaged settings file shouldn't stop the app
         }
     }
@@ -73,6 +80,7 @@ public sealed class AppSettings
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Preferences are a convenience: not saving one isn't worth interrupting the user.
+            AppLog.For("Norn").FileNotSaved("settings.json", ex.Message);
         }
     }
 }

@@ -67,6 +67,7 @@ internal static class StartupRegistration
         }
         catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException)
         {
+            AppLog.For("Norn").StartupRegistrationFailed(enabled ? "on" : "off", ex.Message);
             return false;
         }
     }

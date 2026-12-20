@@ -452,7 +452,7 @@ Todoist's sections (`/`) and assignees (`+`) have no CalDAV equivalent and aren'
 
 - **Destinations.** `Microsoft.Extensions.Logging` writes to rolling files, `logs\norn-YYYYMMDD.log` next to the database (normally `%LOCALAPPDATA%\Norn\logs`). There's one file a day, rolling past 10 MB, kept for 7 days. Logs also go to the `Microsoft-Extensions-Logging` EventSource, so PerfView or `dotnet-trace` can watch live. EventSourceSupport is switched back on for Native AOT; unwatched, it costs size, not speed.
 - **What's logged.** Startup and shutdown, accounts added, rebuilt and removed, each sync's summary and errors, and failed edits. Verbose mode adds each CalDAV request: method, host and path, status and time (`HttpLoggingHandler`).
-- **What's never logged:** headers (so never the password), query strings, request or response bodies, and task content. Items are identified by ID.
+- **What's never logged,** at any level, verbose included: headers (so never the password), query strings, request or response bodies, and task content. Items are identified by ID. Request paths are redacted (`LogRedaction`): a segment that is the user name or an e-mail address becomes `~user`, and an item's file name `~item.ics`.
 - **How.** Messages are source-generated (`[LoggerMessage]`), so a disabled level costs nothing. `crash.log` (unexpected exceptions, with stacks) sits in the same folder.
 
 **Errors** (Dec 2, 2026; `UiErrors`, `GuardedSynchronizationContext`). Expected failures are handled where they happen and explained there: a sync error, a read-only list, a wrong password. Anything unexpected is logged with its stack, appended to `crash.log`, and shown as an error toast ("Something went wrong… Norn kept running"). Norn then carries on. Local writes are transactions, so a half-finished action leaves no half-written data.
@@ -480,7 +480,7 @@ Credentials stay in Credential Manager, the app ships as a per-user installer th
 - Passwords and app passwords are stored in Windows Credential Manager. SQLite holds only a reference to them.
 - TLS is required by default. A per-account option allows a self-signed certificate by pinning its fingerprint, which is useful for homelab servers.
 - Network calls work over IPv6 and IPv4 (dual-stack HttpClient defaults). The test matrix includes a server that is reachable over IPv6 only.
-- Logs redact Authorization headers and task content unless verbose logging is on.
+- Logs never contain headers (so never the Authorization header), task content, the user name or e-mail addresses in request paths, verbose logging included.
 - No telemetry.
 
 ### Packaging and updates

@@ -1,5 +1,6 @@
 using System.IO.Pipes;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using ModelContextProtocol.Client;
@@ -51,7 +52,10 @@ internal sealed class HuginnSession : IAsyncDisposable
 
     /// <param name="writable">With the write tools (through a <see cref="DirectWriter"/>), or read-only.</param>
     /// <param name="confirmer">With the confirmed tools (deletes, bulk changes), answered by this; needs <paramref name="writable"/>.</param>
-    public static async Task<HuginnSession> StartAsync(bool writable = false, FakeConfirmer? confirmer = null)
+    /// <param name="logger">Where Huginn logs; by default, nowhere.</param>
+    /// <param name="wrapWriter">Stands something in front of the writer Huginn is given (to make writes fail, say); needs <paramref name="writable"/>.</param>
+    public static async Task<HuginnSession> StartAsync(
+        bool writable = false, FakeConfirmer? confirmer = null, ILogger? logger = null, Func<IAgentWriter, IAgentWriter>? wrapWriter = null)
     {
         string database = Path.Combine(Path.GetTempPath(), "norn-tests", Guid.NewGuid().ToString("N") + ".db");
         (long Personal, long Work, long HomePersonal) ids = Seed(database);
@@ -60,7 +64,8 @@ internal sealed class HuginnSession : IAsyncDisposable
         clock.SetLocalTimeZone(TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris"));
         string pipeName = "norn-test-" + Guid.NewGuid().ToString("N");
         DirectWriter? writer = writable ? new DirectWriter(PimStore.Open(database)) : null;
-        Huginn huginn = new(database, pipeName, clock, writer, confirmer);
+        IAgentWriter? given = writer is null || wrapWriter is null ? writer : wrapWriter(writer);
+        Huginn huginn = new(database, pipeName, clock, given, confirmer, logger);
         huginn.Start();
         McpClient client = await ConnectAsync(pipeName);
         return new HuginnSession(database, pipeName, huginn, client, writer, clock)

@@ -14,6 +14,30 @@ internal static partial class LogMessages
     [LoggerMessage(Level = LogLevel.Information, Message = "Norn closing")]
     public static partial void Closing(this ILogger logger);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Database created (schema {Version})")]
+    public static partial void DatabaseCreated(this ILogger logger, int version);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Database upgraded from schema {From} to {To}")]
+    public static partial void DatabaseUpgraded(this ILogger logger, int from, int to);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{File} couldn't be read, so defaults are used: {Reason}")]
+    public static partial void FileUnreadable(this ILogger logger, string file, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{File} couldn't be saved: {Reason}")]
+    public static partial void FileNotSaved(this ILogger logger, string file, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The notification area icon couldn't be {Action}")]
+    public static partial void TrayIconFailed(this ILogger logger, string action);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Starting at sign-in couldn't be turned {State}: {Reason}")]
+    public static partial void StartupRegistrationFailed(this ILogger logger, string state, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Sync starting ({Trigger})")]
+    public static partial void SyncStarting(this ILogger logger, Norn.Sync.SyncTrigger trigger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Offline: sync waits for the network")]
+    public static partial void WaitingForNetwork(this ILogger logger);
+
     [LoggerMessage(Level = LogLevel.Critical, Message = "Unhandled exception")]
     public static partial void Unhandled(this ILogger logger, Exception exception);
 
@@ -50,10 +74,4 @@ internal static partial class LogMessages
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "An edit to item {Item} failed: {Error}")]
     public static partial void EditFailed(this ILogger logger, long item, string error);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "{Method} {Target} -> {Status} in {Milliseconds} ms")]
-    public static partial void Request(this ILogger logger, string method, string target, int status, long milliseconds);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "{Method} {Target} failed: {Error}")]
-    public static partial void RequestFailed(this ILogger logger, string method, string target, string error);
 }

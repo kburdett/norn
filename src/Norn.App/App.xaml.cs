@@ -44,10 +44,13 @@ public partial class App : Application
         AppLog.Start(settings.VerboseLogging);
         string? version = typeof(App).Assembly.GetName().Version?.ToString();
         AppLog.For("Norn").Starting(version);
+        if (AppSettings.LoadProblem is { } problem) AppLog.For("Norn").FileUnreadable("settings.json", problem);
 
         // Two connections: this one for the UI's reads, and the accounts service's for writes
         // (syncing runs off the UI thread). Both live as long as the window.
         PimStore store = PimStore.Open(AppPaths.Database);
+        if (store.UpgradedFrom == 0) AppLog.For("Norn").DatabaseCreated(PimStore.LatestSchemaVersion);
+        else if (store.UpgradedFrom is { } from) AppLog.For("Norn").DatabaseUpgraded(from, PimStore.LatestSchemaVersion);
         AccountsService accounts = new(AppPaths.Database, new WindowsCredentialStore());
 
         // Muninn: every sync, background or manual, goes through the scheduler.
@@ -57,6 +60,9 @@ public partial class App : Application
             isOnline: NetworkInterface.GetIsNetworkAvailable,
             TimeProvider.System,
             Norn.Sync.SyncSchedule.Default with { Interval = AppPaths.SyncInterval(settings.SyncIntervalMinutes) });
+        Microsoft.Extensions.Logging.ILogger syncLog = AppLog.For("Norn.Sync");
+        scheduler.Started += (_, trigger) => syncLog.SyncStarting(trigger);
+        scheduler.WaitingForNetwork += (_, _) => syncLog.WaitingForNetwork();
         NetworkAvailabilityChangedEventHandler onNetwork = (_, e) =>
         {
             if (e.IsAvailable) scheduler.Request(SyncTrigger.NetworkRestored);

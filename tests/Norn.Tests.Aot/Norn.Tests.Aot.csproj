@@ -35,6 +35,7 @@
     <ProjectReference Include="..\..\src\Norn.Core\Norn.Core.csproj" />
     <ProjectReference Include="..\..\src\Norn.Sync.CalDav\Norn.Sync.CalDav.csproj" />
     <ProjectReference Include="..\..\src\Norn.Agent\Norn.Agent.csproj" />
+    <ProjectReference Include="..\..\src\Norn.Diagnostics\Norn.Diagnostics.csproj" />
     <!-- ADR 0003: Ical.Net creates types by reflection and breaks when trimmed. -->
     <TrimmerRootAssembly Include="Ical.Net" />
   </ItemGroup>
@@ -43,6 +44,7 @@
     <Compile Include="..\Norn.Core.Tests\**\*.cs" Exclude="..\Norn.Core.Tests\obj\**;..\Norn.Core.Tests\bin\**" LinkBase="Norn.Core.Tests" />
     <Compile Include="..\Norn.Sync.Tests\**\*.cs" Exclude="..\Norn.Sync.Tests\obj\**;..\Norn.Sync.Tests\bin\**" LinkBase="Norn.Sync.Tests" />
     <Compile Include="..\Norn.Agent.Tests\**\*.cs" Exclude="..\Norn.Agent.Tests\obj\**;..\Norn.Agent.Tests\bin\**" LinkBase="Norn.Agent.Tests" />
+    <Compile Include="..\Norn.Diagnostics.Tests\**\*.cs" Exclude="..\Norn.Diagnostics.Tests\obj\**;..\Norn.Diagnostics.Tests\bin\**" LinkBase="Norn.Diagnostics.Tests" />
     <None Include="..\corpus\**\*.ics" LinkBase="corpus" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\fixtures\**\*.ics" LinkBase="fixtures" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

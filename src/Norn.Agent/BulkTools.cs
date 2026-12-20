@@ -141,23 +141,30 @@ internal sealed class BulkTools(HuginnStore store, IAgentWriter writer, IAgentCo
             WriteTools.Put(w, "uids", uids); WriteTools.Put(w, "due", due); WriteTools.Put(w, "start", start); WriteTools.Put(w, "priority", priority);
             WriteTools.Put(w, "addCategories", addCategories); WriteTools.Put(w, "removeCategories", removeCategories);
         });
-        TaskDate? dueDate = WriteTools.ParseDate(due, nameof(due), allowClear: true);
-        TaskDate? startDate = WriteTools.ParseDate(start, nameof(start), allowClear: true);
-        int? rfcPriority = priority is null ? null : WriteTools.ParsePriority(priority);
-        string[] add = WriteTools.Categories(addCategories);
-        string[] remove = WriteTools.Categories(removeCategories);
-
+        TaskDate? dueDate = null;
+        TaskDate? startDate = null;
+        int? rfcPriority = null;
+        string[] add = [];
+        string[] remove = [];
         List<string> changes = new();
         List<string> fields = new();
-        if (due is not null) { changes.Add(dueDate is null ? "Clear the due date" : $"Due {Moment(dueDate)}"); fields.Add("due date"); }
-        if (start is not null) { changes.Add(startDate is null ? "Clear the start date" : $"Start {Moment(startDate)}"); fields.Add("start date"); }
-        if (priority is not null) { changes.Add($"Priority {TaskTools.PriorityName(rfcPriority)}"); fields.Add("priority"); }
-        if (add.Length > 0) changes.Add($"Add the {(add.Length == 1 ? "category" : "categories")} {string.Join(", ", add)}");
-        if (remove.Length > 0) changes.Add($"Remove the {(remove.Length == 1 ? "category" : "categories")} {string.Join(", ", remove)}");
-        if (add.Length > 0 || remove.Length > 0) fields.Add("categories");
-        if (changes.Count == 0) throw new McpException("Nothing to change: pass at least one of due, start, priority, addCategories or removeCategories.");
 
         return RunAsync(server, "update_tasks", arguments, uids, AgentChange.Edit, null, cancellationToken: cancellationToken,
+            validate: () =>
+            {
+                dueDate = WriteTools.ParseDate(due, nameof(due), allowClear: true);
+                startDate = WriteTools.ParseDate(start, nameof(start), allowClear: true);
+                rfcPriority = priority is null ? null : WriteTools.ParsePriority(priority);
+                add = WriteTools.Categories(addCategories);
+                remove = WriteTools.Categories(removeCategories);
+                if (due is not null) { changes.Add(dueDate is null ? "Clear the due date" : $"Due {Moment(dueDate)}"); fields.Add("due date"); }
+                if (start is not null) { changes.Add(startDate is null ? "Clear the start date" : $"Start {Moment(startDate)}"); fields.Add("start date"); }
+                if (priority is not null) { changes.Add($"Priority {TaskTools.PriorityName(rfcPriority)}"); fields.Add("priority"); }
+                if (add.Length > 0) changes.Add($"Add the {(add.Length == 1 ? "category" : "categories")} {string.Join(", ", add)}");
+                if (remove.Length > 0) changes.Add($"Remove the {(remove.Length == 1 ? "category" : "categories")} {string.Join(", ", remove)}");
+                if (add.Length > 0 || remove.Length > 0) fields.Add("categories");
+                if (changes.Count == 0) throw new McpException("Nothing to change: pass at least one of due, start, priority, addCategories or removeCategories.");
+            },
             check: (s, target) => null,
             ask: (client, targets) => new AgentConfirmation(client,
                 $"Change {Count(targets.Count, "task")}?",
@@ -198,9 +205,9 @@ internal sealed class BulkTools(HuginnStore store, IAgentWriter writer, IAgentCo
     private async Task<BulkResult> RunAsync(
         McpServer server, string tool, string arguments, string[]? uids, AgentChange change, Func<PimStore, long>? targetList,
         Func<string, IReadOnlyList<Target>, AgentConfirmation> ask, Apply apply, Func<PimStore, Target, string?>? check = null,
-        CancellationToken cancellationToken = default)
+        Action? validate = null, CancellationToken cancellationToken = default)
     {
-        string[] named = Uids(uids);
+        string[] named = [];
         string client = WriteTools.ClientName(server);
         // A move or delete takes subtasks along; the record keeps a completion's subtasks too, since a
         // repeating task's next date reopens them.
@@ -229,6 +236,9 @@ internal sealed class BulkTools(HuginnStore store, IAgentWriter writer, IAgentCo
 
         return await WriteTools.GuardAsync(logger, tool, async () =>
         {
+            // Bad input is checked inside the guard, so it's logged as a refusal like any other.
+            validate?.Invoke();
+            named = Uids(uids);
             List<Target> planned = store.Read(tool, Plan);
             if (!await AskAsync(tool, ask(client, planned), cancellationToken).ConfigureAwait(false))
                 throw new McpException("The user didn't allow it, so nothing was changed. Don't try again unless they ask.");

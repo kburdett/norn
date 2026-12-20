@@ -29,9 +29,11 @@ public sealed class PimStoreTests : IDisposable
     public void MigratesToTheLatestSchemaAndReopens()
     {
         Assert.Equal(PimStore.LatestSchemaVersion, _store.SchemaVersion);
+        Assert.Equal(0, _store.UpgradedFrom); // a new database
         _store.Dispose();
         using PimStore reopened = PimStore.Open(_db.Path);
         Assert.Equal(PimStore.LatestSchemaVersion, reopened.SchemaVersion);
+        Assert.Null(reopened.UpgradedFrom); // nothing to do
     }
 
     [Fact]

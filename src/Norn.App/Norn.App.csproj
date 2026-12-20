@@ -52,6 +52,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Norn.Data\Norn.Data.csproj" />
+    <ProjectReference Include="..\Norn.Diagnostics\Norn.Diagnostics.csproj" />
     <ProjectReference Include="..\Norn.Sync.CalDav\Norn.Sync.CalDav.csproj" />
     <ProjectReference Include="..\Norn.Agent\Norn.Agent.csproj" />
     <!-- ADR 0003: Ical.Net creates types by reflection and breaks when trimmed. -->

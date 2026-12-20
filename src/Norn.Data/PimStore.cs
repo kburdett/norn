@@ -119,7 +119,17 @@ public sealed partial class PimStore : IDisposable
 {
     private readonly SqliteConnection _connection;
 
-    private PimStore(SqliteConnection connection) => _connection = connection;
+    private PimStore(SqliteConnection connection, int? upgradedFrom)
+    {
+        _connection = connection;
+        UpgradedFrom = upgradedFrom;
+    }
+
+    /// <summary>
+    /// The schema version this open upgraded the database from (0: a new database), or null if
+    /// it was already current. For the log.
+    /// </summary>
+    public int? UpgradedFrom { get; }
 
     /// <summary>Opens (creating if needed) the database at <paramref name="path"/> and migrates it.</summary>
     public static PimStore Open(string path)
@@ -138,8 +148,8 @@ public sealed partial class PimStore : IDisposable
         {
             connection.Open();
             Execute(connection, "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
-            Migrate(connection);
-            return new PimStore(connection);
+            int? upgradedFrom = Migrate(connection);
+            return new PimStore(connection, upgradedFrom);
         }
         catch
         {
@@ -537,7 +547,8 @@ public sealed partial class PimStore : IDisposable
         command.ExecuteNonQuery();
     }
 
-    private static void Migrate(SqliteConnection connection)
+    /// <returns>The version it started from, or null if there was nothing to do.</returns>
+    private static int? Migrate(SqliteConnection connection)
     {
         using SqliteCommand versionCommand = connection.CreateCommand();
         versionCommand.CommandText = "PRAGMA user_version";
@@ -561,6 +572,7 @@ public sealed partial class PimStore : IDisposable
             if (next == Migrations.Alarms) BackfillAlarms(connection, transaction);
             transaction.Commit();
         }
+        return version < Migrations.All.Count ? version : null;
     }
 
     /// <summary>Replaces an item's stored reminders.</summary>

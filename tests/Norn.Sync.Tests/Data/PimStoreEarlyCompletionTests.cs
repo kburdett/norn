@@ -93,6 +93,7 @@ public sealed class PimStoreEarlyCompletionTests : IDisposable
 
         _store = PimStore.Open(_db.Path);
         Assert.Equal(PimStore.LatestSchemaVersion, _store.SchemaVersion);
+        Assert.Equal(3, _store.UpgradedFrom);
         Assert.True(Task("s").SeriesCompletedEarly);
         Assert.False(Task("f").SeriesCompletedEarly);
     }
