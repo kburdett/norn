@@ -122,9 +122,15 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
 begin
-  { A silent upgrade (winget upgrade) puts Norn back as it was: running, in the tray. }
-  if (CurStep = ssPostInstall) and WasRunning and WizardSilent() then
-    Exec(NornPath(), '--background', '', SW_SHOWNORMAL, ewNoWait, Code);
+  { A silent upgrade (winget upgrade) puts Norn back as it was: running, in the tray. An update from
+    within Norn passes /REOPEN=1, since the user was looking at it: its window opens again. }
+  if (CurStep = ssPostInstall) and WizardSilent() then
+  begin
+    if ExpandConstant('{param:REOPEN|0}') = '1' then
+      Exec(NornPath(), '', '', SW_SHOWNORMAL, ewNoWait, Code)
+    else if WasRunning then
+      Exec(NornPath(), '--background', '', SW_SHOWNORMAL, ewNoWait, Code);
+  end;
 end;
 
 { Asked once the user has confirmed removing Norn; a silent uninstall (winget) keeps the data. }

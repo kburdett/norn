@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Norn.App.ViewModels;
 using Norn.Sync;
 
 namespace Norn.App.Services;
@@ -51,7 +52,7 @@ internal static partial class LogMessages
     [LoggerMessage(Level = LogLevel.Warning, Message = "Notifications are unavailable, so reminders won't show: {Reason}")]
     public static partial void NotificationsUnavailable(this ILogger logger, string reason);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A reminder notification couldn't be shown: 0x{HResult:X8} {Reason}")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A notification couldn't be shown: 0x{HResult:X8} {Reason}")]
     public static partial void NotificationFailed(this ILogger logger, int hResult, string reason);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Showing {Count} reminder(s){Grouped}")]
@@ -90,4 +91,13 @@ internal static partial class LogMessages
 
     [LoggerMessage(Level = LogLevel.Error, Message = "An edit to item {Item} failed unexpectedly")]
     public static partial void EditFailedUnexpectedly(this ILogger logger, long item, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Checked for updates to {Current}; newer version: {Found}")]
+    public static partial void UpdateChecked(this ILogger logger, Version current, Version? found);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Update {Version} downloaded; starting its installer")]
+    public static partial void UpdateInstalling(this ILogger logger, Version version);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Update: {Stage}: {Reason} ({Cause})")]
+    public static partial void UpdateFailed(this ILogger logger, UpdateStage stage, string reason, string cause);
 }

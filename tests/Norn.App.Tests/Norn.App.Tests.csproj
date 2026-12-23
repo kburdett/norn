@@ -32,7 +32,7 @@
     <Compile Include="..\..\src\Norn.App\ViewModels\*.cs" LinkBase="Norn.App\ViewModels" />
     <!-- Services, but for those that are Windows' or WinUI's side of something. -->
     <Compile Include="..\..\src\Norn.App\Services\*.cs" LinkBase="Norn.App\Services"
-             Exclude="..\..\src\Norn.App\Services\AgentConfirmer.cs;..\..\src\Norn.App\Services\DispatcherUiThread.cs;..\..\src\Norn.App\Services\ReminderNotifier.cs;..\..\src\Norn.App\Services\StartupRegistration.cs;..\..\src\Norn.App\Services\TrayIcon.cs;..\..\src\Norn.App\Services\WindowsCredentialStore.cs" />
+             Exclude="..\..\src\Norn.App\Services\AgentConfirmer.cs;..\..\src\Norn.App\Services\DispatcherUiThread.cs;..\..\src\Norn.App\Services\InstalledCopy.cs;..\..\src\Norn.App\Services\ReminderNotifier.cs;..\..\src\Norn.App\Services\StartupRegistration.cs;..\..\src\Norn.App\Services\TrayIcon.cs;..\..\src\Norn.App\Services\WindowsCredentialStore.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -40,6 +40,7 @@
     <ProjectReference Include="..\..\src\Norn.Diagnostics\Norn.Diagnostics.csproj" />
     <ProjectReference Include="..\..\src\Norn.Sync.CalDav\Norn.Sync.CalDav.csproj" />
     <ProjectReference Include="..\..\src\Norn.Agent\Norn.Agent.csproj" />
+    <ProjectReference Include="..\..\src\Norn.Updates\Norn.Updates.csproj" />
   </ItemGroup>
 
 </Project>

@@ -8,6 +8,7 @@ using Norn.Agent;
 using Norn.App.Services;
 using Norn.App.ViewModels;
 using Norn.Data;
+using Norn.Diagnostics;
 using Norn.Sync;
 using ILaunchActivatedEventArgs = Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs;
 
@@ -35,6 +36,7 @@ internal sealed class AppHost
     private readonly ReminderAction? _launchedBy;
     private readonly Huginn _huginn;
     private readonly MainViewModel _viewModel;
+    private readonly UpdateViewModel _updates;
     private readonly MainWindow _window;
     private readonly TrayIcon _tray;
 
@@ -101,7 +103,10 @@ internal sealed class AppHost
         StartupRegistration startup = new();
         _viewModel = new MainViewModel(_store, new StoreReader(AppPaths.Database, clock), _accounts, _scheduler, settings, ui, clock,
             openSettings: () => new SettingsViewModel(_store, _scheduler, settings, _huginn, startup));
-        _window = new MainWindow(_viewModel, settings);
+        // Updates (design: "Updating"): Settings' About section, and a check a few seconds after starting.
+        _updates = new UpdateViewModel(new InstalledCopy(),
+            new HttpLoggingHandler(AppLog.For("Norn.Http")) { InnerHandler = new SocketsHttpHandler() }, UpdateViewModel.CurrentVersion, clock);
+        _window = new MainWindow(_viewModel, _updates, settings);
         _window.Closed += (_, _) =>
         {
             _store.Dispose(); // the UI thread's own connection, so no read can be using it now
@@ -144,6 +149,7 @@ internal sealed class AppHost
         if (!Program.HasArgument(Environment.CommandLine, Program.Background) || _launchedBy is not null) _window.Activate();
         _scheduler.Start();
         if (_launchedBy is not null) HandleReminderAsync(_launchedBy).Forget();
+        if (_updates.IsInstalledCopy || AppPaths.AlwaysCheckForUpdates) NotifyOfUpdateAsync().Forget();
         if (Environment.GetEnvironmentVariable("NORN_SMOKE_TEST") == "1") QuitSoon();
     }
 
@@ -174,6 +180,7 @@ internal sealed class AppHost
         _remindersFallback.Cancel();
         _tray.Dispose();
         _viewModel.Detach();
+        _updates.Dispose();
         _reminders.Dispose();
         _notifier.Dispose();
         NetworkChange.NetworkAvailabilityChanged -= OnNetworkChanged;
@@ -258,7 +265,14 @@ internal sealed class AppHost
         _reminders.Start();
     }
 
-    /// <summary>A reminder's body or button was clicked.</summary>
+    /// <summary>Checks for an update once Norn has settled, and shows a Windows notification if there is one.</summary>
+    private async Task NotifyOfUpdateAsync()
+    {
+        if (await _updates.CheckAfterStartupAsync() is { } update) _notifier.ShowUpdate(update.Version);
+        else if (_updates.Stage == UpdateStage.UpToDate) await _notifier.RemoveUpdateAsync(); // one from before it was installed
+    }
+
+    /// <summary>A notification's body or button was clicked.</summary>
     private async Task HandleReminderAsync(ReminderAction action)
     {
         switch (action.Action)
@@ -274,6 +288,10 @@ internal sealed class AppHost
                 break;
             case ReminderActions.Snooze when action.Uid is { } uid:
                 _reminders.Snooze(uid, action.SnoozeMinutes);
+                break;
+            case ReminderActions.ShowUpdate:
+            case ReminderActions.InstallUpdate:
+                await _window.ShowUpdateAsync(install: action.Action == ReminderActions.InstallUpdate);
                 break;
                 // ReminderActions.Dismiss: nothing to do; the reminder has fired and won't again.
         }

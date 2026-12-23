@@ -9,6 +9,7 @@
     <Project Path="src/Norn.Sync.CalDav/Norn.Sync.CalDav.csproj" />
     <Project Path="src/Norn.Sync.Harness/Norn.Sync.Harness.csproj" />
     <Project Path="src/Norn.Sync/Norn.Sync.csproj" />
+    <Project Path="src/Norn.Updates/Norn.Updates.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Norn.Agent.Tests/Norn.Agent.Tests.csproj" />
@@ -17,5 +18,6 @@
     <Project Path="tests/Norn.Diagnostics.Tests/Norn.Diagnostics.Tests.csproj" />
     <Project Path="tests/Norn.Sync.Tests/Norn.Sync.Tests.csproj" />
     <Project Path="tests/Norn.Tests.Aot/Norn.Tests.Aot.csproj" />
+    <Project Path="tests/Norn.Updates.Tests/Norn.Updates.Tests.csproj" />
   </Folder>
 </Solution>

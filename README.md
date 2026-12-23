@@ -27,8 +27,10 @@ The installer isn't signed yet, so Windows may show "Windows protected your PC":
 Get-FileHash .\Norn-0.1.0-setup-x64.exe -Algorithm SHA256
 ```
 
-- **Updating:** run a newer installer. It closes Norn first (and, installing silently, starts it
-  again if it was running). Your tasks and settings stay.
+- **Updating:** Norn asks GitHub for a newer release shortly after it starts, and shows a Windows
+  notification if there is one. **Download and install** there, or at the bottom of Settings, does the
+  rest: Norn closes, updates and opens again. You can also run a newer
+  installer yourself. Your tasks and settings stay.
 - **Silent install:** `Norn-<version>-setup-x64.exe /VERYSILENT /SUPPRESSMSGBOXES`.
 - **Uninstalling:** Settings > Apps > Installed apps > Norn > Uninstall. Norn asks whether to
   delete your data too: its copy of your tasks, its settings, and your saved account passwords.

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Finding and downloading newer versions of Norn from its GitHub releases (design: "Updating").
+       No Windows dependency, so it can be unit-tested; Norn.App runs the installer. -->
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Norn.Updates.Tests" />
+    <InternalsVisibleTo Include="Norn.Tests.Aot" />
+  </ItemGroup>
+
+</Project>

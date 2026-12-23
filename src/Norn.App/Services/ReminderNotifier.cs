@@ -12,7 +12,8 @@ namespace Norn.App.Services;
 /// Reminder notifications (design: "Reminders"), through Windows App SDK app notifications. They
 /// work without package identity: an unpackaged app registers its own activator. Each shows the
 /// task with Complete, Snooze (with a choice of how long) and Dismiss, in the Reminder scenario so
-/// it stays on screen until acted on. Clicking the body opens the task.
+/// it stays on screen until acted on. Clicking the body opens the task. The update notification
+/// (design: "Updating") goes through here too, as a process registers for notifications only once.
 /// </summary>
 public sealed partial class ReminderNotifier : IReminderNotifier, IDisposable
 {
@@ -24,6 +25,8 @@ public sealed partial class ReminderNotifier : IReminderNotifier, IDisposable
     private const string SnoozeInput = "snooze";
     private const string Group = "reminders";
     private const string MissedTag = "missed";
+    private const string UpdatesGroup = "updates";
+    private const string UpdateTag = "update";
 
     private readonly AppNotificationManager _manager = AppNotificationManager.Default;
     private bool _registered;
@@ -67,7 +70,7 @@ public sealed partial class ReminderNotifier : IReminderNotifier, IDisposable
             .AddItem("60", "1 hour")
             .AddItem("1440", "1 day")
             .SetSelectedItem(DefaultSnoozeMinutes.ToString(CultureInfo.InvariantCulture));
-        Send(Tag(notice.Uid), () => new AppNotificationBuilder()
+        Send(Tag(notice.Uid), Group, () => new AppNotificationBuilder()
             .SetScenario(AppNotificationScenario.Reminder)
             .AddArgument(ActionArgument, ReminderActions.Open).AddArgument(UidArgument, notice.Uid)
             .AddText(notice.Title)
@@ -86,7 +89,7 @@ public sealed partial class ReminderNotifier : IReminderNotifier, IDisposable
         if (!_registered || notices.Count == 0) return;
         List<string> shown = notices.Take(3).Select(n => n.Title).ToList();
         int more = notices.Count - shown.Count;
-        Send(MissedTag, () => new AppNotificationBuilder()
+        Send(MissedTag, Group, () => new AppNotificationBuilder()
             .AddArgument(ActionArgument, ReminderActions.Today)
             .AddText($"{notices.Count} reminders while Norn was closed")
             .AddText(string.Join(", ", shown) + (more > 0 ? $", and {more} more" : ""))
@@ -94,17 +97,34 @@ public sealed partial class ReminderNotifier : IReminderNotifier, IDisposable
             .BuildNotification());
     }
 
+    /// <summary>A newer Norn is out. Replaces the notification about an earlier one.</summary>
+    public void ShowUpdate(Version version)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        if (!_registered) return;
+        Send(UpdateTag, UpdatesGroup, () => new AppNotificationBuilder()
+            .AddArgument(ActionArgument, ReminderActions.ShowUpdate)
+            .AddText($"Norn {version} is available")
+            .AddText("Norn closes to install it, then opens again.")
+            .AddButton(Button("Download and install").AddArgument(ActionArgument, ReminderActions.InstallUpdate))
+            .AddButton(Button("Details").AddArgument(ActionArgument, ReminderActions.ShowUpdate))
+            .BuildNotification());
+    }
+
+    /// <summary>Takes the update notification away: Norn is up to date.</summary>
+    public Task RemoveUpdateAsync() => RemoveAsync(UpdateTag, UpdatesGroup);
+
     /// <summary>
     /// Builds and shows a notification. A failure is logged, not thrown: this runs from timer and
     /// dispatcher callbacks, where an exception would end the app later (a stowed exception).
     /// </summary>
-    private void Send(string tag, Func<AppNotification> build)
+    private void Send(string tag, string group, Func<AppNotification> build)
     {
         try
         {
             AppNotification notification = build();
             notification.Tag = tag;
-            notification.Group = Group;
+            notification.Group = group;
             _manager.Show(notification);
         }
         catch (COMException ex)
@@ -121,12 +141,14 @@ public sealed partial class ReminderNotifier : IReminderNotifier, IDisposable
     private static AppNotificationButton Button(string label) => new(label.Replace('\'', '’'));
 
     /// <summary>Takes a task's reminder off screen and out of the notification center (it was completed).</summary>
-    public async Task RemoveAsync(string uid)
+    public Task RemoveAsync(string uid) => RemoveAsync(Tag(uid), Group);
+
+    private async Task RemoveAsync(string tag, string group)
     {
         if (!_registered) return;
         try
         {
-            await _manager.RemoveByTagAndGroupAsync(Tag(uid), Group);
+            await _manager.RemoveByTagAndGroupAsync(tag, group);
         }
         catch (COMException)
         {
