@@ -1,4 +1,5 @@
 // Norn.Sync.Harness: console app for exercising Muninn against a real CalDAV server (milestone 1).
+using System.Runtime.CompilerServices;
 using System.Text;
 using Norn.Core.Ics;
 using Norn.Data;
@@ -146,11 +147,13 @@ catch (ArgumentException ex)
 // The same sync the app runs (CalDavAccounts.SyncAsync), with a line per list.
 static async Task<int> Sync(CalDavClient client, string dbPath, SyncOptions options)
 {
-    using PimStore store = PimStore.Open(dbPath);
+    PimStore store = PimStore.Open(dbPath);
+    StoreWriter writer = new(store); // owns the store; nothing else uses it meanwhile
+    await using ConfiguredAsyncDisposable closing = writer.ConfigureAwait(false);
     StoredAccount account = store.UpsertAccount(client.ServerUrl, client.Credentials.UserName, null, null);
     Console.WriteLine($"Account {account.DisplayName}, database {Path.GetFullPath(dbPath)}");
 
-    AccountSyncReport report = await CalDavAccounts.SyncAsync(client, store, account, options).ConfigureAwait(false);
+    AccountSyncReport report = await CalDavAccounts.SyncAsync(client, writer, account, options).ConfigureAwait(false);
     if (report.Lists.Count == 0) Console.WriteLine("No task lists found.");
 
     foreach (ListSyncReport list in report.Lists)

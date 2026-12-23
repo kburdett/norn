@@ -50,6 +50,7 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
     private readonly Func<T, bool> _succeeded;
     private readonly Func<bool> _isOnline;
     private readonly TimeProvider _clock;
+    private readonly Action<Exception>? _handlerFailed;
     private SyncSchedule _schedule;
     private readonly Lock _lock = new();
     private readonly CancellationTokenSource _stop = new();
@@ -66,15 +67,20 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
     /// <param name="sync">Runs one sync. Called on a thread-pool thread, never twice at once.</param>
     /// <param name="succeeded">Whether a sync's result counts as success (failures retry sooner).</param>
     /// <param name="isOnline">Whether the network is up; scheduled syncs wait for it.</param>
+    /// <param name="handlerFailed">
+    /// Told about an exception from an event subscriber, from <paramref name="isOnline"/>, or from a
+    /// sync's cancellation callback. None of them stop the scheduler. May be called on any thread.
+    /// </param>
     public SyncScheduler(
         Func<SyncTrigger, CancellationToken, Task<T>> sync, Func<T, bool> succeeded, Func<bool> isOnline,
-        TimeProvider clock, SyncSchedule schedule)
+        TimeProvider clock, SyncSchedule schedule, Action<Exception>? handlerFailed = null)
     {
         _sync = sync ?? throw new ArgumentNullException(nameof(sync));
         _succeeded = succeeded ?? throw new ArgumentNullException(nameof(succeeded));
         _isOnline = isOnline ?? throw new ArgumentNullException(nameof(isOnline));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _schedule = schedule ?? throw new ArgumentNullException(nameof(schedule));
+        _handlerFailed = handlerFailed;
     }
 
     /// <summary>A sync is starting. Raised on a thread-pool thread.</summary>
@@ -147,24 +153,34 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
-        await _stop.CancelAsync().ConfigureAwait(false);
-        if (_loop is not null)
+        try
         {
-            try
-            {
-                await _loop.ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                // Expected on shutdown.
-            }
+            await _stop.CancelAsync().ConfigureAwait(false);
         }
-        lock (_lock)
+#pragma warning disable CA1031 // A sync's cancellation callback that throws mustn't cut the shutdown short; it's reported.
+        catch (Exception ex)
+#pragma warning restore CA1031
         {
-            foreach (TaskCompletionSource<SyncRun<T>> waiter in _waiters) waiter.TrySetCanceled();
-            _waiters.Clear();
+            Report(ex);
         }
-        _stop.Dispose();
+
+        try
+        {
+            if (_loop is not null) await _loop.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected on shutdown.
+        }
+        finally
+        {
+            lock (_lock)
+            {
+                foreach (TaskCompletionSource<SyncRun<T>> waiter in _waiters) waiter.TrySetCanceled();
+                _waiters.Clear();
+            }
+            _stop.Dispose();
+        }
     }
 
     /// <summary>
@@ -208,17 +224,19 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
             List<TaskCompletionSource<SyncRun<T>>> waiters;
             lock (_lock)
             {
-                trigger = _dueTrigger;
+                // Someone waiting for "Sync now" makes this run manual, even if it came due for
+                // another reason just before: a scheduled one is skipped while offline.
+                trigger = _waiters.Count > 0 ? SyncTrigger.Manual : _dueTrigger;
                 waiters = _waiters;
                 _waiters = [];
                 _due = DateTimeOffset.MaxValue; // Requests made during the sync bring this back down.
                 _dueTrigger = SyncTrigger.Interval;
             }
 
-            if (trigger != SyncTrigger.Manual && !_isOnline())
+            if (trigger != SyncTrigger.Manual && !IsOnline())
             {
                 lock (_lock) Schedule(SyncTrigger.Interval, _clock.GetUtcNow() + _schedule.Interval, debounce: false);
-                WaitingForNetwork?.Invoke(this, EventArgs.Empty);
+                Raise(WaitingForNetwork, handler => handler(this, EventArgs.Empty));
                 continue;
             }
 
@@ -238,7 +256,7 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
                 Schedule(SyncTrigger.Interval, _clock.GetUtcNow() + next, debounce: false);
             }
             foreach (TaskCompletionSource<SyncRun<T>> waiter in waiters) waiter.TrySetResult(run);
-            Completed?.Invoke(this, run);
+            Raise(Completed, handler => handler(this, run));
         }
     }
 
@@ -273,7 +291,7 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
     private async Task<SyncRun<T>?> RunOneAsync(SyncTrigger trigger, CancellationToken stopping)
     {
         _isSyncing = true;
-        Started?.Invoke(this, trigger);
+        Raise(Started, handler => handler(this, trigger));
         DateTimeOffset started = _clock.GetUtcNow();
         try
         {
@@ -293,6 +311,55 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
         finally
         {
             _isSyncing = false;
+        }
+    }
+
+    /// <summary>Whether the network is up. If the check itself fails, assume it is: a sync that then fails reports itself.</summary>
+    private bool IsOnline()
+    {
+        try
+        {
+            return _isOnline();
+        }
+#pragma warning disable CA1031 // A failed network check must never take the scheduler down; it's reported.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            Report(ex);
+            return true;
+        }
+    }
+
+    /// <summary>Calls every subscriber, even if one throws: that's reported, and the scheduler carries on.</summary>
+    private void Raise<THandler>(THandler? handlers, Action<THandler> call)
+        where THandler : Delegate
+    {
+        if (handlers is null) return;
+        foreach (Delegate handler in handlers.GetInvocationList())
+        {
+            try
+            {
+                call((THandler)handler);
+            }
+#pragma warning disable CA1031 // A subscriber must never take the scheduler down; its exception is reported.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                Report(ex);
+            }
+        }
+    }
+
+    private void Report(Exception error)
+    {
+        try
+        {
+            _handlerFailed?.Invoke(error);
+        }
+#pragma warning disable CA1031, RCS1075 // The reporter itself failed: there's nowhere left to report it.
+        catch (Exception)
+#pragma warning restore CA1031, RCS1075
+        {
         }
     }
 

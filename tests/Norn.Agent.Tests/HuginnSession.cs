@@ -118,7 +118,7 @@ internal sealed class HuginnSession : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await Client.DisposeAsync();
-        Huginn.Dispose();
+        await Huginn.DisposeAsync();
         Writer?.Dispose();
         SqliteCleanup();
     }

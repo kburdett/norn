@@ -29,7 +29,7 @@ public sealed record PullReport(PullMethod Method, int Listed, int Downloaded, P
 public static class CalDavPuller
 {
     public static async Task<PullReport> PullAsync(
-        CalDavClient client, PimStore store, StoredCalendar calendar, Uri calendarUrl, CancellationToken cancellationToken = default)
+        CalDavClient client, StoreWriter store, StoredCalendar calendar, Uri calendarUrl, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(store);
@@ -40,23 +40,23 @@ public static class CalDavPuller
         try
         {
             PullReport report = await PullCoreAsync(client, store, calendar, calendarUrl, cancellationToken).ConfigureAwait(false);
-            store.LogSync(calendar.Id, started, "ok",
+            await store.RunAsync(s => s.LogSync(calendar.Id, started, "ok",
                 $"{report.Method}: listed {report.Listed}, downloaded {report.Downloaded}, "
                 + $"added {report.Applied.Added}, updated {report.Applied.Updated}, deleted {report.Applied.Deleted}, "
-                + $"kept local changes {report.Applied.SkippedLocalChanges}, parse errors {report.Applied.ParseErrors}");
+                + $"kept local changes {report.Applied.SkippedLocalChanges}, parse errors {report.Applied.ParseErrors}"), cancellationToken).ConfigureAwait(false);
             return report;
         }
         catch (CalDavException ex)
         {
-            store.LogSync(calendar.Id, started, "error", ex.Message);
+            await store.RunAsync(s => s.LogSync(calendar.Id, started, "error", ex.Message), cancellationToken).ConfigureAwait(false);
             throw;
         }
     }
 
     private static async Task<PullReport> PullCoreAsync(
-        CalDavClient client, PimStore store, StoredCalendar calendar, Uri calendarUrl, CancellationToken cancellationToken)
+        CalDavClient client, StoreWriter store, StoredCalendar calendar, Uri calendarUrl, CancellationToken cancellationToken)
     {
-        IReadOnlyDictionary<string, ItemState> known = store.GetItemStates(calendar.Id);
+        IReadOnlyDictionary<string, ItemState> known = await store.RunAsync(s => s.GetItemStates(calendar.Id), cancellationToken).ConfigureAwait(false);
 
         CalDavCollectionState state = await CalDavCalendarSync.GetStateAsync(client, calendarUrl, cancellationToken).ConfigureAwait(false);
         if (state.SyncToken is not null)
@@ -80,7 +80,7 @@ public static class CalDavPuller
 
         if (state.CTag is not null && state.CTag == calendar.CTag)
         {
-            PullApplied unchanged = store.ApplyPull(calendar.Id, [], [], new CollectionSyncState(null, state.CTag));
+            PullApplied unchanged = await store.RunAsync(s => s.ApplyPull(calendar.Id, [], [], new CollectionSyncState(null, state.CTag)), cancellationToken).ConfigureAwait(false);
             return new PullReport(PullMethod.CTagUnchanged, 0, 0, unchanged);
         }
 
@@ -93,7 +93,7 @@ public static class CalDavPuller
     }
 
     private static async Task<PullReport> DownloadAndApplyAsync(
-        CalDavClient client, PimStore store, StoredCalendar calendar, Uri calendarUrl,
+        CalDavClient client, StoreWriter store, StoredCalendar calendar, Uri calendarUrl,
         IReadOnlyDictionary<string, ItemState> known, IReadOnlyList<CalDavMember> listed, List<string> deleted,
         CollectionSyncState newState, PullMethod method, CancellationToken cancellationToken)
     {
@@ -106,11 +106,12 @@ public static class CalDavPuller
         (IReadOnlyList<CalDavObject>? found, IReadOnlyList<Uri>? missing) = await CalDavCalendarSync.MultigetAsync(client, calendarUrl, toFetch, cancellationToken).ConfigureAwait(false);
         deleted.AddRange(missing.Select(u => u.AbsolutePath));
 
-        PullApplied applied = store.ApplyPull(
+        // Items changed here since `known` was read keep their local change: ApplyPull looks again.
+        PullApplied applied = await store.RunAsync(s => s.ApplyPull(
             calendar.Id,
             found.Select(o => new ItemFromServer(o.Url.AbsolutePath, o.ETag, o.CalendarData)).ToList(),
             deleted.Distinct(StringComparer.Ordinal).ToList(),
-            newState);
+            newState), cancellationToken).ConfigureAwait(false);
         return new PullReport(method, listed.Count, found.Count, applied);
     }
 }

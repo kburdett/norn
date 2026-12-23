@@ -23,11 +23,13 @@ public sealed record PushReport(int Pushed, int Conflicts, int Failed)
 /// if nothing is there (If-None-Match: *), and an edit, delete or move only if the server still
 /// has the version the change was based on (If-Match). When it doesn't, the item is marked as a
 /// conflict with the server's copy kept beside the local one, for the three-way merge (M3).
+/// The store is only held between requests, so an item can change while it's being sent; what the
+/// server has is then recorded, and the newer change stays pending for the next sync.
 /// </summary>
 public static class CalDavPusher
 {
     public static async Task<PushReport> PushAsync(
-        CalDavClient client, PimStore store, StoredCalendar calendar, Uri calendarUrl,
+        CalDavClient client, StoreWriter store, StoredCalendar calendar, Uri calendarUrl,
         TimeProvider? clock = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(client);
@@ -37,8 +39,12 @@ public static class CalDavPusher
         clock ??= TimeProvider.System;
 
         int pushed = 0, conflicts = 0, failed = 0, merged = 0, keptAside = 0;
-        foreach (OutboxEntry entry in store.GetPendingChanges(calendar.Id, clock.GetUtcNow()))
+        IReadOnlyList<OutboxEntry> pending = await store.RunAsync(s => s.GetPendingChanges(calendar.Id, clock.GetUtcNow()), cancellationToken).ConfigureAwait(false);
+        foreach (long id in pending.Select(e => e.Id))
         {
+            // As it is now: it may have been edited, or undone, while the ones before it were sent.
+            if (await store.RunAsync(s => s.GetPendingChange(calendar.Id, id, clock.GetUtcNow()), cancellationToken).ConfigureAwait(false) is not { } entry) continue;
+
             Outcome outcome;
             try
             {
@@ -68,15 +74,17 @@ public static class CalDavPusher
                     break;
                 case OutcomeKind.Failed:
                     failed++;
-                    store.RecordPushFailure(entry, outcome.Error!, clock.GetUtcNow());
+                    await store.RunAsync(s => s.RecordPushFailure(entry, outcome.Error!, clock.GetUtcNow()), CancellationToken.None).ConfigureAwait(false);
                     break;
+                case OutcomeKind.Superseded:
+                    break; // the change that replaced it is pending, for the next sync
             }
         }
         return new PushReport(pushed, conflicts, failed) { Merged = merged, KeptAside = keptAside };
     }
 
     private static Task<Outcome> PushOneAsync(
-        CalDavClient client, PimStore store, Uri calendarUrl, OutboxEntry entry, TimeProvider clock, CancellationToken cancellationToken) =>
+        CalDavClient client, StoreWriter store, Uri calendarUrl, OutboxEntry entry, TimeProvider clock, CancellationToken cancellationToken) =>
         entry.Operation switch
         {
             OutboxOperation.Create => UploadAsync(client, store, calendarUrl, entry, ifMatch: null, clock, cancellationToken),
@@ -86,7 +94,7 @@ public static class CalDavPusher
         };
 
     private static async Task<Outcome> UploadAsync(
-        CalDavClient client, PimStore store, Uri calendarUrl, OutboxEntry entry, string? ifMatch, TimeProvider clock,
+        CalDavClient client, StoreWriter store, Uri calendarUrl, OutboxEntry entry, string? ifMatch, TimeProvider clock,
         CancellationToken cancellationToken, bool merged = false)
     {
         Uri url = new(calendarUrl, entry.Href);
@@ -107,7 +115,8 @@ public static class CalDavPusher
             if (ifMatch is not null && serverIcs is not null && etag is not null && !merged
                 && Merge(entry, serverIcs, clock) is { } merge)
             {
-                OutboxEntry rebased = store.ApplyMerge(entry, etag, serverIcs, merge);
+                if (await store.RunAsync(s => s.ApplyMerge(entry, etag, serverIcs, merge), cancellationToken).ConfigureAwait(false) is not { } rebased)
+                    return Outcome.Superseded;
                 Outcome retried = await UploadAsync(client, store, calendarUrl, rebased, etag, clock, cancellationToken, merged: true).ConfigureAwait(false);
                 return retried.Kind != OutcomeKind.Pushed ? retried
                     : merge.Conflicts.Count > 0 ? Outcome.MergedKeptAside : Outcome.Merged;
@@ -117,20 +126,19 @@ public static class CalDavPusher
             string why = ifMatch is null
                 ? "a task already exists at this address on the server"
                 : serverIcs is null ? "the task was deleted on the server" : "the task was changed on the server";
-            store.MarkConflict(entry, etag, serverIcs, $"Conflict: {why}.");
-            return Outcome.Conflict;
+            return await MarkConflictAsync(store, entry, etag, serverIcs, why).ConfigureAwait(false);
         }
         return Outcome.Failed(Describe(result, "uploading"));
     }
 
     private static async Task<Outcome> DeleteAsync(
-        CalDavClient client, PimStore store, Uri calendarUrl, OutboxEntry entry, OutboxOperation.Delete delete, CancellationToken cancellationToken)
+        CalDavClient client, StoreWriter store, Uri calendarUrl, OutboxEntry entry, OutboxOperation.Delete delete, CancellationToken cancellationToken)
     {
         Uri url = new(calendarUrl, entry.Href);
         DavResult result = await client.DeleteAsync(url, delete.BaseETag, cancellationToken).ConfigureAwait(false);
         if (IsSuccess(result.StatusCode) || result.StatusCode == HttpStatusCode.NotFound)
         {
-            store.CompleteDelete(entry); // 404: already gone, which is what we wanted.
+            await store.RunAsync(s => s.CompleteDelete(entry), CancellationToken.None).ConfigureAwait(false); // 404: already gone, which is what we wanted.
             return Outcome.Pushed;
         }
         if (result.StatusCode == HttpStatusCode.PreconditionFailed)
@@ -139,17 +147,16 @@ public static class CalDavPusher
             (string? etag, string? serverIcs) = await CurrentVersionAsync(client, calendarUrl, url, cancellationToken).ConfigureAwait(false);
             if (serverIcs is null)
             {
-                store.CompleteDelete(entry);
+                await store.RunAsync(s => s.CompleteDelete(entry), CancellationToken.None).ConfigureAwait(false);
                 return Outcome.Pushed;
             }
-            store.MarkConflict(entry, etag, serverIcs, "Conflict: the task was changed on the server.");
-            return Outcome.Conflict;
+            return await MarkConflictAsync(store, entry, etag, serverIcs, "the task was changed on the server").ConfigureAwait(false);
         }
         return Outcome.Failed(Describe(result, "deleting"));
     }
 
     private static async Task<Outcome> MoveAsync(
-        CalDavClient client, PimStore store, Uri calendarUrl, OutboxEntry entry, OutboxOperation.Move move, CancellationToken cancellationToken)
+        CalDavClient client, StoreWriter store, Uri calendarUrl, OutboxEntry entry, OutboxOperation.Move move, CancellationToken cancellationToken)
     {
         Uri target = new(calendarUrl, entry.Href);
         if (!move.Uploaded)
@@ -158,7 +165,8 @@ public static class CalDavPusher
             if (put.StatusCode == HttpStatusCode.PreconditionFailed)
                 return await ConflictAsync(client, store, calendarUrl, entry, target, "a task already exists at the new address", cancellationToken).ConfigureAwait(false);
             if (!IsSuccess(put.StatusCode)) return Outcome.Failed(Describe(put, "uploading to the new list"));
-            store.CompleteMoveUpload(entry, put.ETag ?? "");
+            if (!await store.RunAsync(s => s.CompleteMoveUpload(entry, put.ETag ?? ""), CancellationToken.None).ConfigureAwait(false))
+                return await RemoveUndoneCopyAsync(client, calendarUrl, target, put.ETag, cancellationToken).ConfigureAwait(false);
         }
 
         // The copy in the new list exists; now remove the old one, if it's still the version we moved.
@@ -169,7 +177,7 @@ public static class CalDavPusher
         if (IsSuccess(delete.StatusCode) || delete.StatusCode == HttpStatusCode.NotFound || sourceGone)
         {
             (string? etag, string? serverIcs) = await CurrentVersionAsync(client, calendarUrl, target, cancellationToken).ConfigureAwait(false);
-            store.CompletePush(entry, etag ?? "", serverIcs);
+            await CompletePushAsync(store, entry, etag, serverIcs).ConfigureAwait(false);
             return Outcome.Pushed;
         }
         if (delete.StatusCode == HttpStatusCode.PreconditionFailed)
@@ -185,23 +193,47 @@ public static class CalDavPusher
     /// didn't may have changed it (RFC 4791 5.3.4), so fetch what it stored.
     /// </summary>
     private static async Task CompleteUploadAsync(
-        CalDavClient client, PimStore store, Uri calendarUrl, OutboxEntry entry, Uri url, DavResult result, CancellationToken cancellationToken)
+        CalDavClient client, StoreWriter store, Uri calendarUrl, OutboxEntry entry, Uri url, DavResult result, CancellationToken cancellationToken)
     {
         if (result.ETag is not null)
         {
-            store.CompletePush(entry, result.ETag, serverIcs: null);
+            await CompletePushAsync(store, entry, result.ETag, serverIcs: null).ConfigureAwait(false);
             return;
         }
         (string? etag, string? serverIcs) = await CurrentVersionAsync(client, calendarUrl, url, cancellationToken).ConfigureAwait(false);
-        store.CompletePush(entry, etag ?? "", serverIcs);
+        await CompletePushAsync(store, entry, etag, serverIcs).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Records that the server took the change. Not cancellable, like everything recorded after a
+    /// request succeeded: forgetting it would push the change again, as a conflict with itself.
+    /// </summary>
+    private static Task CompletePushAsync(StoreWriter store, OutboxEntry entry, string? etag, string? serverIcs) =>
+        store.RunAsync(s => s.CompletePush(entry, etag ?? "", serverIcs), CancellationToken.None);
+
+    private static async Task<Outcome> MarkConflictAsync(StoreWriter store, OutboxEntry entry, string? etag, string? serverIcs, string why) =>
+        await store.RunAsync(s => s.MarkConflict(entry, etag, serverIcs, $"Conflict: {why}."), CancellationToken.None).ConfigureAwait(false)
+            ? Outcome.Conflict
+            : Outcome.Superseded;
+
+    /// <summary>A move was undone while its new copy was uploading: the old copy stays, so delete the new one.</summary>
+    private static async Task<Outcome> RemoveUndoneCopyAsync(
+        CalDavClient client, Uri calendarUrl, Uri copy, string? etag, CancellationToken cancellationToken)
+    {
+        etag ??= (await CurrentVersionAsync(client, calendarUrl, copy, cancellationToken).ConfigureAwait(false)).ETag;
+        if (etag is null) return Outcome.Superseded; // already gone
+        DavResult result = await client.DeleteAsync(copy, etag, cancellationToken).ConfigureAwait(false);
+        // 412: another app has changed the copy since, so it isn't Norn's to delete.
+        return IsSuccess(result.StatusCode) || result.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.PreconditionFailed
+            ? Outcome.Superseded
+            : Outcome.Failed(Describe(result, "removing the copy of a move that was undone"));
     }
 
     private static async Task<Outcome> ConflictAsync(
-        CalDavClient client, PimStore store, Uri calendarUrl, OutboxEntry entry, Uri url, string why, CancellationToken cancellationToken)
+        CalDavClient client, StoreWriter store, Uri calendarUrl, OutboxEntry entry, Uri url, string why, CancellationToken cancellationToken)
     {
         (string? etag, string? serverIcs) = await CurrentVersionAsync(client, calendarUrl, url, cancellationToken).ConfigureAwait(false);
-        store.MarkConflict(entry, etag, serverIcs, $"Conflict: {why}.");
-        return Outcome.Conflict;
+        return await MarkConflictAsync(store, entry, etag, serverIcs, why).ConfigureAwait(false);
     }
 
     /// <summary>The three-way merge of the entry with the server's version, or null if a version can't be read.</summary>
@@ -237,6 +269,9 @@ public static class CalDavPusher
         MergedKeptAside,
         Conflict,
         Failed,
+
+        /// <summary>The user or an agent replaced or undid the change while it was being sent.</summary>
+        Superseded,
     }
 
     private readonly record struct Outcome(OutcomeKind Kind, string? Error)
@@ -248,6 +283,8 @@ public static class CalDavPusher
         public static Outcome MergedKeptAside => new(OutcomeKind.MergedKeptAside, null);
 
         public static Outcome Conflict => new(OutcomeKind.Conflict, null);
+
+        public static Outcome Superseded => new(OutcomeKind.Superseded, null);
 
         public static Outcome Failed(string error) => new(OutcomeKind.Failed, error);
     }

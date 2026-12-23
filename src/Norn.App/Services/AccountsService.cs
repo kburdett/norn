@@ -28,20 +28,23 @@ public sealed record ConnectionCheck(int TaskLists, bool SameAccount);
 
 /// <summary>
 /// Adds and syncs accounts. Owns the app's writer connection to <c>pim.db</c>: everything that
-/// writes goes through here, one operation at a time, off the UI thread. The UI keeps its own
-/// connection for reading (SQLite's WAL mode lets them coexist).
+/// writes goes through here, off the UI thread. Edits wait only for other database work
+/// (<see cref="StoreWriter"/>), never for a sync's requests; syncs and account changes run one at
+/// a time. The UI keeps its own connection for reading (SQLite's WAL mode lets them coexist).
 /// </summary>
-public sealed partial class AccountsService : IDisposable
+public sealed partial class AccountsService : IAsyncDisposable
 {
-    private readonly PimStore _writer;
+    private readonly StoreWriter _writer;
     private readonly ICredentialStore _credentials;
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    // Held for a whole sync or account change, requests included. Edits never take it. Not
+    // disposed: a sync that outlives the shutdown's patience still releases it.
+    private readonly SemaphoreSlim _accountTurn = new(1, 1);
     private readonly Microsoft.Extensions.Logging.ILogger _log = AppLog.For("Norn.Sync");
     private readonly Microsoft.Extensions.Logging.ILogger _httpLog = AppLog.For("Norn.Http");
 
     public AccountsService(string databasePath, ICredentialStore credentials)
     {
-        _writer = PimStore.Open(databasePath);
+        _writer = new StoreWriter(PimStore.Open(databasePath));
         _credentials = credentials;
     }
 
@@ -52,7 +55,7 @@ public sealed partial class AccountsService : IDisposable
     /// <exception cref="CalDavException">The server couldn't be reached, or the login failed.</exception>
     /// <exception cref="ArgumentException">The URL isn't usable (e.g. plain HTTP to a remote server).</exception>
     public Task<SyncSummary> AddAccountAsync(Uri serverUrl, string userName, string password, CancellationToken cancellationToken = default) =>
-        RunAsync(async () =>
+        RunForAccountsAsync(async () =>
         {
             StoredAccount account = await CalDavAccounts.AddAsync(_writer, _credentials, serverUrl, userName, password, Handler(userName), cancellationToken).ConfigureAwait(false);
             _log.AccountAdded(account.Id, serverUrl.Host);
@@ -69,126 +72,134 @@ public sealed partial class AccountsService : IDisposable
         SyncOptions options = new(
             Rediscover: trigger is SyncTrigger.Startup or SyncTrigger.Manual,
             RetryFailedNow: trigger == SyncTrigger.Manual);
-        return RunAsync(() => SyncCoreAsync(_writer.GetAccounts(), options, cancellationToken));
+        return RunForAccountsAsync(async () =>
+            await SyncCoreAsync(await _writer.RunAsync(s => s.GetAccounts(), cancellationToken).ConfigureAwait(false), options, cancellationToken).ConfigureAwait(false));
     }
 
     /// <summary>Adds a task from quick add to a list (saved locally; the next sync uploads it).</summary>
     /// <returns>The new task's UID (for undo).</returns>
     public Task<string> AddTaskAsync(long listId, Norn.Core.Tasks.QuickAddResult fields, string localTimeZone) =>
-        RunAsync(() =>
+        _writer.RunAsync(s =>
         {
             string uid = Guid.NewGuid().ToString("D");
-            _writer.RecordLocalCreate(listId, uid, TaskEdits.NewTask(uid, fields, localTimeZone, DateTimeOffset.Now));
-            return Task.FromResult(uid);
+            s.RecordLocalCreate(listId, uid, TaskEdits.NewTask(uid, fields, localTimeZone, DateTimeOffset.Now));
+            return uid;
         });
 
     // ---- Undo (design: "Undo") ----
 
     /// <summary>Writes earlier versions back, as normal edits.</summary>
     public Task RestoreEditsAsync(IReadOnlyList<ItemSnapshot> snapshots) =>
-        RunAsync(() => Edit(() => _writer.RestoreEdits(snapshots, DateTimeOffset.Now)));
+        _writer.RunAsync(s => s.RestoreEdits(snapshots, DateTimeOffset.Now));
 
     /// <summary>Brings deleted tasks back (cancelling unpushed deletes, re-creating pushed ones).</summary>
     public Task RestoreDeletedAsync(IReadOnlyList<ItemSnapshot> snapshots) =>
-        RunAsync(() => Edit(() => _writer.RestoreDeleted(snapshots, DateTimeOffset.Now)));
+        _writer.RunAsync(s => s.RestoreDeleted(snapshots, DateTimeOffset.Now));
 
     /// <summary>Moves tasks back to the lists they were in.</summary>
     public Task UndoMoveAsync(IReadOnlyList<ItemSnapshot> snapshots) =>
-        RunAsync(() => Edit(() => _writer.UndoMove(snapshots)));
+        _writer.RunAsync(s => s.UndoMove(snapshots));
 
     /// <summary>Deletes a task by UID (undoing a quick add).</summary>
     public Task DeleteByUidAsync(string uid) =>
-        RunAsync(() => Edit(() =>
+        _writer.RunAsync(s =>
         {
-            foreach (StoredItem item in _writer.FindItemsByUid(uid)) _writer.DeleteTask(item.Id);
-        }));
+            foreach (StoredItem item in s.FindItemsByUid(uid)) s.DeleteTask(item.Id);
+        });
 
     /// <summary>Completes a task: a repeating one moves on to its next date (saved locally; the next sync sends it).</summary>
     public Task<CompletionOutcome> CompleteTaskAsync(long itemId) =>
-        RunAsync(() => Task.FromResult(_writer.CompleteTask(itemId, DateTimeOffset.Now)));
+        _writer.RunAsync(s => s.CompleteTask(itemId, DateTimeOffset.Now));
 
     /// <summary>Changes one field of a task (a <c>TaskEdits</c> method; saved locally, the next sync sends it).</summary>
     public Task EditTaskAsync(long itemId, Func<string, DateTimeOffset, string> edit) =>
-        RunAsync(() => Edit(() =>
+        _writer.RunAsync(s =>
         {
             DateTimeOffset now = DateTimeOffset.Now;
-            _writer.EditTask(itemId, raw => edit(raw, now));
-        }));
+            s.EditTask(itemId, raw => edit(raw, now));
+        });
 
     /// <summary>Deletes a task and its subtasks (saved locally; the next sync deletes them on the server).</summary>
     public Task DeleteTaskAsync(long itemId) =>
-        RunAsync(() => Edit(() => _writer.DeleteTask(itemId)));
+        _writer.RunAsync(s => s.DeleteTask(itemId));
 
     /// <summary>Deletes several tasks (each with its subtasks), as "Delete completed" does.</summary>
     public Task DeleteTasksAsync(IReadOnlyList<long> itemIds) =>
-        RunAsync(() => Edit(() =>
+        _writer.RunAsync(s =>
         {
-            foreach (long itemId in itemIds) _writer.DeleteTask(itemId);
-        }));
+            foreach (long itemId in itemIds) s.DeleteTask(itemId);
+        });
 
     /// <summary>Moves a task and its subtasks to another list of the same account.</summary>
     public Task MoveTaskAsync(long itemId, long targetListId) =>
-        RunAsync(() => Edit(() => _writer.MoveTask(itemId, targetListId)));
+        _writer.RunAsync(s => s.MoveTask(itemId, targetListId));
 
     /// <summary>"Use mine" for a conflict copy: the kept local values go back on (and sync).</summary>
     public Task ApplyConflictCopyAsync(long itemId) =>
-        RunAsync(() => Edit(() => _writer.ApplyConflictCopy(itemId, DateTimeOffset.Now)));
+        _writer.RunAsync(s => s.ApplyConflictCopy(itemId, DateTimeOffset.Now));
 
     /// <summary>"Keep the server's" for a conflict copy: forget the kept local values.</summary>
     public Task DiscardConflictCopyAsync(long itemId) =>
-        RunAsync(() => Edit(() => _writer.DiscardConflictCopy(itemId)));
+        _writer.RunAsync(s => s.DiscardConflictCopy(itemId));
 
     /// <summary>Resolves a conflict that couldn't be merged (see <c>PimStore.ResolveConflict</c>).</summary>
     public Task ResolveConflictAsync(long itemId, bool keepMine) =>
-        RunAsync(() => Edit(() => _writer.ResolveConflict(itemId, keepMine)));
+        _writer.RunAsync(s => s.ResolveConflict(itemId, keepMine));
 
     /// <summary>Unchecks a completed task, on the same date (saved locally; the next sync sends it).</summary>
     public Task ReopenTaskAsync(long itemId) =>
-        RunAsync(() => Edit(() => _writer.ReopenTask(itemId, DateTimeOffset.Now)));
+        _writer.RunAsync(s => s.ReopenTask(itemId, DateTimeOffset.Now));
 
     /// <summary>Reopens a series another app completed early at its next date (saved locally; the next sync sends it).</summary>
     public Task RepairEarlyCompletionAsync(long itemId) =>
-        RunAsync(() => Edit(() => _writer.RepairEarlyCompletion(itemId, DateTimeOffset.Now)));
+        _writer.RunAsync(s => s.RepairEarlyCompletion(itemId, DateTimeOffset.Now));
 
     /// <summary>Keeps a series completed early as ended on purpose (saved locally; the next sync sends it).</summary>
     public Task ConfirmSeriesEndedAsync(long itemId) =>
-        RunAsync(() => Edit(() => _writer.ConfirmSeriesEnded(itemId, DateTimeOffset.Now)));
+        _writer.RunAsync(s => s.ConfirmSeriesEnded(itemId, DateTimeOffset.Now));
 
     // ---- Agents (design: "Huginn") ----
 
     /// <summary>An agent's change (Huginn's write tools), in turn with every other write.</summary>
-    public Task<T> AgentWriteAsync<T>(Func<PimStore, T> write) => RunAsync(() => Task.FromResult(write(_writer)));
+    public Task<T> AgentWriteAsync<T>(Func<PimStore, T> write) => _writer.RunAsync(write);
 
     /// <summary>Undoes an agent's change from the activity feed (refused if a task changed since).</summary>
     public Task UndoAgentActivityAsync(long activityId) =>
-        RunAsync(() => Edit(() => _writer.UndoAgentActivity(activityId, DateTimeOffset.Now)));
+        _writer.RunAsync(s => s.UndoAgentActivity(activityId, DateTimeOffset.Now));
 
     /// <summary>The activity feed was opened.</summary>
-    public Task MarkAgentActivitySeenAsync() => RunAsync(() => Edit(_writer.MarkAgentActivitySeen));
+    public Task MarkAgentActivitySeenAsync() => _writer.RunAsync(s => s.MarkAgentActivitySeen());
 
     /// <summary>Local changes an account has that aren't on the server yet.</summary>
     public Task<int> CountPendingChangesAsync(long accountId) =>
-        RunAsync(() => Task.FromResult(_writer.CountPendingChanges(accountId)));
+        _writer.RunAsync(s => s.CountPendingChanges(accountId));
 
     /// <summary>"Rebuild from server": forgets the account's local copy, then syncs it afresh.</summary>
     public Task<SyncSummary> RebuildAccountAsync(long accountId) =>
-        RunAsync(async () =>
+        RunForAccountsAsync(async () =>
         {
             _log.Rebuilding(accountId);
-            _writer.RebuildAccount(accountId);
-            List<StoredAccount> account = _writer.GetAccounts().Where(a => a.Id == accountId).ToList();
+            List<StoredAccount> account = await _writer.RunAsync(s =>
+            {
+                s.RebuildAccount(accountId);
+                return s.GetAccounts().Where(a => a.Id == accountId).ToList();
+            }).ConfigureAwait(false);
             return await SyncCoreAsync(account, new SyncOptions(Rediscover: true), CancellationToken.None).ConfigureAwait(false);
         });
 
     /// <summary>Removes an account, everything Norn holds for it, and its saved password.</summary>
     public Task RemoveAccountAsync(long accountId) =>
-        RunAsync(() => Edit(() =>
+        RunForAccountsAsync(async () =>
         {
-            StoredAccount? account = _writer.GetAccounts().FirstOrDefault(a => a.Id == accountId);
-            string? reference = _writer.DeleteAccount(accountId);
-            if (reference is not null && account is not null) _credentials.Delete(reference, account.UserName);
+            await _writer.RunAsync(s =>
+            {
+                StoredAccount? account = s.GetAccounts().FirstOrDefault(a => a.Id == accountId);
+                string? reference = s.DeleteAccount(accountId);
+                if (reference is not null && account is not null) _credentials.Delete(reference, account.UserName);
+            }).ConfigureAwait(false);
             _log.AccountRemoved(accountId);
-        }));
+            return true;
+        });
 
     /// <summary>
     /// "Test connection": signs in with the details as typed (a blank password means the saved one)
@@ -196,7 +207,7 @@ public sealed partial class AccountsService : IDisposable
     /// </summary>
     /// <exception cref="CalDavException">The server couldn't be reached, or the sign-in failed.</exception>
     public Task<ConnectionCheck> TestConnectionAsync(long accountId, string userName, string? password) =>
-        RunAsync(() => CheckAsync(accountId, userName, password));
+        Task.Run(() => CheckAsync(accountId, userName, password));
 
     /// <summary>
     /// Saves an account's display name, user name and password (blank: keep the saved one). A new
@@ -206,10 +217,9 @@ public sealed partial class AccountsService : IDisposable
     /// <exception cref="CalDavException">The sign-in failed.</exception>
     /// <exception cref="InvalidOperationException">The user name belongs to a different account.</exception>
     public Task UpdateAccountAsync(long accountId, string displayName, string userName, string? password) =>
-        RunAsync(async () =>
+        RunForAccountsAsync(async () =>
         {
-            StoredAccount account = _writer.GetAccounts().FirstOrDefault(a => a.Id == accountId)
-                ?? throw new InvalidOperationException("That account no longer exists.");
+            StoredAccount account = await GetAccountAsync(accountId).ConfigureAwait(false);
             userName = userName.Trim();
             bool userChanged = userName != account.UserName;
             bool passwordChanged = !string.IsNullOrEmpty(password);
@@ -221,43 +231,43 @@ public sealed partial class AccountsService : IDisposable
             }
 
             string? newPassword = passwordChanged ? password! : _credentials.GetPassword(account.CredentialReference ?? "", account.UserName);
-            _writer.UpdateAccount(accountId, displayName, userName);
-            if ((userChanged || passwordChanged) && newPassword is not null)
+            await _writer.RunAsync(s =>
             {
-                string reference = account.CredentialReference ?? CalDavAccounts.CredentialReference(account.ServerUrl);
-                _credentials.Save(reference, userName, newPassword);
-                if (userChanged && account.CredentialReference is not null) _credentials.Delete(account.CredentialReference, account.UserName);
-                _writer.SetCredentialReference(accountId, reference);
-            }
+                s.UpdateAccount(accountId, displayName, userName);
+                if ((userChanged || passwordChanged) && newPassword is not null)
+                {
+                    string reference = account.CredentialReference ?? CalDavAccounts.CredentialReference(account.ServerUrl);
+                    _credentials.Save(reference, userName, newPassword);
+                    if (userChanged && account.CredentialReference is not null) _credentials.Delete(account.CredentialReference, account.UserName);
+                    s.SetCredentialReference(accountId, reference);
+                }
+            }).ConfigureAwait(false);
             _log.AccountUpdated(accountId, userChanged, passwordChanged);
             return true;
         });
 
     private async Task<ConnectionCheck> CheckAsync(long accountId, string userName, string? password)
     {
-        StoredAccount account = _writer.GetAccounts().FirstOrDefault(a => a.Id == accountId)
-            ?? throw new InvalidOperationException("That account no longer exists.");
+        StoredAccount account = await GetAccountAsync(accountId).ConfigureAwait(false);
         string? secret = !string.IsNullOrEmpty(password) ? password
             : account.CredentialReference is { } reference ? _credentials.GetPassword(reference, account.UserName) : null;
         if (secret is null) throw new CalDavException("No password is saved for this account. Enter it to test the connection.");
 
         CalDavDiscoveryResult discovery = await CalDavAccounts.TestAsync(account.ServerUrl, userName.Trim(), secret, Handler(userName.Trim())).ConfigureAwait(false);
-        Uri? known = _writer.GetPrincipalUrl(accountId);
+        Uri? known = await _writer.RunAsync(s => s.GetPrincipalUrl(accountId)).ConfigureAwait(false);
         bool same = known is null || string.Equals(known.AbsolutePath.TrimEnd('/'), discovery.PrincipalUrl.AbsolutePath.TrimEnd('/'), StringComparison.Ordinal);
         return new ConnectionCheck(discovery.Calendars.Count(c => c.SupportsTasks), same);
     }
 
-    private static Task<bool> Edit(Action edit)
-    {
-        edit();
-        return Task.FromResult(true);
-    }
+    private Task<StoredAccount> GetAccountAsync(long accountId) =>
+        _writer.RunAsync(s => s.GetAccounts().FirstOrDefault(a => a.Id == accountId)
+            ?? throw new InvalidOperationException("That account no longer exists."));
 
-    public void Dispose()
-    {
-        _writer.Dispose();
-        _gate.Dispose();
-    }
+    /// <summary>
+    /// Closes the database, once a write in progress has finished. A sync still running (stop the
+    /// scheduler first) fails at its next step, and leaves nothing half-written.
+    /// </summary>
+    public ValueTask DisposeAsync() => _writer.DisposeAsync();
 
     private async Task<SyncSummary> SyncCoreAsync(IReadOnlyList<StoredAccount> accounts, SyncOptions options, CancellationToken cancellationToken)
     {
@@ -293,17 +303,17 @@ public sealed partial class AccountsService : IDisposable
         return summary;
     }
 
-    /// <summary>One operation at a time, on the thread pool so the UI stays responsive.</summary>
-    private async Task<T> RunAsync<T>(Func<Task<T>> operation)
+    /// <summary>One sync or account change at a time, on the thread pool so the UI stays responsive.</summary>
+    private async Task<T> RunForAccountsAsync<T>(Func<Task<T>> operation)
     {
-        await _gate.WaitAsync().ConfigureAwait(false);
+        await _accountTurn.WaitAsync().ConfigureAwait(false);
         try
         {
             return await Task.Run(operation).ConfigureAwait(false);
         }
         finally
         {
-            _gate.Release();
+            _accountTurn.Release();
         }
     }
 }

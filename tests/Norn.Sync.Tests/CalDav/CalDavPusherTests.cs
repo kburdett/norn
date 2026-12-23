@@ -12,6 +12,7 @@ public sealed class CalDavPusherTests : IDisposable
 
     private readonly TempDatabase _db = new();
     private readonly PimStore _store;
+    private readonly StoreWriter _writer;
     private readonly FakeCalendar _server = new();
     private readonly CalDavClient _client;
     private readonly ManualClock _clock = new(s_now);
@@ -20,6 +21,7 @@ public sealed class CalDavPusherTests : IDisposable
     public CalDavPusherTests()
     {
         _store = PimStore.Open(_db.Path);
+        _writer = new StoreWriter(_store);
         _client = new CalDavClient(new Uri(FakeCalendar.Origin), new CalDavCredentials("norn", "pw"), _server);
         _accountId = _store.UpsertAccount(new Uri(FakeCalendar.Origin), "norn", null, null).Id;
         _store.UpsertCollection(_accountId, FakeCalendar.Path, "Tasks", null, true, false, false);
@@ -40,10 +42,10 @@ public sealed class CalDavPusherTests : IDisposable
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private Task<PushReport> Push(StoredCalendar? list = null) =>
-        CalDavPusher.PushAsync(_client, _store, list ?? Tasks, list == Other ? FakeCalendar.OtherUrl : FakeCalendar.Url, _clock, Token);
+        CalDavPusher.PushAsync(_client, _writer, list ?? Tasks, list == Other ? FakeCalendar.OtherUrl : FakeCalendar.Url, _clock, Token);
 
     private Task<PullReport> Pull(StoredCalendar? list = null) =>
-        CalDavPuller.PullAsync(_client, _store, list ?? Tasks, list == Other ? FakeCalendar.OtherUrl : FakeCalendar.Url, Token);
+        CalDavPuller.PullAsync(_client, _writer, list ?? Tasks, list == Other ? FakeCalendar.OtherUrl : FakeCalendar.Url, Token);
 
     private StoredItem Item(string uid) => Assert.Single(_store.FindItemsByUid(uid));
 

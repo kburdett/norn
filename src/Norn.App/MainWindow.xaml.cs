@@ -61,7 +61,7 @@ public sealed partial class MainWindow : Window
             if (e.WindowActivationState == WindowActivationState.Deactivated || Content?.XamlRoot is not { } xamlRoot) return;
             if (Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(xamlRoot) is null) TaskList.Focus(FocusState.Programmatic);
         };
-        ViewModel.Load();
+        ViewModel.LoadAsync().Forget(); // the window stays empty, not "no accounts", until it's read
     }
 
     public MainViewModel ViewModel { get; }
@@ -129,7 +129,7 @@ public sealed partial class MainWindow : Window
         // Show the same view as before the reload; on first load, Today (or the first list).
         TaskView? view = ViewModel.CurrentView
             ?? (ViewModel.HasAccounts && ViewModel.Lists.Count > 0 ? new TaskView.Smart(SmartList.Today) : null);
-        if (view is not null) Display(view);
+        if (view is not null) DisplayAsync(view).Forget();
     }
 
     /// <summary>What identifies a sidebar entry across rebuilds: its view, or a header's text.</summary>
@@ -227,11 +227,12 @@ public sealed partial class MainWindow : Window
     };
 
     /// <summary>Shows <paramref name="view"/> and selects its sidebar item (none for a search).</summary>
-    private void Display(TaskView view)
+    /// <returns>Whether it's what's shown in the end (see <see cref="MainViewModel.ShowAsync"/>).</returns>
+    private Task<bool> DisplayAsync(TaskView view)
     {
         HideSettings();
         SelectFor(view);
-        ViewModel.Show(view); // also refreshes when the selection didn't change
+        return ViewModel.ShowAsync(view); // also refreshes when the selection didn't change
     }
 
     private void OnNavigationSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
@@ -240,7 +241,7 @@ public sealed partial class MainWindow : Window
         if (args.SelectedItem is not NavigationViewItem { Tag: TaskView view }) return;
         HideSettings();
         SearchBox.Text = ""; // picking a list leaves the search
-        ViewModel.Show(view);
+        ViewModel.ShowAsync(view).Forget();
     }
 
     /// <summary>Puts the settings page in the task view's place.</summary>
@@ -313,12 +314,15 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Opens a task from its reminder: its list, with the task selected in the detail pane.</summary>
-    public void ShowTask(string uid)
+    public void ShowTask(string uid) => ShowTaskAsync(uid).Forget();
+
+    private async Task ShowTaskAsync(string uid)
     {
         BringToFront();
         if (ViewModel.FindTask(uid) is not { } task) return;
         SearchBox.Text = "";
-        Display(new TaskView.List(task.ListId));
+        // Opened once its list is shown: right after launch, the lists are still being read.
+        if (!await DisplayAsync(new TaskView.List(task.ListId))) return;
         ViewModel.OpenDetail(task.ItemId);
         ReselectDetailRow();
     }
@@ -335,7 +339,7 @@ public sealed partial class MainWindow : Window
     {
         BringToFront();
         SearchBox.Text = "";
-        Display(new TaskView.Smart(SmartList.Today));
+        DisplayAsync(new TaskView.Smart(SmartList.Today)).Forget();
     }
 
     /// <summary>The Settings button's selected look, like a sidebar item's: a highlight and the accent bar.</summary>
@@ -455,7 +459,7 @@ public sealed partial class MainWindow : Window
             {
                 case Windows.System.VirtualKey.Space or Windows.System.VirtualKey.Enter:
                     e.Handled = true;
-                    ToggleCompletedSection();
+                    await ToggleCompletedSectionAsync();
                     break;
                 case Windows.System.VirtualKey.Delete when header.CanDelete:
                     e.Handled = true;
@@ -485,12 +489,12 @@ public sealed partial class MainWindow : Window
 
     // ---- Completed section ----
 
-    private void OnCompletedToggleClick(object sender, RoutedEventArgs e) => ToggleCompletedSection();
+    private async void OnCompletedToggleClick(object sender, RoutedEventArgs e) => await ToggleCompletedSectionAsync();
 
     /// <summary>Expands or collapses the section, keeping keyboard focus on its header.</summary>
-    private void ToggleCompletedSection()
+    private async Task ToggleCompletedSectionAsync()
     {
-        ViewModel.ToggleCompletedSection();
+        await ViewModel.ToggleCompletedSectionAsync();
         DispatcherQueue.Run(DispatcherQueuePriority.Low, () =>
         {
             CompletedHeaderRow? header = ViewModel.Tasks.OfType<CompletedHeaderRow>().FirstOrDefault();
@@ -534,7 +538,7 @@ public sealed partial class MainWindow : Window
                 if (index >= items.Count) return;
                 args.Handled = true;
                 SearchBox.Text = "";
-                Display((TaskView)items[index].Tag);
+                DisplayAsync((TaskView)items[index].Tag).Forget();
             };
             root.KeyboardAccelerators.Add(accelerator);
         }
@@ -1196,7 +1200,7 @@ public sealed partial class MainWindow : Window
     {
         if (!string.IsNullOrWhiteSpace(SearchBox.Text)) HideSettings(); // searching shows tasks
         bool wasSearching = ViewModel.CurrentView is TaskView.Search;
-        ViewModel.Search(SearchBox.Text);
+        ViewModel.SearchAsync(SearchBox.Text).Forget(); // the current view changes at once, its rows when read
         if (ViewModel.CurrentView is { } view && (view is TaskView.Search || wasSearching)) SelectFor(view);
     }
 
