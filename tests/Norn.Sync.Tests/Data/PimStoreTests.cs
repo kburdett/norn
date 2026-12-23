@@ -105,6 +105,26 @@ public sealed class PimStoreTests : PimStoreTestBase
     }
 
     [Fact]
+    public void EachPulledTaskKeepsOnlyItsOwnFields()
+    {
+        string[] reminders = ["BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER;RELATED=END:-PT15M", "END:VALARM", "BEGIN:VALARM", "ACTION:AUDIO", "TRIGGER;VALUE=DATE-TIME:20261219T080000Z", "END:VALARM"];
+        string full = TestIcs.Todo("full", "Full",
+            ["PRIORITY:1", "CATEGORIES:Home,Errands", "LOCATION:Main St", "DUE;VALUE=DATE:20261220", "RRULE:FREQ=WEEKLY", .. reminders]);
+
+        // One pull writes them all with the same statements, so nothing may be left over from the one before.
+        PullApplied applied = Store.ApplyPull(List.Id,
+            [new ItemFromServer("/cal/tasks/full.ics", "\"1\"", full), new ItemFromServer("/cal/tasks/bad.ics", "\"1\"", "not iCalendar"), Item("bare", "\"1\"", "Bare")],
+            [], new CollectionSyncState("t1", null));
+
+        Assert.Equal((3, 1), (applied.Added, applied.ParseErrors));
+        StoredTask first = Store.GetTasks().Single(t => t.Uid == "full");
+        Assert.Equal((1, "Home\nErrands", "2026-12-20", "FREQ=WEEKLY", true), (first.Priority, first.Categories, first.Due, first.RecurrenceRule, first.HasLocation));
+        StoredTask last = Store.GetTasks().Single(t => t.Uid == "bare");
+        Assert.Equal(("Bare", null, "", null, null, false), (last.Summary, last.Priority, last.Categories, last.Due, last.RecurrenceRule, last.HasLocation));
+        Assert.Equal([("full", -900L, "DISPLAY"), ("full", null, "AUDIO")], Store.GetReminders().Select(r => (r.Uid, r.Alarm.OffsetSeconds, r.Alarm.Action)));
+    }
+
+    [Fact]
     public void TaskListsCountOpenTasksAndLeaveOutEventCalendars()
     {
         Store.ApplyPull(List.Id,

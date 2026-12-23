@@ -140,12 +140,11 @@ public static class CalDavPuller
         (IReadOnlyList<CalDavObject> found, IReadOnlyList<Uri> missing) = await CalDavCalendarSync.MultigetAsync(client, calendarUrl, toFetch, cancellationToken).ConfigureAwait(false);
         deleted.AddRange(missing.Select(u => u.AbsolutePath));
 
+        // Made (so parsed) before the store's turn, which edits wait for.
+        List<ItemFromServer> changed = found.Select(o => new ItemFromServer(o.Url.AbsolutePath, o.ETag, o.CalendarData)).ToList();
+        List<string> gone = deleted.Distinct(StringComparer.Ordinal).ToList();
         // Items changed here since `known` was read keep their local change: ApplyPull looks again.
-        PullApplied applied = await store.RunAsync(s => s.ApplyPull(
-            calendar.Id,
-            found.Select(o => new ItemFromServer(o.Url.AbsolutePath, o.ETag, o.CalendarData)).ToList(),
-            deleted.Distinct(StringComparer.Ordinal).ToList(),
-            newState), cancellationToken).ConfigureAwait(false);
+        PullApplied applied = await store.RunAsync(s => s.ApplyPull(calendar.Id, changed, gone, newState), cancellationToken).ConfigureAwait(false);
         return new PullReport(method, listed.Count, found.Count, applied);
     }
 }

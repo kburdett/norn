@@ -13,7 +13,6 @@ internal sealed class InstalledCopy : IUpdateInstaller
 {
     // Inno Setup's entry for Norn: its AppId (installer/Norn.iss, never changes) and "_is1".
     private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\{392F1061-661F-4601-A2EC-0849D3EBACD9}_is1";
-    private const string DownloadPrefix = "norn-update-";
 
     public bool IsInstalledCopy { get; } = Check();
 
@@ -33,20 +32,9 @@ internal sealed class InstalledCopy : IUpdateInstaller
         static string Normalize(string folder) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
     }
 
-    public string CreateDownloadFolder() => Directory.CreateTempSubdirectory(DownloadPrefix).FullName;
+    public string CreateDownloadFolder() => DownloadFolders.Create();
 
-    public void DeleteOldDownloads()
-    {
-        try
-        {
-            foreach (string folder in Directory.EnumerateDirectories(Path.GetTempPath(), DownloadPrefix + "*"))
-                Directory.Delete(folder, recursive: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Still in use; the next start tries again.
-        }
-    }
+    public void DeleteOldDownloads() => DownloadFolders.DeleteOld(Path.GetTempPath());
 
     public async Task<int> RunAsync(string installer, CancellationToken cancellationToken)
     {

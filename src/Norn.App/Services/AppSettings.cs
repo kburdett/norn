@@ -11,8 +11,8 @@ namespace Norn.App.Services;
 /// </summary>
 public sealed class AppSettings
 {
-    /// <summary>Where they were loaded from, and are saved to; null for settings made in code, which aren't saved.</summary>
-    private string? _file;
+    /// <summary>Saves them where they were loaded from; null for settings made in code, which aren't saved.</summary>
+    private JsonFileSaver? _file;
 
     /// <summary>The detail pane's width, as last resized; null for the default.</summary>
     public double? DetailPaneWidth { get; set; }
@@ -62,15 +62,18 @@ public sealed class AppSettings
     public static (AppSettings Settings, string? Problem) Load(string file)
     {
         (AppSettings settings, string? problem) = JsonFile.Load(file, SettingsJson.Default.AppSettings);
-        settings._file = file;
+        settings._file = new JsonFileSaver(file, "Norn");
         return (settings, problem);
     }
 
-    /// <summary>Saves the settings. Preferences are a convenience: not saving one is logged, not worth interrupting the user.</summary>
-    public void Save()
-    {
-        if (_file is not null) JsonFile.Save(_file, JsonSerializer.Serialize(this, SettingsJson.Default.AppSettings), AppLog.For("Norn"));
-    }
+    /// <summary>
+    /// Saves the settings as they are now, without waiting for the disk. Preferences are a
+    /// convenience: not saving one is logged, not worth interrupting the user.
+    /// </summary>
+    public void Save() => _file?.SaveAsync(JsonSerializer.Serialize(this, SettingsJson.Default.AppSettings)).Forget();
+
+    /// <summary>When every save asked for so far has been written.</summary>
+    public Task WhenSavedAsync() => _file?.WhenSavedAsync() ?? Task.CompletedTask;
 }
 
 /// <summary>
