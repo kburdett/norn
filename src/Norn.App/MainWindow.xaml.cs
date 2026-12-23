@@ -527,6 +527,12 @@ public sealed partial class MainWindow : Window
         QuickAddBox.Focus(FocusState.Programmatic); // keep typing where you were
     }
 
+    private async void OnQuickAddAddClick(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.QuickAddAsync();
+        QuickAddBox.Focus(FocusState.Programmatic); // pressed with the keyboard, the button had it
+    }
+
     private async void OnQuickAddKeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (e.Key == VirtualKey.F1)
@@ -563,10 +569,11 @@ public sealed partial class MainWindow : Window
     /// <summary>The selected row (<see cref="TaskListRow.Key"/>), to select again after the rows are rebuilt.</summary>
     private long? _selectedKey;
 
-    /// <summary>A click on a task, or Enter: opens it in the detail pane.</summary>
-    private void OnTaskClick(object sender, ItemClickEventArgs e)
+    /// <summary>A click on a task, or Enter: opens it in the detail pane. On the completed section's header, expands or collapses it.</summary>
+    private async void OnTaskClick(object sender, ItemClickEventArgs e)
     {
         if (e.ClickedItem is TaskRowViewModel row) ViewModel.OpenDetail(row.ItemId);
+        else if (e.ClickedItem is CompletedHeaderRow) await ToggleCompletedSectionAsync();
     }
 
     /// <summary>Date headings are only labels: the arrow keys and clicks pass them by. Containers are reused, so tasks set it back.</summary>

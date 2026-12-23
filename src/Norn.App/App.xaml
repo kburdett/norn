@@ -36,16 +36,30 @@
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
 
+      <!-- Buttons that are just an icon: big enough for a finger, however small the icon looks. -->
+      <Style x:Key="IconButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+        <Setter Property="MinWidth" Value="40" />
+        <Setter Property="MinHeight" Value="40" />
+        <Setter Property="Padding" Value="0" />
+      </Style>
+      <Style x:Key="QuietIconButtonStyle" TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+      </Style>
+
       <!-- The task list's checkbox: a rounded box (like Windows' own) in the task's priority color (BorderBrush),
-           filled with a check when completed. -->
+           filled with a check when completed. What reacts is much larger than the box, since a near
+           miss would open the task instead: 44 wide, and the row's full height (stretch it). -->
       <Style x:Key="PriorityCheckBoxStyle" TargetType="CheckBox">
         <Setter Property="UseSystemFocusVisuals" Value="True" />
+        <Setter Property="FocusVisualMargin" Value="6,4" />
         <Setter Property="MinWidth" Value="0" />
-        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="MinHeight" Value="40" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
         <Setter Property="Template">
           <Setter.Value>
             <ControlTemplate TargetType="CheckBox">
-              <Grid x:Name="Root" Width="32" Height="32" Background="Transparent">
+              <Grid x:Name="Root" Width="44" Background="Transparent">
                 <VisualStateManager.VisualStateGroups>
                   <VisualStateGroup x:Name="CombinedStates">
                     <VisualState x:Name="UncheckedNormal" />

@@ -6,8 +6,9 @@
     xmlns:local="using:Norn.App">
 
   <!-- Status bar (VS Code style): sync state and when it last finished on the left; unsynced
-       changes on the right. Clicking the sync item syncs now, or after a failure shows why. -->
-  <Grid Height="28" Padding="8,0" ColumnSpacing="8" BorderThickness="0,1,0,0"
+       changes on the right. Clicking the sync item syncs now, or after a failure shows why. The
+       buttons fill the bar: 32 high under its 1 px line. -->
+  <Grid Height="33" Padding="8,0" ColumnSpacing="4" BorderThickness="0,1,0,0"
         Background="{ThemeResource LayerOnMicaBaseAltFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
         Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasAccounts), Mode=OneWay}">
     <Grid.ColumnDefinitions>
@@ -19,7 +20,7 @@
       <ColumnDefinition Width="Auto" />
     </Grid.ColumnDefinitions>
 
-    <Button x:Name="SyncStatusButton" Click="OnSyncStatusClick" Padding="6,0" MinHeight="0" Height="24"
+    <Button x:Name="SyncStatusButton" Click="OnSyncStatusClick" Padding="6,0" MinWidth="40" VerticalAlignment="Stretch"
             Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="{x:Bind ViewModel.SyncStatusTip, Mode=OneWay}"
             AutomationProperties.Name="{x:Bind ViewModel.SyncStatusText, Mode=OneWay}">
       <StackPanel Orientation="Horizontal" Spacing="6">
@@ -52,7 +53,7 @@
 
     <!-- Agent activity (design: "Huginn"): every change an AI agent made, newest first, kept
          across restarts, each with its own Undo. Shown once an agent has changed something. -->
-    <Button x:Name="AgentActivityButton" Grid.Column="3" Padding="6,0" MinHeight="0" Height="24"
+    <Button x:Name="AgentActivityButton" Grid.Column="3" Padding="6,0" MinWidth="40" VerticalAlignment="Stretch"
             Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Agent activity"
             Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasAgentActivity), Mode=OneWay}"
             AutomationProperties.Name="{x:Bind local:Bind.AgentActivity(ViewModel.UnseenAgentActivity), Mode=OneWay}">
@@ -99,7 +100,7 @@
 
     <!-- Undo history (design: "Undo"): this session's changes, newest first. Undo (or Ctrl+Z)
          puts back the newest one not yet undone. -->
-    <Button x:Name="UndoButton" Grid.Column="4" Padding="6,0" MinHeight="0" Height="24"
+    <Button x:Name="UndoButton" Grid.Column="4" Padding="6,0" MinWidth="40" VerticalAlignment="Stretch"
             Background="Transparent" BorderThickness="0"
             ToolTipService.ToolTip="{x:Bind local:Bind.Prefix('Undo history · ', ViewModel.UndoLabel), Mode=OneWay}"
             AutomationProperties.Name="Undo history">
@@ -146,7 +147,7 @@
     </Button>
 
     <!-- The bell: this session's notices, newest first, with a count of unseen ones. -->
-    <Button x:Name="NotificationsButton" Grid.Column="5" Padding="6,0" MinHeight="0" Height="24"
+    <Button x:Name="NotificationsButton" Grid.Column="5" Padding="6,0" MinWidth="40" VerticalAlignment="Stretch"
             Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Notifications"
             AutomationProperties.Name="{x:Bind local:Bind.Unread(ViewModel.UnreadCount), Mode=OneWay}">
       <StackPanel Orientation="Horizontal" Spacing="4">

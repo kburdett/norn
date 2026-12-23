@@ -30,10 +30,18 @@
                    FontSize="20" FontWeight="SemiBold" Margin="-11,0,0,0" Background="Transparent" BorderBrush="Transparent"
                    IsReadOnly="{x:Bind local:Bind.Not(ViewModel.Detail.IsEditable), Mode=OneWay, FallbackValue=True}" TextWrapping="Wrap"
                    LostFocus="OnDetailTitleLostFocus" KeyDown="OnDetailTitleKeyDown" />
-          <Button Grid.Column="1" VerticalAlignment="Top" x:Name="DetailCloseButton" Click="OnCloseClick" Padding="6" Background="Transparent" BorderThickness="0"
-                  ToolTipService.ToolTip="Close (Esc)" AutomationProperties.Name="Close details">
-            <SymbolIcon Symbol="Cancel" />
-          </Button>
+          <!-- The margin keeps the close icon in line with the fields' right edge. -->
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Top" Margin="0,0,-8,0">
+            <!-- The same menu as a right-click or press and hold in the list, which nothing there hints at. -->
+            <Button x:Name="DetailMenuButton" Click="OnMenuClick" Style="{StaticResource QuietIconButtonStyle}"
+                    ToolTipService.ToolTip="More actions" AutomationProperties.Name="More actions">
+              <SymbolIcon Symbol="More" />
+            </Button>
+            <Button x:Name="DetailCloseButton" Click="OnCloseClick" Style="{StaticResource QuietIconButtonStyle}"
+                    ToolTipService.ToolTip="Close (Esc)" AutomationProperties.Name="Close details">
+              <SymbolIcon Symbol="Cancel" />
+            </Button>
+          </StackPanel>
         </Grid>
 
         <!-- Collapsed as well as closed: a closed bar would still get the panel's spacing. -->
@@ -158,7 +166,7 @@
                 <StackPanel Width="300" Spacing="8">
                   <StackPanel x:Name="ReminderRows" Spacing="2" />
                   <TextBlock Text="Add" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                  <StackPanel x:Name="ReminderPresets" Spacing="2" />
+                  <StackPanel x:Name="ReminderPresets" />
                   <TextBlock x:Name="ReminderNoDate" Text="Set a due date to add reminders before it." TextWrapping="Wrap"
                              Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                   <TextBlock Text="At a set time" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -240,11 +248,11 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                   </Grid.ColumnDefinitions>
-                  <CheckBox Style="{x:Bind local:Bind.PriorityCheckBox(PriorityLevel)}" IsChecked="{x:Bind IsCompleted}" IsEnabled="{x:Bind CanToggle}"
-                            Click="OnSubtaskCheckClick" VerticalAlignment="Center"
+                  <CheckBox Style="{x:Bind local:Bind.PriorityCheckBox(PriorityLevel)}" Margin="-6,0,-4,0" IsChecked="{x:Bind IsCompleted}" IsEnabled="{x:Bind CanToggle}"
+                            Click="OnSubtaskCheckClick"
                             ToolTipService.ToolTip="{x:Bind CheckBoxTip}" AutomationProperties.Name="{x:Bind CheckBoxName}" />
                   <Button Grid.Column="1" Click="OnSubtaskClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                          Background="Transparent" BorderThickness="0" Padding="6,8" AutomationProperties.Name="{x:Bind}">
+                          Background="Transparent" BorderThickness="0" Padding="4,8,6,8" MinHeight="40" AutomationProperties.Name="{x:Bind}">
                     <Grid ColumnSpacing="8">
                       <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -279,7 +287,8 @@
         <StackPanel Spacing="6">
           <Grid>
             <TextBlock Text="Notes" VerticalAlignment="Center" />
-            <Button HorizontalAlignment="Right" Padding="6,2" Background="Transparent" BorderThickness="0" Click="OnEditNotesClick"
+            <!-- Taller than the line it's on: the margins let it reach into the space above and below. -->
+            <Button HorizontalAlignment="Right" Margin="0,-10,0,-6" Style="{StaticResource QuietIconButtonStyle}" Click="OnEditNotesClick"
                     ToolTipService.ToolTip="Edit notes" AutomationProperties.Name="Edit notes"
                     Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.CanStartEditingNotes), Mode=OneWay, FallbackValue=Collapsed}">
               <SymbolIcon Symbol="Edit" />
@@ -368,7 +377,7 @@
                 </Flyout>
               </DropDownButton.Flyout>
             </DropDownButton>
-            <Button Grid.Column="1" Margin="4,0,0,0" Padding="8,5" Click="OnOpenMapClick"
+            <Button Grid.Column="1" Margin="8,0,0,0" MinHeight="32" VerticalAlignment="Stretch" Style="{StaticResource IconButtonStyle}" Click="OnOpenMapClick"
                     ToolTipService.ToolTip="{x:Bind ViewModel.Detail.MapLinkTip, Mode=OneWay}" AutomationProperties.Name="{x:Bind ViewModel.Detail.MapLinkTip, Mode=OneWay}"
                     Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasMapLink), Mode=OneWay, FallbackValue=Collapsed}">
               <FontIcon Glyph="&#xE81D;" FontSize="16" />

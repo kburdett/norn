@@ -222,7 +222,8 @@ There are also resources (`norn://lists`, `norn://today`, `norn://overdue`, `nor
 
 Minimal, keyboard-first, and stock WinUI controls wherever possible.
 
-- **The sidebar** has smart lists, then task lists by account, then categories.
+- **The sidebar** has smart lists, then task lists by account, then categories. As icons only, a list's dot has its first letter, and one **Categories** button opens the full sidebar.
+- **Targets are finger-sized for everyone,** with no touch mode: 40 × 40 for an icon button (`IconButtonStyle`), or 32 high if it's at least 120 wide. The area that reacts can be larger than what's drawn, as with the task checkbox. The status bar is the exception, at 32 high. Anything behind a hover, right-click or shortcut also has a visible way in.
 - **Smart lists** cover every account: **Today** (due today or earlier), **Upcoming** (the next 7 days), **Overdue**, **Started** (start date reached, or none; agents know it as `current`) and **All**. A task whose start is in the future hasn't started, even if it equals the due date.
 - **Lists refresh in place.** Only rows that changed are touched, so scroll position and focus survive a sync.
 - **Color is never the only cue.** Priority also shows as `!`, `!!` or `!!!`, and list colors are adjusted to stay readable (`ListColor.ReadableOn`).
@@ -390,7 +391,7 @@ Planned, roughly in order:
 
 - **WinGet:** submit a manifest that points at the releases.
 - **More servers in the [compatibility matrix](compatibility.md):** Nextcloud, which is used daily but only tested by hand, and Cyrus.
-- **Touch:** larger targets and room for the on-screen keyboard. See the [December 2026 audit](reviews/touch-audit-2026-12.md).
+- **Touch:** room for the on-screen keyboard, and perhaps swiping, once tried on a real tablet. See the [December 2026 audit](reviews/touch-audit-2026-12.md).
 - **Calendar, contacts, then mail.** Accounts are already separate from what they provide, and collections record whether they hold events. Mail would get its own database, so its volume never slows down tasks.
 
 Considered, with no plans yet: a chat pane inside Norn, trusting a self-signed certificate per account, database backup and export, making an existing task a subtask, geofenced reminders, and a command palette.

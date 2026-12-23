@@ -7,9 +7,9 @@
 
   <NavigationView x:Name="Navigation"
                   PaneDisplayMode="Left" IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="False"
-                  IsSettingsVisible="False" OpenPaneLength="260"
+                  IsSettingsVisible="False" OpenPaneLength="260" Loaded="OnNavigationLoaded"
                   PaneOpened="OnPaneOpenedOrClosed" PaneClosed="OnPaneOpenedOrClosed"
-                  SelectionChanged="OnNavigationSelectionChanged">
+                  SelectionChanged="OnNavigationSelectionChanged" ItemInvoked="OnNavigationItemInvoked">
     <!-- Settings, with Sync to its right (just the buttons, stacked, when the sidebar is narrow).
          Settings is a button here rather than NavigationView's own item, which can't share its
          row; it shows the same selected look (highlight and accent bar) while the page is open. -->

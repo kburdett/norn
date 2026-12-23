@@ -41,6 +41,13 @@ public static class ListColor
         return target;
     }
 
+    /// <summary>Black or white, whichever is easier to read on <paramref name="fill"/>.</summary>
+    public static Rgba TextOn(Rgba fill)
+    {
+        Rgba black = new(0, 0, 0, 255), white = new(255, 255, 255, 255);
+        return Contrast(white, fill) >= Contrast(black, fill) ? white : black;
+    }
+
     /// <summary>WCAG contrast ratio between two colors (1 to 21).</summary>
     public static double Contrast(Rgba a, Rgba b)
     {

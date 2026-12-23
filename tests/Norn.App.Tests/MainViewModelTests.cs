@@ -54,6 +54,39 @@ public sealed class MainViewModelTests : AppTestBase
         });
     }
 
+    [Theory]
+    [InlineData("errands", "E")]
+    [InlineData(" Home", "H")]
+    [InlineData("élan", "É")]
+    [InlineData("🏠 House", "🏠")]
+    [InlineData("👩‍🌾 Farm", "👩‍🌾")] // several code points, one picture
+    [InlineData("", "")]
+    public void AListsDotHasItsNamesFirstLetter(string name, string expected) => Assert.Equal(expected, Phrases.Initial(name));
+
+    [Fact]
+    public Task EditsFromThePanesMenuLeaveTheFocusInThePane()
+    {
+        long id = AddTask(Inbox, "Water plants", "DUE;VALUE=DATE:20261201", "RRULE:FREQ=DAILY");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Work.Id)); // the pane's task needn't be in the list shown
+            Assert.Null(main.PaneRow());
+            main.OpenDetail(id);
+            List<long> edited = [];
+            main.Edited += (_, item) => edited.Add(item); // the window moves the focus to the list on this
+
+            await main.SetPriorityAsync(main.PaneRow()!, Priority.High, fromList: false);
+            await main.RescheduleAsync(main.PaneRow()!, new DateOnly(2026, 12, 9), fromList: false);
+            Assert.Equal((Priority.High, "2026-12-09"), (main.PaneRow()!.PriorityLevel, Stored("Water plants").Due));
+            await main.CompleteForeverAsync(main.PaneRow()!, fromList: false);
+            Assert.True(main.PaneRow()!.IsCompleted);
+            Assert.Empty(edited);
+
+            await main.ToggleCompletedAsync(main.PaneRow()!);
+            Assert.Equal([id], edited);
+        });
+    }
+
     [Fact]
     public Task TheCompletedSectionOpensPerListAndIsRemembered()
     {

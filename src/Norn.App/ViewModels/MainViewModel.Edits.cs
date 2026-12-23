@@ -66,20 +66,20 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>"Complete forever": ends a repeating task, with no next date.</summary>
-    public async Task CompleteForeverAsync(TaskRowViewModel row)
+    public async Task CompleteForeverAsync(TaskRowViewModel row, bool fromList = true)
     {
         ArgumentNullException.ThrowIfNull(row);
         IReadOnlyList<ItemSnapshot> before = _store.Snapshot(row.ItemId, withSubtasks: false);
-        if (!await EditAsync(row.ItemId, "Couldn't complete the task", id => Accounts.CompleteForeverAsync(id))) return;
+        if (!await EditAsync(row.ItemId, "Couldn't complete the task", id => Accounts.CompleteForeverAsync(id), fromList)) return;
         RecordEdit($"Completed “{row.Title}” forever", row.ItemId, before);
         ShowCompletedNotice(History[0].Description);
         RefreshDetail();
     }
 
-    // ---- The right-click menu's quick edits ----
+    // ---- The task menu's quick edits ----
 
     /// <summary>Moves the due date to <paramref name="day"/>, keeping its time (and see <see cref="Reschedule.To"/> for the start).</summary>
-    public async Task RescheduleAsync(TaskRowViewModel row, DateOnly day)
+    public async Task RescheduleAsync(TaskRowViewModel row, DateOnly day, bool fromList = true)
     {
         ArgumentNullException.ThrowIfNull(row);
         if (_shown.Tasks.FirstOrDefault(t => t.ItemId == row.ItemId) is not { } task) return;
@@ -91,14 +91,14 @@ public sealed partial class MainViewModel
         {
             string edited = TaskEdits.SetDue(raw, due, zone, now);
             return start == oldStart ? edited : TaskEdits.SetStart(edited, start, zone, now);
-        });
+        }, fromList);
     }
 
-    public async Task SetPriorityAsync(TaskRowViewModel row, int level)
+    public async Task SetPriorityAsync(TaskRowViewModel row, int level, bool fromList = true)
     {
         ArgumentNullException.ThrowIfNull(row);
         if (level == row.PriorityLevel) return; // so a PRIORITY:2 from another app isn't rewritten as 1
-        await EditRowAsync(row, $"Changed the priority of “{row.Title}”", (raw, now) => TaskEdits.SetPriority(raw, Priority.ToRfc(level), now));
+        await EditRowAsync(row, $"Changed the priority of “{row.Title}”", (raw, now) => TaskEdits.SetPriority(raw, Priority.ToRfc(level), now), fromList);
     }
 
     /// <summary>The lists a task can move to: the others in its account that can be written to.</summary>
@@ -110,10 +110,10 @@ public sealed partial class MainViewModel
         return Lists.Where(l => l.AccountId == account && l.Id != current && !l.IsReadOnly).ToList();
     }
 
-    private async Task EditRowAsync(TaskRowViewModel row, string description, Func<string, DateTimeOffset, string> edit)
+    private async Task EditRowAsync(TaskRowViewModel row, string description, Func<string, DateTimeOffset, string> edit, bool fromList)
     {
         IReadOnlyList<ItemSnapshot> before = _store.Snapshot(row.ItemId, withSubtasks: false);
-        if (!await EditAsync(row.ItemId, "Couldn't save the change", id => Accounts.EditTaskAsync(id, edit))) return;
+        if (!await EditAsync(row.ItemId, "Couldn't save the change", id => Accounts.EditTaskAsync(id, edit), fromList)) return;
         RecordEdit(description, row.ItemId, before);
         RefreshDetail();
     }

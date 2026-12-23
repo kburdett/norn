@@ -4,6 +4,8 @@ Can Norn be used comfortably on a touchscreen tablet, such as a Surface, without
 
 **Merged since:** the small-windows work, and a rearranged detail pane with subtasks and date headings. The findings haven't been retested against those, apart from the grip. Two additions to look at in the same way (*code*): the title's box now shows only on hover and focus, so touch gets no hint that it can be edited, and the "Part of …" link looks too short for a finger.
 
+**Done since:** steps 1 to 4 of the [suggested order](#suggested-order), which is findings 1, 2 and 4 to 11. They were tried with simulated touch in the normal build, and most of them in the published one. Steps 5 and 6 (the on-screen keyboard, and swiping) wait for a real tablet. Below, "Size now" and "Problem" describe Norn as it was reviewed.
+
 ## Short answer
 
 **Nearly.** Tapping, scrolling and press-and-hold already work in the task list, because Norn uses standard Windows controls. What's left is mostly small custom buttons, text fields hidden by the on-screen keyboard, and one real bug: the grip that resizes the detail pane didn't work at all, even with a mouse (now fixed).
@@ -59,6 +61,7 @@ Work: **S** is under an hour or so, **M** is about half a day, **L** is more. Th
 - **Work:** S for the fix, M with the extras.
 
 **2. Just missing a checkbox opens the task instead.** *Touched, measured.*
+- **Fixed since the audit:** it's 44 px wide and the row's full height. A tap 11 px left of the box now completes the task. Subtasks in the pane got the same, 40 px high.
 - **Problem:** this is the most used target in the app, and it's 32 × 32 px. A near miss does something else, which feels like the app misread you.
 - **Evidence:** a tap 8 px left of the box, and one in the gap before the title, both opened the pane and left the task open.
 - **Fix:** in `PriorityCheckBoxStyle` (`App.xaml:41`), make `Root` 44 px wide and the row's full height (48), keeping the 20 px box. Take the extra width from the row's left padding and the 8 px gap, so titles don't move.
@@ -73,12 +76,16 @@ Work: **S** is under an hour or so, **M** is about half a day, **L** is more. Th
 - **Work:** M.
 
 **4. In the narrow sidebar, you can't tell entries apart.** *Seen in the small-windows snapshot.*
+- **Fixed since the audit**, as suggested below. While a category is showing, the Categories button looks selected.
+- **A worse bug turned up on the way, also fixed:** when Norn *started* in a window narrower than 1000 px, the sidebar was completely empty.
 - **Problem:** below 1000 px the sidebar is icons only. Every category has the same tag icon, and lists are only colored dots. A mouse user can hover for the name; a finger can't. This is the normal state on most Surfaces held upright. The ☰ button does open the full sidebar with names, but that's an extra step each time.
 - **Evidence:** five identical tags at 960 px. Tooltips on press-and-hold aren't a safe substitute: holding the Undo button showed none that I could detect, and letting go pressed the button.
 - **Fix:** in the narrow sidebar, replace the categories with one **Categories** button that opens the full sidebar, and show each list's first letter inside its colored dot.
 - **Work:** M. The small-windows work it builds on is now merged.
 
 ### Small targets
+
+**All of these are fixed since the audit**, at the sizes suggested. Repair and Ended on purpose also moved to a line of their own, because beside the open pane the second one was cut off.
 
 **5. The small icon buttons.** *Measured, except where noted.* All are below 40 × 40. Those marked * are also below WCAG's 24 px in one direction, though the space around them may qualify them for its exception.
 
@@ -101,6 +108,8 @@ Work: **S** is under an hour or so, **M** is about half a day, **L** is more. Th
 **8. Undo, Repair and Ended on purpose.** *Measured.* Undo in the "Completed" notice is 56 × 29. In a row for a series ended early, Repair is 57 × 25, and Ended on purpose, which does the opposite, is 8 px away. *Fix:* 40 px high for Undo, 32 or more for the other two, with at least 80 px of width for Repair. **Work:** S.
 
 ### Hidden or missing without a mouse and keyboard
+
+**All of these are fixed since the audit**, as suggested.
 
 **9. Nothing hints at press-and-hold.** *Touched.*
 - **Problem:** holding a task opens its menu, which works well, but nobody would know. Complete forever is only in that menu.
@@ -157,10 +166,10 @@ Effective size is the resolution divided by the scale. Resolutions are from Micr
 
 | Step | Findings | Why |
 | --- | --- | --- |
-| **1. The grip** | 1 | A bug for everyone. Fixed; the extras can wait for step 2 |
-| **2. Bigger targets** | 2, 5, 6, 7, 8 | One pass over sizes, with the biggest gain for touch |
-| **3. Visible actions** | 9, 10, 11 | Small, and they help mouse users too |
-| **4. Narrow sidebar** | 4 | Builds on the small-windows work, now merged |
+| **1. The grip** | 1 | **Done**, apart from the extras |
+| **2. Bigger targets** | 2, 5, 6, 7, 8 | **Done.** One pass over sizes, with the biggest gain for touch |
+| **3. Visible actions** | 9, 10, 11 | **Done.** Small, and they help mouse users too |
+| **4. Narrow sidebar** | 4 | **Done.** Builds on the small-windows work |
 | **5. Keyboard** | 3 | Try it on a real tablet first |
 | **6. Swipe** | 12 | Only if tablet use becomes regular |
 
