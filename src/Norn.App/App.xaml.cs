@@ -144,6 +144,7 @@ public partial class App : Application
             reminders.Dispose();
             notifier.Dispose();
             NetworkChange.NetworkAvailabilityChanged -= onNetwork;
+            window.SavePlacement();
             window.AppWindow.Hide();
         }
         // Then, without the UI thread: agents' sessions and a sync in progress stop (both write
@@ -196,6 +197,7 @@ public partial class App : Application
                 Quit();
                 return;
             }
+            window.SavePlacement();
             window.AppWindow.Hide();
             if (settings.TrayTipShown) return;
             settings.TrayTipShown = true;

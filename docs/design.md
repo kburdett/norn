@@ -278,6 +278,21 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 - Search (Ctrl+F, in the title bar) finds tasks whose title, description or categories contain every typed word, as a word or the start of one, ignoring case and accents. Results update as you type; title matches rank first; Esc returns to the previous view.
 - Later modules (Calendar, Contacts, Mail) appear as top-level sidebar entries.
 
+### Window sizes
+
+*Implemented (Dec 23, 2026; `MainWindow.Layout.cs`).* Sizes are in effective pixels, so they hold at any display scale.
+
+| Window width | Sidebar | Detail pane |
+| --- | --- | --- |
+| 1000 and up | Open, or as the user left it | Beside the list, which keeps at least 360 |
+| 800 to 999 | Icons; opens over the list | Beside the list |
+| Under 800 | Icons; opens over the list | Over the list, or in its place when less than 160 of the list would show |
+
+- **The chosen widths come back** when there's room again: a small window never changes the saved pane width, or a sidebar the user closed.
+- **A covered list is hidden**, so the keyboard can't reach what can't be seen. Closing the pane returns to the task's row.
+- **The smallest window** is 500 × 500. Headings end in "…" rather than wrapping.
+- **Size and position are remembered** (`AppSettings.Window`), and whether the window was maximized. They're saved when it closes, to the notification area or for good. If its screen has gone, the window opens on the nearest one, and never larger than it.
+
 ### Task views (v1)
 
 - **List:** a ListView with checkbox, title, due date, priority color and category chips. Subtasks are indented and collapsible.
@@ -342,6 +357,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 *Detail pane, implemented in M3* (`TaskDetailViewModel`; `TaskEdits.SetDescription`, `SetPriority`, `SetCategories`, `SetDue`, `SetStart`):
 
 - **Opening.** Selecting a task opens the pane on the right; Esc or the close button hides it. Switching to a view that doesn't show the task closes it too, saving anything still being typed.
+- **In a small window** the pane goes over the list; see "Window sizes".
 - **Resizing.** Drag the grip on the pane's left edge, or focus it and use Left and Right (Home and End for the smallest and largest). The pane is at least 320 px wide and leaves the task list at least 360 px; its width is remembered.
 - **Saving.** Each field saves when it's committed (focus leaves it, or Enter) and only if it changed. The edit is applied to the task's current text, so it never overwrites fields a sync changed meanwhile. Saves don't move keyboard focus.
 - **Dates.** Start and due each have a day and an optional time, one compact row each: a button showing the value ("Tue, Dec 8, 1:00 PM", or "None") opens a calendar with a time picker, "No time" and "No … date". Calendars start the week on the day Windows is set to (`GlobalizationPreferences.WeekStartsOn`).

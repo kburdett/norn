@@ -51,7 +51,7 @@
       <Button Click="OnAddAccountClick" ToolTipService.ToolTip="Add a CalDAV account" AutomationProperties.Name="Add account">
         <StackPanel Orientation="Horizontal" Spacing="8">
           <SymbolIcon Symbol="Add" />
-          <TextBlock Text="Add account" />
+          <TextBlock Text="Add account" TextWrapping="Wrap" />
         </StackPanel>
       </Button>
 
@@ -64,7 +64,7 @@
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
           <StackPanel Spacing="2" VerticalAlignment="Center">
-            <TextBlock Text="Default list for new tasks" />
+            <TextBlock Text="Default list for new tasks" TextWrapping="Wrap" />
             <TextBlock Text="Used in Today and other views that mix lists. In a list, new tasks go to that list; #List picks another." TextWrapping="Wrap"
                        Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
           </StackPanel>
@@ -102,7 +102,7 @@
           <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
         <StackPanel Spacing="2" VerticalAlignment="Center">
-          <TextBlock Text="Sync in the background every" />
+          <TextBlock Text="Sync in the background every" TextWrapping="Wrap" />
           <TextBlock Text="Changes you make sync a few seconds later regardless." TextWrapping="Wrap"
                      Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
           <TextBlock Text="{x:Bind vm:SettingsViewModel.IntervalNote}" TextWrapping="Wrap" Visibility="{x:Bind local:Bind.VisibleIf(vm:SettingsViewModel.HasIntervalNote)}"
@@ -125,7 +125,7 @@
           <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
         <StackPanel Spacing="2" VerticalAlignment="Center">
-          <TextBlock Text="Keep running in the notification area when closed" />
+          <TextBlock Text="Keep running in the notification area when closed" TextWrapping="Wrap" />
           <TextBlock Text="Reminders and sync carry on with the window closed. Quit from the icon's menu." TextWrapping="Wrap"
                      Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </StackPanel>
@@ -137,7 +137,7 @@
           <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
         <StackPanel Spacing="2" VerticalAlignment="Center">
-          <TextBlock Text="Start Norn when you sign in" />
+          <TextBlock Text="Start Norn when you sign in" TextWrapping="Wrap" />
           <TextBlock Text="Starts in the notification area, without opening the window, so reminders arrive from the start of the day." TextWrapping="Wrap"
                      Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </StackPanel>
@@ -156,7 +156,7 @@
           <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <StackPanel Spacing="2" VerticalAlignment="Center">
-          <TextBlock Text="Let AI agents use your tasks" />
+          <TextBlock Text="Let AI agents use your tasks" TextWrapping="Wrap" />
           <TextBlock Text="Agents that support MCP, such as Claude, can find, add and change your tasks while Norn is running. Before deleting tasks, or changing several at once, Norn asks you. Their changes appear under Agent activity in the status bar, each with its own Undo. Only programs running as you can connect." TextWrapping="Wrap"
                      Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </StackPanel>
@@ -178,7 +178,7 @@
           <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
         <StackPanel Spacing="2" VerticalAlignment="Center">
-          <TextBlock Text="Open locations and addresses in" />
+          <TextBlock Text="Open locations and addresses in" TextWrapping="Wrap" />
           <TextBlock Text="A task's location, and street addresses in notes, open on this map's website." TextWrapping="Wrap"
                      Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </StackPanel>
@@ -200,7 +200,7 @@
           <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
         <StackPanel Spacing="2" VerticalAlignment="Center">
-          <TextBlock Text="Verbose logging" />
+          <TextBlock Text="Verbose logging" TextWrapping="Wrap" />
           <TextBlock Text="Also logs every server request (address, status, time). Never passwords or task content." TextWrapping="Wrap"
                      Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </StackPanel>
@@ -213,7 +213,7 @@
           <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
         <StackPanel Spacing="2" VerticalAlignment="Center">
-          <TextBlock Text="Logs and diagnostic report" />
+          <TextBlock Text="Logs and diagnostic report" TextWrapping="Wrap" />
           <TextBlock Text="{x:Bind vm:SettingsViewModel.LogFolder}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                      Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </StackPanel>

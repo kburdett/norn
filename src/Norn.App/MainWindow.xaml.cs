@@ -37,7 +37,6 @@ public sealed partial class MainWindow : Window
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
-        AppWindow.Resize(new SizeInt32(1200, 780));
         AppWindow.SetIcon(AppPaths.Icon); // the taskbar's and Alt+Tab's
 
         // Search as you type, a moment after the typing stops.
@@ -50,15 +49,22 @@ public sealed partial class MainWindow : Window
         ViewModel.Edited += OnEdited;
         ViewModel.RowsReplaced += (_, _) => ReselectDetailRow();
         TitleContent.Loaded += (_, _) => AlignSearchBox();
+        TitleContent.SizeChanged += (_, _) => AlignSearchBox(); // the title comes and goes with the window's width
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         if (Content is UIElement root) AddNumberShortcuts(root);
 
-        // The detail pane's width: remembered between sessions, and never so wide that the task
-        // list (at least 360 px beside the sidebar) is squeezed out.
         _settings = AppSettings.Current;
-        if (_settings.DetailPaneWidth is { } width) DetailPane.Width = Math.Max(320, width);
+        RestorePlacement();
+        if (Content is FrameworkElement frame)
+        {
+            frame.SizeChanged += (_, _) => ArrangeForWidth();
+            frame.Loaded += (_, _) => frame.XamlRoot.Changed += (_, _) => SetSmallestSize(); // moved to a screen with another scale
+        }
+
+        // The detail pane's width: remembered between sessions, and never so wide that the task
+        // list is squeezed out (see ArrangeDetail).
         DetailSizer.Target = DetailPane;
-        DetailSizer.MaximumWidth = () => (Content as FrameworkElement)?.ActualWidth - Navigation.OpenPaneLength - 360 ?? 380;
+        DetailSizer.MaximumWidth = () => ContentWidth - ListWidth;
         DetailSizer.Committed += (_, w) =>
         {
             _settings.DetailPaneWidth = w;
@@ -69,6 +75,7 @@ public sealed partial class MainWindow : Window
         // focus. Coming back to Norn with nothing focused, focus the task list.
         Activated += (_, e) =>
         {
+            MaximizeIfItWas();
             if (e.WindowActivationState == WindowActivationState.Deactivated || Content?.XamlRoot is not { } xamlRoot) return;
             if (FocusManager.GetFocusedElement(xamlRoot) is null) TaskList.Focus(FocusState.Programmatic);
         };
@@ -327,8 +334,7 @@ public sealed partial class MainWindow : Window
     /// <summary>Brings the window to the front (a reminder was clicked), restoring it if minimized.</summary>
     public void BringToFront()
     {
-        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
-            presenter.Restore();
+        if (_presenter.State == OverlappedPresenterState.Minimized) _presenter.Restore();
         AppWindow.Show();
         Activate();
     }
@@ -424,7 +430,7 @@ public sealed partial class MainWindow : Window
         ViewModel.CloseSettings();
         SettingsHost.Content = null;
         SettingsHost.Visibility = Visibility.Collapsed;
-        TaskViewGrid.Visibility = Visibility.Visible;
+        ArrangeDetail(); // shows the task view again
         ShowSettingsSelected(false);
         if (_hiddenIndicator is { } bar) bar.Visibility = Visibility.Visible;
         _hiddenIndicator = null;
@@ -459,6 +465,7 @@ public sealed partial class MainWindow : Window
         SettingsText.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         ArrangeCounts();
         AlignSearchBox();
+        ArrangeDetail(); // more or less room for it
     }
 
     /// <summary>
@@ -468,7 +475,7 @@ public sealed partial class MainWindow : Window
     private void AlignSearchBox()
     {
         if (Content is not UIElement root || !TitleContent.IsLoaded) return;
-        double paneWidth = Navigation.IsPaneOpen ? Navigation.OpenPaneLength : Navigation.CompactPaneLength;
+        double paneWidth = WindowWidth - ContentWidth;
         double left = TitleContent.TransformToVisual(root).TransformPoint(default).X - TitleContent.Margin.Left;
         TitleContent.Margin = new Thickness(Math.Max(0, paneWidth - left), 0, 4, 0);
     }
@@ -850,6 +857,7 @@ public sealed partial class MainWindow : Window
         _selectedKey = ViewModel.Detail?.ItemId ?? _selectedKey;
         ViewModel.CloseDetail();
         ReselectDetailRow();
+        TaskList.UpdateLayout(); // it may have been hidden behind the pane
         if (TaskList.SelectedItem is { } row && TaskList.ContainerFromItem(row) is Control container) container.Focus(FocusState.Keyboard);
         else TaskList.Focus(FocusState.Keyboard);
     }
@@ -1067,6 +1075,7 @@ public sealed partial class MainWindow : Window
                 FrameworkElementAutomationPeer.CreatePeerForElement(CompletedNoticeText)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged));
         }
         if (e.PropertyName != nameof(MainViewModel.Detail)) return;
+        ArrangeDetail();
         if (_notesSource is not null) _notesSource.PropertyChanged -= OnDetailPropertyChanged;
         _notesSource = ViewModel.Detail;
         if (_notesSource is not null) _notesSource.PropertyChanged += OnDetailPropertyChanged;
