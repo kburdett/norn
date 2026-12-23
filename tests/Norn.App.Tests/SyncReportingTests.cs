@@ -10,7 +10,7 @@ public sealed class SyncReportingTests : AppTestBase
 {
     private static SyncSummary Failed(params string[] errors) => new([], errors);
 
-    private static SyncSummary Pushed(PushReport push) => new([new AccountSyncReport([new ListSyncReport("Inbox", push, null, null)])], []);
+    private static SyncSummary Pushed(PushReport push) => new([new AccountSyncReport([new ListSyncReport(1, "Inbox", push, null, null)])], []);
 
     /// <summary>Syncs, as the button does, and waits until the result is shown.</summary>
     private async Task SyncAsync(MainViewModel main, SyncSummary summary)

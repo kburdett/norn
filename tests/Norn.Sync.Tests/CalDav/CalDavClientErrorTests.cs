@@ -71,6 +71,34 @@ public sealed class CalDavClientErrorTests
         Assert.Same(cause, ex.InnerException);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError, "The server returned 500 InternalServerError")]
+    [InlineData(HttpStatusCode.MultiStatus, "sent a response Norn couldn't read")]
+    public async Task AnUnexpectedAnswerIsExplainedWithoutTheUserName(HttpStatusCode status, string expected)
+    {
+        FakeDavServer server = new FakeDavServer().On("PROPFIND", ListUrl, _ => new HttpResponseMessage(status) { Content = new StringContent("<oops") });
+        using CalDavClient client = new(new Uri(Server), new CalDavCredentials("norn", "a-secret"), server);
+
+        CalDavException ex = await Assert.ThrowsAsync<CalDavException>(
+            () => CalDavCalendarSync.GetStateAsync(client, new Uri(ListUrl), TestContext.Current.CancellationToken));
+
+        Assert.Contains(expected, ex.Message, StringComparison.Ordinal);
+        Assert.Contains("(cloud.example.com/remote.php/dav/calendars/~user/tasks/)", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AUserNameInTheServersAddressIsLeftOutToo()
+    {
+        string url = ListUrl.Replace("https://", "https://norn@", StringComparison.Ordinal);
+        FakeDavServer server = new FakeDavServer().On("PROPFIND", url, _ => throw new HttpRequestException("No such host is known."));
+        using CalDavClient client = new(new Uri(Server), new CalDavCredentials("norn", "a-secret"), server);
+
+        CalDavException ex = await Assert.ThrowsAsync<CalDavException>(
+            () => CalDavCalendarSync.GetStateAsync(client, new Uri(url), TestContext.Current.CancellationToken));
+
+        Assert.Equal($"Couldn't reach {Server}: No such host is known.", ex.Message);
+    }
+
     [Fact]
     public async Task AServerThatNeverAnswersTimesOut()
     {

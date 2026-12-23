@@ -95,6 +95,28 @@ public sealed class FileLoggerProviderTests : IDisposable
     }
 
     [Fact]
+    public void DeletesOldFilesEachNewDayWhileItRuns()
+    {
+        Directory.CreateDirectory(_folder);
+        string old = Path.Combine(_folder, "norn-20261214.log");
+        File.WriteAllText(old, "x");
+        File.SetLastWriteTimeUtc(old, new DateTime(2026, 12, 14, 0, 0, 0, DateTimeKind.Utc)); // six days: kept at the start
+
+        using (FileLoggerProvider provider = NewProvider())
+        {
+            ILogger logger = provider.CreateLogger("Norn");
+            logger.LogInformation("one");
+            SpinUntilWritten("norn-20261220.log");
+            Assert.True(File.Exists(old));
+            _clock.Advance(TimeSpan.FromDays(2));
+            logger.LogInformation("two");
+        }
+
+        Assert.False(File.Exists(old));
+        Assert.Contains("norn-20261222.log", Files());
+    }
+
+    [Fact]
     public void LoggingAfterDisposeIsDroppedQuietly()
     {
         FileLoggerProvider provider = NewProvider();

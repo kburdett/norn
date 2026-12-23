@@ -345,7 +345,7 @@ public sealed partial class AccountsService : IAsyncDisposable
         foreach (ListSyncReport failed in reports.SelectMany(r => r.Lists.Where(l => l.Error is not null)))
         {
             errors.Add($"{failed.Name}: {failed.Error}");
-            _log.ListSyncFailed(failed.Error);
+            _log.ListSyncFailed(failed.Id, failed.Error);
         }
         SyncSummary summary = new(reports, errors) { AccountIds = accounts.Select(a => a.Id).ToList(), SignIn = signIn };
         _log.Synced(reports.Count, summary.Changes, summary.Conflicts, summary.KeptAside, errors.Count);

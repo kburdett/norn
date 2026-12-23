@@ -16,7 +16,7 @@ namespace Norn.Sync.CalDav;
 public sealed record SyncOptions(bool Push = true, bool Pull = true, bool Rediscover = false, bool Full = false, bool RetryFailedNow = false);
 
 /// <summary>What one sync did to one list. <see cref="Error"/> is set if the list failed.</summary>
-public sealed record ListSyncReport(string Name, PushReport? Push, PullReport? Pull, string? Error)
+public sealed record ListSyncReport(long Id, string Name, PushReport? Push, PullReport? Pull, string? Error)
 {
     /// <summary>The server refused the sign-in (see <see cref="CalDavException.NeedsSignIn"/>).</summary>
     public bool NeedsSignIn { get; init; }
@@ -110,7 +110,7 @@ public static class CalDavAccounts
         ArgumentNullException.ThrowIfNull(credentials);
         string? password = account.CredentialReference is { } reference ? credentials.GetPassword(reference, account.UserName) : null;
         if (password is null)
-            throw new CalDavException($"No password is saved for {account.DisplayName}. Edit the account to enter it.") { MissingPassword = true };
+            throw new CalDavException("No password is saved for this account. Edit the account to enter it.") { MissingPassword = true };
         return new CalDavClient(account.ServerUrl, new CalDavCredentials(account.UserName, password), handler);
     }
 
@@ -195,7 +195,7 @@ public static class CalDavAccounts
         return new AccountSyncReport(lists.Where(l => reports.ContainsKey(l.Id)).Select(l => reports[l.Id]).ToList()) { ListsRemoved = removed };
     }
 
-    private static ListSyncReport NewReport(StoredCalendar list) => new(list.DisplayName ?? list.Href, null, null, null);
+    private static ListSyncReport NewReport(StoredCalendar list) => new(list.Id, list.DisplayName ?? list.Href, null, null, null);
 
     private static Task<List<StoredCalendar>> GetTaskListsAsync(StoreWriter store, StoredAccount account, CancellationToken cancellationToken) =>
         store.RunAsync(s => s.GetCalendars(account.Id).Where(c => c.SupportsTasks).ToList(), cancellationToken);

@@ -16,6 +16,21 @@ internal static class Program
 {
     private static async Task<int> Main()
     {
+        try
+        {
+            return await RunAsync().ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // The last line of defence: the agent's log gets a line saying why, not a bare crash.
+        catch (Exception e)
+#pragma warning restore CA1031
+        {
+            // With the type, because this build leaves the system's own messages out.
+            return Fail($"Something went wrong, so it has to stop ({e.GetType().Name}: {e.Message}).");
+        }
+    }
+
+    private static async Task<int> RunAsync()
+    {
         string pipeName = HuginnPipe.NameFor(HuginnPipe.DefaultDatabase);
         NamedPipeClientStream? pipe = await TryConnectAsync(pipeName, TimeSpan.FromMilliseconds(500)).ConfigureAwait(false);
         if (pipe is null)

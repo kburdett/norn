@@ -193,6 +193,7 @@ public sealed class CalDavAccountsTests : IDisposable
 
         CalDavException ex = Assert.Throws<CalDavException>(() => CalDavAccounts.Connect(account, _credentials));
         Assert.Contains("No password is saved", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("norn@", ex.Message, StringComparison.Ordinal); // the account's name holds the user's
         Assert.True(ex.MissingPassword);
         Assert.True(ex.NeedsSignIn);
     }

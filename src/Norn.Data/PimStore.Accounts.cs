@@ -7,6 +7,9 @@ public sealed record SyncLogEntry(string Finished, string? ListName, string Resu
 
 public sealed partial class PimStore
 {
+    /// <summary>How many syncs the history keeps, over all lists; older ones are dropped as new ones arrive.</summary>
+    public const int SyncLogKept = 500;
+
     /// <summary>The most recent syncs of each list, newest first.</summary>
     public IReadOnlyList<SyncLogEntry> GetSyncLog(int limit = 100)
     {

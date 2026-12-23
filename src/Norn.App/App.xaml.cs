@@ -32,7 +32,7 @@ public partial class App : Application
         };
         // A background thread's exception can't be survived, but it can be logged on the way out.
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
-            UiErrors.Report(e.ExceptionObject as Exception ?? new InvalidOperationException("Unknown unhandled exception"));
+            UiErrors.ReportFatal(e.ExceptionObject as Exception ?? new InvalidOperationException("Unknown unhandled exception"));
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)

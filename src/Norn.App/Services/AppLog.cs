@@ -19,8 +19,12 @@ namespace Norn.App.Services;
 /// </remarks>
 public static class AppLog
 {
-    private static ILoggerFactory? s_factory;
+    private static volatile ILoggerFactory? s_factory;
+    private static FileLoggerProvider? s_file;
     private static volatile bool s_verbose;
+
+    /// <summary>Between <see cref="Start"/> and <see cref="Stop"/>. Otherwise what's logged goes nowhere.</summary>
+    public static bool IsRunning => s_factory is not null;
 
     /// <summary>Verbose: also log each HTTP request (Debug level). Off by default.</summary>
     public static bool Verbose
@@ -33,10 +37,12 @@ public static class AppLog
     public static void Start(bool verbose)
     {
         Verbose = verbose;
+        FileLoggerProvider file = new(AppPaths.LogFolder, TimeProvider.System);
+        s_file = file;
         s_factory = LoggerFactory.Create(builder => builder
             .SetMinimumLevel(LogLevel.Debug)
             .AddFilter((_, level) => level >= (Verbose ? LogLevel.Debug : LogLevel.Information))
-            .AddProvider(new FileLoggerProvider(AppPaths.LogFolder, TimeProvider.System))
+            .AddProvider(file)
             .AddEventSourceLogger());
     }
 
@@ -45,5 +51,12 @@ public static class AppLog
 
     public static ILogger For(string category) => (s_factory ?? NullLoggerFactory.Instance).CreateLogger(category);
 
-    public static void Stop() => s_factory?.Dispose();
+    /// <summary>Writes out what's queued, waiting briefly, and ends logging. Later lines are dropped.</summary>
+    public static void Stop()
+    {
+        ILoggerFactory? factory = s_factory;
+        s_factory = null; // first: a disposed factory throws when asked for a logger
+        factory?.Dispose();
+        s_file?.Dispose(); // the factory doesn't: it only disposes providers it made itself
+    }
 }

@@ -191,11 +191,20 @@ internal sealed class AppHost
     /// <summary>
     /// Quitting's second part, which doesn't need the UI thread: agents' sessions and a sync in
     /// progress stop (both write through the accounts service, so it closes after them), each
-    /// within a few seconds.
+    /// within a few seconds. One that fails is reported, and the rest still stop.
     /// </summary>
     private async Task ShutdownAsync()
     {
-        await _huginn.DisposeAsync().ConfigureAwait(false);
+        await UiErrors.GuardAsync(() => _huginn.DisposeAsync().AsTask()).ConfigureAwait(false);
+        await UiErrors.GuardAsync(StopSyncingAsync).ConfigureAwait(false);
+        await UiErrors.GuardAsync(() => _accounts.DisposeAsync().AsTask()).ConfigureAwait(false);
+        // Both stopped in StopUi; this waits for their last read, and for reminders to be saved.
+        await UiErrors.GuardAsync(() => _viewModel.DisposeAsync().AsTask()).ConfigureAwait(false);
+        await UiErrors.GuardAsync(() => _reminders.DisposeAsync().AsTask()).ConfigureAwait(false);
+    }
+
+    private async Task StopSyncingAsync()
+    {
         try
         {
             await _scheduler.DisposeAsync().AsTask().WaitAsync(s_patience).ConfigureAwait(false);
@@ -204,10 +213,6 @@ internal sealed class AppHost
         {
             _syncLog.SyncOutlivedShutdown(); // it can't harm the database: see AccountsService.DisposeAsync
         }
-        await _accounts.DisposeAsync().ConfigureAwait(false);
-        // Both stopped in StopUi; this waits for their last read, and for reminders to be saved.
-        await _viewModel.DisposeAsync().ConfigureAwait(false);
-        await _reminders.DisposeAsync().ConfigureAwait(false);
     }
 
     private void OnWindowClosing(AppWindow sender, AppWindowClosingEventArgs e)

@@ -67,13 +67,13 @@ public static class CalDavDiscovery
             if (result.StatusCode == HttpStatusCode.Unauthorized)
             {
                 if (result.SentCredentials) throw AuthenticationFailed(client, result.StatusCode);
-                tried.Add($"{candidate}: redirected to another server ({result.Url.GetLeftPart(UriPartial.Authority)}), which asked to log in. "
+                tried.Add($"{client.Redacted(candidate)}: redirected to another server ({CalDavClient.Origin(result.Url)}), which asked to log in. "
                     + "Norn only sends your password to the server you entered; if that server is right, enter it as the server URL.");
                 continue;
             }
             if (result.StatusCode != HttpStatusCode.MultiStatus)
             {
-                tried.Add($"{candidate}: {(int)result.StatusCode} {result.StatusCode}");
+                tried.Add($"{client.Redacted(candidate)}: {(int)result.StatusCode} {result.StatusCode}");
                 continue;
             }
 
@@ -86,15 +86,15 @@ public static class CalDavDiscovery
             }
             catch (FormatException)
             {
-                tried.Add($"{candidate}: a response Norn couldn't read");
+                tried.Add($"{client.Redacted(candidate)}: a response Norn couldn't read");
                 continue;
             }
             if (principal is not null) return principal;
-            tried.Add($"{candidate}: no current-user-principal in the response");
+            tried.Add($"{client.Redacted(candidate)}: no current-user-principal in the response");
         }
 
         throw new CalDavException(
-            $"Couldn't find a CalDAV account at {client.ServerUrl}. Tried:{Environment.NewLine}  "
+            $"Couldn't find a CalDAV account at {client.Redacted(client.ServerUrl)}. Tried:{Environment.NewLine}  "
             + string.Join(Environment.NewLine + "  ", tried));
     }
 
@@ -105,7 +105,7 @@ public static class CalDavDiscovery
         return result.ParseMultiStatus().Responses
             .Select(r => DavXml.HrefIn(r[DavNames.CalendarHomeSet], result.Url))
             .FirstOrDefault(u => u is not null)
-            ?? throw new CalDavException($"The server didn't say where the calendars are (no calendar-home-set on {principal}).");
+            ?? throw new CalDavException($"The server didn't say where the calendars are (no calendar-home-set on {client.Redacted(principal)}).");
     }
 
     /// <summary>
@@ -167,7 +167,7 @@ public static class CalDavDiscovery
     }
 
     private static CalDavException AuthenticationFailed(CalDavClient client, HttpStatusCode status) =>
-        new($"Login failed for {client.Credentials.UserName} at {client.ServerUrl.GetLeftPart(UriPartial.Authority)}. "
+        new($"Login failed at {CalDavClient.Origin(client.ServerUrl)}. "
             + "Check the user name and password. For Nextcloud with two-factor login, use an app password.", status);
 
     private static string? NonEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

@@ -86,11 +86,11 @@ public static class CalDavCalendarSync
             }
 
             token = multiStatus.SyncToken
-                ?? throw new CalDavException($"The server's change list had no sync token ({collectionUrl}).");
+                ?? throw new CalDavException($"The server's change list had no sync token ({client.Redacted(collectionUrl)}).");
             if (!truncated) return new CalDavChanges(token, [.. changed.Values], [.. deleted.Values], isFullSync);
         }
 
-        throw new CalDavException($"The server kept truncating the change list for {collectionUrl}; gave up after {MaxTruncatedRounds} rounds.");
+        throw new CalDavException($"The server kept truncating the change list for {client.Redacted(collectionUrl)}; gave up after {MaxTruncatedRounds} rounds.");
     }
 
     /// <summary>The collection's current sync token and ctag, without listing its members.</summary>

@@ -82,8 +82,8 @@ internal static partial class LogMessages
     [LoggerMessage(Level = LogLevel.Critical, Message = "Norn couldn't start")]
     public static partial void StartupFailed(this ILogger logger, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Sync of a list failed: {Error}")]
-    public static partial void ListSyncFailed(this ILogger logger, string? error);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Sync of list {List} failed: {Error}")]
+    public static partial void ListSyncFailed(this ILogger logger, long list, string? error);
 
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Synced {Accounts} account(s): {Changes} change(s), {Conflicts} conflict(s), {KeptAside} kept aside, {Errors} error(s)")]
