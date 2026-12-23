@@ -1,0 +1,53 @@
+# Weekly dependency update PRs. Nothing merges by itself: CI runs on each PR, then it's reviewed.
+# Security updates ignore the schedule and the cooldown. Moving to a new .NET version (net12.0)
+# stays a manual upgrade (ADR 0004).
+version: 2
+
+updates:
+  # Directory.Packages.props
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5
+    # A package joins the first group it matches; a major update outside xunit gets its own PR.
+    groups:
+      # xunit.v3 and xunit.v3.aot must stay on the same version.
+      xunit:
+        patterns:
+          - xunit.v3*
+      minor-and-patch:
+        patterns:
+          - "*"
+        # Always its own PR: pinned, and an upgrade is a deliberate decision (ADR 0003).
+        exclude-patterns:
+          - Ical.Net
+        update-types:
+          - minor
+          - patch
+
+  # global.json
+  - package-ecosystem: dotnet-sdk
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5
+    ignore:
+      # A new major version is the manual upgrade above.
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-major
+
+  # .github/workflows
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5
+    groups:
+      actions:
+        patterns:
+          - "*"
