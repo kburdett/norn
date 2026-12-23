@@ -85,11 +85,14 @@ public static class IcsItemParser
         return new ParsedItem(other?.Properties.Get<string>("UID"), other?.Name, null);
     }
 
+    /// <summary>Whether it's a RELATED-TO that names the task's parent (the default), not a sibling or child.</summary>
+    internal static bool IsParentLink(ICalendarProperty property) =>
+        property.Name == "RELATED-TO"
+        && (property.Parameters.Get("RELTYPE") ?? "PARENT").Equals("PARENT", StringComparison.OrdinalIgnoreCase);
+
     internal static TaskFields ToTaskFields(Todo todo)
     {
-        ICalendarProperty? parent = todo.Properties
-            .Where(p => p.Name == "RELATED-TO")
-            .FirstOrDefault(p => (p.Parameters.Get("RELTYPE") ?? "PARENT").Equals("PARENT", StringComparison.OrdinalIgnoreCase));
+        ICalendarProperty? parent = todo.Properties.FirstOrDefault(IsParentLink);
 
         string? sortOrderText = todo.Properties.FirstOrDefault(p => p.Name == "X-APPLE-SORT-ORDER")?.Value?.ToString();
 

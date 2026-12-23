@@ -43,6 +43,9 @@ public sealed class TaskToAdd
     [Description("How it repeats, as an iCalendar RRULE such as FREQ=WEEKLY;BYDAY=MO. Needs a due date.")]
     public string? Repeat { get; init; }
 
+    [Description(WriteTools.RemindersHelp)]
+    public string[]? Reminders { get; init; }
+
     /// <summary>Anything else the agent sent. It's refused, not ignored: nested subtasks, say, would otherwise be lost silently.</summary>
     [JsonExtensionData]
     public IDictionary<string, JsonElement>? Unknown { get; set; }
@@ -70,7 +73,7 @@ internal sealed partial class BulkTools
         string client = WriteTools.ClientName(server);
         return await ToolGuard.RunAsync(logger, Tool, ToolGuard.WriteFailed, async () =>
         {
-            List<Planned> plan = ParsePlan(tasks);
+            List<Planned> plan = ParsePlan(tasks, clock.LocalTimeZone);
             string arguments = PlanArguments(tasks, list, parentUid);
             WriteTools.Destination to = store.Read(Tool, s => WriteTools.ResolveDestination(s, list, parentUid));
             if (!await AskAsync(Tool, AskToCreate(client, plan, to), cancellationToken).ConfigureAwait(false))
@@ -94,7 +97,7 @@ internal sealed partial class BulkTools
     }
 
     /// <summary>Checks every task, so a plan with a mistake is refused before the user is asked.</summary>
-    private static List<Planned> ParsePlan(TaskToAdd[]? tasks)
+    private static List<Planned> ParsePlan(TaskToAdd[]? tasks, TimeZoneInfo zone)
     {
         if (tasks is null || tasks.Length == 0) throw new McpException("tasks is required: one or more tasks to add.");
         if (tasks.Length > MaxTasks) throw new McpException($"At most {MaxTasks} tasks at a time; this call has {tasks.Length}. Add the rest in another call, with parentUid.");
@@ -115,7 +118,7 @@ internal sealed partial class BulkTools
             WriteTools.NewTask parsed;
             try
             {
-                parsed = WriteTools.ParseNewTask(task.Title, task.Due, task.Start, task.Priority, task.Notes, task.Categories, task.Repeat);
+                parsed = WriteTools.ParseNewTask(task.Title, task.Due, task.Start, task.Priority, task.Notes, task.Categories, task.Repeat, task.Reminders, zone);
             }
             catch (McpException e)
             {
@@ -156,6 +159,7 @@ internal sealed partial class BulkTools
         line.Append(' ', 4 * Math.Min(planned.Depth, 6)).Append(CultureInfo.InvariantCulture, $"“{OneLine(fields.Title)}”");
         if (fields.Due is { } due) line.Append(CultureInfo.InvariantCulture, $" · due {Moment(due)}");
         if (fields.RecurrenceRule is { } rule) line.Append(CultureInfo.InvariantCulture, $" · {RecurrenceText.Describe(rule, CultureInfo.CurrentCulture)}");
+        if (planned.Task.Reminders.Count > 0) line.Append(CultureInfo.InvariantCulture, $" · {Count(planned.Task.Reminders.Count, "reminder")}");
         if (planned.Task.Notes is not null) line.Append(" · with notes");
         return line.ToString();
     }
@@ -180,6 +184,7 @@ internal sealed partial class BulkTools
             WriteTools.Put(w, "title", task.Title); WriteTools.Put(w, "key", task.Key); WriteTools.Put(w, "parentKey", task.ParentKey);
             WriteTools.Put(w, "due", task.Due); WriteTools.Put(w, "start", task.Start); WriteTools.Put(w, "priority", task.Priority);
             WriteTools.Put(w, "notes", task.Notes); WriteTools.Put(w, "categories", task.Categories); WriteTools.Put(w, "repeat", task.Repeat);
+            WriteTools.Put(w, "reminders", task.Reminders);
             w.WriteEndObject();
         }
         w.WriteEndArray();

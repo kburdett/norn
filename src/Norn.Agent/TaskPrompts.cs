@@ -48,7 +48,7 @@ internal sealed class TaskPrompts(HuginnStore store, TaskTools tools, TimeProvid
             + "Give due dates only where they matter, working back from the deadline. Put details in a task's notes, not its title. ");
         ask.Append(name is null
             ? "Ask me which of my lists to put it in, suggesting one. "
-            : $"It goes in my “{name}” list: point out any task there that's already part of it. ");
+            : $"It goes in my “{name}” list: point out any task there that's already part of it, and could move under it. ");
         if (canWrite)
         {
             ask.Append(canConfirm

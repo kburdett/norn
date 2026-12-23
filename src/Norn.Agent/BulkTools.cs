@@ -127,7 +127,7 @@ internal sealed partial class BulkTools(HuginnStore store, IAgentWriter writer, 
             });
     }
 
-    [Description("Makes the same change to several tasks at once: their due or start date, priority, or categories; only what's passed changes. Pass \"none\" to clear due or start. Norn asks the user to allow it first, and waits up to 2 minutes for an answer. For one task, use update_task. The change is listed in Norn's agent activity, where the user can undo it.")]
+    [Description("Makes the same change to several tasks at once: their parent, due or start date, priority, or categories; only what's passed changes. Pass \"none\" to clear parentUid, due or start. Norn asks the user to allow it first, and waits up to 2 minutes for an answer. For one task, use update_task. The change is listed in Norn's agent activity, where the user can undo it.")]
     private Task<BulkResult> UpdateTasks(
         McpServer server,
         [Description("The tasks' uids, from search_tasks.")] string[] uids,
@@ -136,18 +136,22 @@ internal sealed partial class BulkTools(HuginnStore store, IAgentWriter writer, 
         [Description("none, low, medium or high.")] string? priority = null,
         [Description("Categories (tags) to add to each task.")] string[]? addCategories = null,
         [Description("Categories to take off each task.")] string[]? removeCategories = null,
+        [Description("Makes them subtasks of the task with this uid, in the same list, along with their own subtasks; or none to take them out from under their parents.")] string? parentUid = null,
         CancellationToken cancellationToken = default)
     {
         string arguments = WriteTools.Arguments(w =>
         {
             WriteTools.Put(w, "uids", uids); WriteTools.Put(w, "due", due); WriteTools.Put(w, "start", start); WriteTools.Put(w, "priority", priority);
             WriteTools.Put(w, "addCategories", addCategories); WriteTools.Put(w, "removeCategories", removeCategories);
+            WriteTools.Put(w, "parentUid", parentUid);
         });
         TaskDate? dueDate = null;
         TaskDate? startDate = null;
         int? rfcPriority = null;
         string[] add = [];
         string[] remove = [];
+        string? newParent = null;
+        string where = "";
         List<string> changes = new();
         List<string> fields = new();
 
@@ -165,12 +169,25 @@ internal sealed partial class BulkTools(HuginnStore store, IAgentWriter writer, 
                 if (add.Length > 0) changes.Add($"Add the {(add.Length == 1 ? "category" : "categories")} {string.Join(", ", add)}");
                 if (remove.Length > 0) changes.Add($"Remove the {(remove.Length == 1 ? "category" : "categories")} {string.Join(", ", remove)}");
                 if (add.Length > 0 || remove.Length > 0) fields.Add("categories");
-                if (changes.Count == 0) throw new McpException("Nothing to change: pass at least one of due, start, priority, addCategories or removeCategories.");
+                if (parentUid is not null) fields.Add("parent");
+                if (fields.Count == 0) throw new McpException("Nothing to change: pass at least one of parentUid, due, start, priority, addCategories or removeCategories.");
             },
-            check: (s, target) => null,
+            check: (s, target) =>
+            {
+                if (parentUid is null) return null;
+                try
+                {
+                    (newParent, where) = WriteTools.ResolveParent(s, target.Item, parentUid);
+                    return null;
+                }
+                catch (McpException e)
+                {
+                    return e.Message;
+                }
+            },
             ask: (client, targets) => new AgentConfirmation(client,
                 $"Change {Count(targets.Count, "task")}?",
-                $"{client} wants to change {(targets.Count == 1 ? "this task" : "these tasks")}:\n• {string.Join("\n• ", changes)}\nYou can undo it in Agent activity.",
+                $"{client} wants to change {(targets.Count == 1 ? "this task" : "these tasks")}:\n• {string.Join("\n• ", parentUid is null ? changes : [newParent is null ? "Take out from under the parent task" : $"Move {where}", .. changes])}\nYou can undo it in Agent activity.",
                 Lines(targets, withSubtasks: false),
                 $"Change {Count(targets.Count, "task")}"),
             apply: (s, targets, now) =>
@@ -190,6 +207,7 @@ internal sealed partial class BulkTools(HuginnStore store, IAgentWriter writer, 
                         next.AddRange(add.Where(a => !next.Contains(a, StringComparer.OrdinalIgnoreCase)));
                         raw = TaskEdits.SetCategories(raw, next, now);
                     }
+                    if (parentUid is not null) raw = TaskEdits.SetParent(raw, newParent, now);
                     if (raw != target.Item.RawIcs) s.RecordLocalEdit(target.Item.Id, raw);
                 }
                 return ($"Changed the {WriteTools.Join(fields)} of {Names(Titles(targets))}", AgentUndo.RestoreEdits, before, After(s, targets));

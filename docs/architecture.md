@@ -203,11 +203,13 @@ agent ─stdio─ norn-mcp.exe ─named pipe─ Norn.exe (Huginn)
 - **Errors must help the model.** The SDK reports bad arguments only as "An error occurred", so tools take loosely typed text, check it themselves, and throw `McpException` with a message to act on.
 - **Results use local time and include `today`,** so a model can tell what's overdue. JSON uses the relaxed encoder, or text would be escaped twice.
 - **A plan is added whole.** `create_tasks` takes a flat list in which subtasks name their parent by key, since not every client reads a schema that refers to itself. It's one confirmation, one transaction and one undo. Fields it doesn't know are refused, or nested subtasks would be lost silently.
+- **What a tool says, a tool takes.** `update_task` replaces a task's reminders, so it accepts them as `get_task` words them ("15 minutes before due"). One that's already there is kept exactly as written.
+- **A task's parent is in its list.** The link only works there, so `update_task` refuses a parent in another list, and one that would make a loop.
 
 | Tier | Tools | Rule |
 | --- | --- | --- |
 | Read | `list_task_lists`, `search_tasks`, `get_task` | Run freely |
-| Write | `create_task`, `update_task`, `complete_task`, `move_task` | Run, and are listed in Agent activity |
+| Write | `create_task`, `update_task`, `complete_task`, `reopen_task`, `move_task` | Run, and are listed in Agent activity |
 | Confirmed | `create_tasks`, `delete_tasks`, `complete_tasks`, `move_tasks`, `update_tasks` (up to 100 tasks) | Norn asks the user first, and lists them too |
 
 There are also resources (`norn://lists`, `norn://today`, `norn://overdue`, `norn://tasks/{uid}`) and prompts (`break_down_project`, `plan_my_day`, `triage_list`, `weekly_review`).
@@ -395,4 +397,4 @@ Planned, roughly in order:
 - **Touch:** room for the on-screen keyboard, and perhaps swiping, once tried on a real tablet. See the [December 2026 audit](reviews/touch-audit-2026-12.md).
 - **Calendar, contacts, then mail.** Accounts are already separate from what they provide, and collections record whether they hold events. Mail would get its own database, so its volume never slows down tasks.
 
-Considered, with no plans yet: a chat pane inside Norn, trusting a self-signed certificate per account, database backup and export, making an existing task a subtask, geofenced reminders, and a command palette.
+Considered, with no plans yet: a chat pane inside Norn, trusting a self-signed certificate per account, database backup and export, making an existing task a subtask in the window (agents can), geofenced reminders, and a command palette.

@@ -30,6 +30,26 @@ public class TaskFieldEditsTests
     }
 
     [Fact]
+    public void ParentIsSetReplacedAndRemovedLeavingOtherLinks()
+    {
+        // The sibling link names the same task as the parent link, so only its RELTYPE tells them apart.
+        string task = Task("RELATED-TO;RELTYPE=SIBLING:a", "RELATED-TO:a", "RELATED-TO;RELTYPE=CHILD:b");
+        Assert.Equal("a", Fields(task).ParentUid);
+
+        string moved = TaskEdits.SetParent(task, "c", s_now);
+        Assert.Equal("c", Fields(moved).ParentUid);
+        Assert.Equal(["RELATED-TO;RELTYPE=CHILD:b", "RELATED-TO;RELTYPE=PARENT:c", "RELATED-TO;RELTYPE=SIBLING:a"], Links(moved));
+        Assert.Equal("SEQUENCE:2", Line(moved, "SEQUENCE"));
+        Assert.NotNull(Line(moved, "X-TASKS-ORG"));
+
+        string top = TaskEdits.SetParent(moved, null, s_now);
+        Assert.Null(Fields(top).ParentUid);
+        Assert.Equal(["RELATED-TO;RELTYPE=CHILD:b", "RELATED-TO;RELTYPE=SIBLING:a"], Links(top));
+
+        static IEnumerable<string> Links(string ics) => ics.Split("\r\n").Where(l => l.StartsWith("RELATED-TO", StringComparison.Ordinal)).Order(StringComparer.Ordinal);
+    }
+
+    [Fact]
     public void PriorityIsSetAndNoneRemovesIt()
     {
         string high = TaskEdits.SetPriority(Task(), 1, s_now);

@@ -30,6 +30,7 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         yield return McpServerTool.Create(CreateTask, Options("create_task", "Add a task"));
         yield return McpServerTool.Create(UpdateTask, Options("update_task", "Change a task", idempotent: true));
         yield return McpServerTool.Create(CompleteTask, Options("complete_task", "Complete a task"));
+        yield return McpServerTool.Create(ReopenTask, Options("reopen_task", "Reopen a task"));
         yield return McpServerTool.Create(MoveTask, Options("move_task", "Move a task to another list", idempotent: true));
     }
 
@@ -44,16 +45,18 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         [Description("none, low, medium or high.")] string? priority = null,
         [Description("Notes.")] string? notes = null,
         [Description("Categories (tags).")] string[]? categories = null,
-        [Description("How it repeats, as an iCalendar RRULE such as FREQ=WEEKLY;BYDAY=MO or FREQ=MONTHLY;BYMONTHDAY=1. Needs a due date.")] string? repeat = null)
+        [Description("How it repeats, as an iCalendar RRULE such as FREQ=WEEKLY;BYDAY=MO or FREQ=MONTHLY;BYMONTHDAY=1. Needs a due date.")] string? repeat = null,
+        [Description(RemindersHelp)] string[]? reminders = null)
     {
         string arguments = Arguments(w =>
         {
             Put(w, "title", title); Put(w, "list", list); Put(w, "parentUid", parentUid); Put(w, "due", due); Put(w, "start", start);
             Put(w, "priority", priority); Put(w, "notes", notes); Put(w, "categories", categories); Put(w, "repeat", repeat);
+            Put(w, "reminders", reminders);
         });
         return WriteAsync("create_task", () =>
         {
-            NewTask task = ParseNewTask(title, due, start, priority, notes, categories, repeat);
+            NewTask task = ParseNewTask(title, due, start, priority, notes, categories, repeat, reminders, clock.LocalTimeZone);
             return s =>
             {
                 Destination to = ResolveDestination(s, list, parentUid);
@@ -68,17 +71,19 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
     }
 
     /// <summary>A task to add, once its arguments are checked.</summary>
-    internal sealed record NewTask(QuickAddResult Fields, string? Notes)
+    internal sealed record NewTask(QuickAddResult Fields, string? Notes, IReadOnlyList<TaskAlarm> Reminders)
     {
         public string ToIcs(string uid, string? parentUid, string zone, DateTimeOffset now)
         {
             string raw = TaskEdits.NewTask(uid, Fields, zone, now, parentUid);
-            return Notes is null ? raw : TaskEdits.SetDescription(raw, Notes, now);
+            if (Notes is not null) raw = TaskEdits.SetDescription(raw, Notes, now);
+            return Reminders.Count == 0 ? raw : TaskEdits.SetReminders(raw, Reminders, now);
         }
     }
 
     internal static NewTask ParseNewTask(
-        string? title, string? due, string? start, string? priority, string? notes, string[]? categories, string? repeat)
+        string? title, string? due, string? start, string? priority, string? notes, string[]? categories, string? repeat,
+        string[]? reminders, TimeZoneInfo zone)
     {
         string name = Clean(title).Trim();
         if (name.Length == 0) throw new McpException("title is required.");
@@ -88,7 +93,8 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         string? rule = ParseRepeat(repeat, dueDate);
         // A repeating task needs a start date (RFC 5545): its due date, as quick add does.
         QuickAddResult fields = new(name, dueDate, startDate ?? (rule is null ? null : dueDate), rule, false, null, Categories(categories), rfcPriority);
-        return new NewTask(fields, string.IsNullOrWhiteSpace(notes) ? null : Clean(notes));
+        return new NewTask(fields, string.IsNullOrWhiteSpace(notes) ? null : Clean(notes),
+            Reminders(reminders, hasDue: fields.Due is not null, hasStart: fields.Start is not null, [], zone));
     }
 
     /// <summary>Where new tasks go: a list that can be written to and, for subtasks, the parent in it.</summary>
@@ -116,7 +122,7 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         return new Destination(parent.CalendarId, parent.ListName, parentUid, Quoted(parent.RawIcs));
     }
 
-    [Description("Changes a task's title, dates, priority, notes or categories; only what's passed changes. Pass \"none\" to clear due, start or notes, and an empty list to clear categories. Repeat rules and reminders can't be changed yet. The change is listed in Norn's agent activity, where the user can undo it.")]
+    [Description("Changes a task's title, parent, dates, repeat, reminders, priority, notes or categories; only what's passed changes. Pass \"none\" to clear parentUid, due, start, repeat or notes, and an empty list to clear reminders or categories. To move a task to another list, use move_task. The change is listed in Norn's agent activity, where the user can undo it.")]
     private Task<ChangeResult> UpdateTask(
         McpServer server,
         [Description("The task's uid, from search_tasks.")] string uid,
@@ -125,12 +131,17 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         [Description("When it starts, in the same form; or none.")] string? start = null,
         [Description("none, low, medium or high.")] string? priority = null,
         [Description("New notes, replacing the old ones; or none.")] string? notes = null,
-        [Description("The task's categories, replacing the old ones.")] string[]? categories = null)
+        [Description("The task's categories, replacing the old ones.")] string[]? categories = null,
+        [Description("Text to add on a new line at the end of the notes, keeping what's there.")] string? appendNotes = null,
+        [Description("Makes it a subtask of the task with this uid, in the same list, along with its own subtasks; or none to take it out from under its parent.")] string? parentUid = null,
+        [Description("How it repeats, as an iCalendar RRULE such as FREQ=WEEKLY;BYDAY=MO or FREQ=MONTHLY;BYDAY=2TU; or none. A task with no date becomes due on the first day it falls on.")] string? repeat = null,
+        [Description("All the task's reminders, replacing the old ones. " + RemindersHelp + " To keep one it has, pass it as get_task shows it.")] string[]? reminders = null)
     {
         string arguments = Arguments(w =>
         {
             Put(w, "uid", uid); Put(w, "title", title); Put(w, "due", due); Put(w, "start", start);
             Put(w, "priority", priority); Put(w, "notes", notes); Put(w, "categories", categories);
+            Put(w, "appendNotes", appendNotes); Put(w, "parentUid", parentUid); Put(w, "repeat", repeat); Put(w, "reminders", reminders);
         });
         return WriteAsync("update_task", () =>
         {
@@ -140,6 +151,11 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
             TaskDate? startDate = ParseDate(start, nameof(start), allowClear: true);
             int? rfcPriority = priority is null ? null : ParsePriority(priority);
             string[]? tags = categories is null ? null : Categories(categories);
+            string? added = appendNotes is null ? null : Clean(appendNotes).Trim();
+            if (added is "") throw new McpException("appendNotes is empty: pass the text to add, or leave it out.");
+            if (added is not null && notes is not null) throw new McpException("Pass notes to replace the notes, or appendNotes to add to them, not both.");
+            RepeatRule? rule = repeat is null || IsClear(repeat) ? null : ParseNewRepeat(repeat, clock.LocalTimeZone);
+            if (rule is not null && due is not null && dueDate is null) throw new McpException("A repeating task needs a due date, so due can't be none.");
             return s =>
             {
                 StoredItem item = TaskTools.FindItem(s, uid);
@@ -152,11 +168,39 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
                 if (priority is not null) { raw = TaskEdits.SetPriority(raw, rfcPriority, now); changed.Add("priority"); }
                 if (notes is not null) { raw = TaskEdits.SetDescription(raw, IsClear(notes) ? null : Clean(notes), now); changed.Add("notes"); }
                 if (tags is not null) { raw = TaskEdits.SetCategories(raw, tags, now); changed.Add("categories"); }
-                if (changed.Count == 0) throw new McpException("Nothing to change: pass at least one of title, due, start, priority, notes or categories.");
+                if (added is not null)
+                {
+                    string old = Fields(raw).Description ?? "";
+                    raw = TaskEdits.SetDescription(raw, old + (old.Length == 0 || old.EndsWith('\n') ? "" : "\n") + added, now);
+                    changed.Add("notes");
+                }
+                if (repeat is not null)
+                {
+                    TaskFields task = Fields(raw);
+                    if (rule is not null && !task.NeedsDoing)
+                        throw new McpException($"{Quoted(item.RawIcs)} is {TaskTools.StatusName(task.Status)}; reopen it first, with reopen_task.");
+                    raw = TaskEdits.SetRepeat(raw, rule, task.RepeatsFromCompletion, DateOnly.FromDateTime(now.DateTime), ZoneId, now);
+                    changed.Add("repeat");
+                }
+                if (reminders is not null)
+                {
+                    TaskFields task = Fields(raw); // with its new dates
+                    raw = TaskEdits.SetReminders(raw, Reminders(reminders, task.Due is not null, task.Start is not null, task.Alarms, clock.LocalTimeZone), now);
+                    changed.Add("reminders");
+                }
+                List<string> isNow = newTitle is null ? [] : [$"“{newTitle}”"];
+                if (parentUid is not null)
+                {
+                    (string? parent, string where) = ResolveParent(s, item, parentUid);
+                    raw = TaskEdits.SetParent(raw, parent, now);
+                    changed.Add("parent");
+                    isNow.Add(where);
+                }
+                if (changed.Count == 0) throw new McpException("Nothing to change: pass at least one of the task's fields as well as its uid.");
 
                 IReadOnlyList<ItemSnapshot> before = s.Snapshot(item.Id, withSubtasks: false);
                 s.RecordLocalEdit(item.Id, raw);
-                string description = $"Changed the {Join(changed)} of {Quoted(before[0].RawIcs)}" + (newTitle is null ? "" : $" (now “{newTitle}”)");
+                string description = $"Changed the {Join(changed)} of {Quoted(before[0].RawIcs)}" + (isNow.Count == 0 ? "" : $" (now {Join(isNow)})");
                 return Record(s, server, "update_task", arguments, description, AgentUndo.RestoreEdits,
                     before, s.Snapshot(item.Id, withSubtasks: false), item.Id, now);
             };
@@ -188,7 +232,24 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         });
     }
 
-    [Description("Moves a task, with its subtasks, to another list of the same account. The change is listed in Norn's agent activity, where the user can undo it.")]
+    [Description("Reopens a completed or cancelled task, on the same date. Its subtasks stay as they are. The change is listed in Norn's agent activity, where the user can undo it.")]
+    private Task<ChangeResult> ReopenTask(McpServer server, [Description("The task's uid, from search_tasks with includeCompleted.")] string uid)
+    {
+        string arguments = Arguments(w => Put(w, "uid", uid));
+        return WriteAsync("reopen_task", () => s =>
+        {
+            StoredItem item = TaskTools.FindItem(s, uid);
+            if (s.GetTaskDetail(item.Id)?.Task is { NeedsDoing: true }) throw new McpException($"{Quoted(item.RawIcs)} is already open.");
+
+            DateTimeOffset now = clock.GetLocalNow();
+            IReadOnlyList<ItemSnapshot> before = s.Snapshot(item.Id, withSubtasks: false);
+            s.ReopenTask(item.Id, now);
+            return Record(s, server, "reopen_task", arguments, $"Reopened {Quoted(item.RawIcs)}", AgentUndo.RestoreEdits,
+                before, s.Snapshot(item.Id, withSubtasks: false), item.Id, now);
+        });
+    }
+
+    [Description("Moves a task, with its subtasks, to another list of the same account. To move it under another task in its list, use update_task. The change is listed in Norn's agent activity, where the user can undo it.")]
     private Task<ChangeResult> MoveTask(
         McpServer server,
         [Description("The task's uid, from search_tasks.")] string uid,
@@ -265,10 +326,23 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         _ => throw new McpException($"priority must be none, low, medium or high, not \"{text}\"."),
     };
 
-    /// <summary>A rule Norn can describe in words (so it can show it); a repeating task needs a due date.</summary>
+    /// <summary>The rule for a new task, which needs a due date to repeat from.</summary>
     internal static string? ParseRepeat(string? text, TaskDate? due)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
+        string rule = ParseRule(text);
+        return due is null ? throw new McpException("A repeating task needs a due date: pass due as well.") : rule;
+    }
+
+    /// <summary>The rule for a task that's already there. As in the detail pane, it's one that Norn can show all of.</summary>
+    private static RepeatRule ParseNewRepeat(string text, TimeZoneInfo zone) =>
+        RepeatRule.Parse(ParseRule(text), zone)
+        ?? throw new McpException($"Norn can't change a task to repeat by \"{text}\". Use FREQ (DAILY, WEEKLY, MONTHLY or YEARLY) with, if needed, INTERVAL, COUNT or UNTIL, "
+            + "BYDAY for days of the week (WEEKLY) or one such as 2TU or -1FR (MONTHLY), or one BYMONTHDAY (MONTHLY).");
+
+    /// <summary>A rule Norn can describe in words (so it can show it).</summary>
+    private static string ParseRule(string text)
+    {
         string rule = text.Trim();
         if (rule.StartsWith("RRULE:", StringComparison.OrdinalIgnoreCase)) rule = rule[6..];
         rule = rule.ToUpperInvariant();
@@ -277,9 +351,101 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         {
             throw new McpException($"Norn can't use the repeat rule \"{text}\". Use an RRULE with FREQ (DAILY, WEEKLY, MONTHLY or YEARLY) and, if needed, INTERVAL, BYDAY, BYMONTHDAY, BYMONTH, COUNT or UNTIL.");
         }
-        if (due is null) throw new McpException("A repeating task needs a due date: pass due as well.");
         return rule;
     }
+
+    /// <summary>What an agent is told about reminders, wherever it can pass them.</summary>
+    internal const string RemindersHelp =
+        "Each is how long before it's due (or before it starts, if it has no due date), such as 15m, 2h, 1d or 1w, or 0m for at that time; or a local time, such as 2026-12-24T09:00.";
+
+    /// <summary>
+    /// The reminders an agent asked for. One that matches an <paramref name="existing"/> reminder
+    /// (as get_task words it, or by its time) is that reminder, so it's kept exactly as written.
+    /// </summary>
+    internal static List<TaskAlarm> Reminders(string[]? texts, bool hasDue, bool hasStart, IReadOnlyList<TaskAlarm> existing, TimeZoneInfo zone)
+    {
+        List<TaskAlarm> reminders = new();
+        foreach (string text in (texts ?? []).Where(t => !string.IsNullOrWhiteSpace(t)))
+        {
+            TaskAlarm? kept = existing.FirstOrDefault(a => string.Equals(TaskTools.Reminder(a, zone), text.Trim(), StringComparison.OrdinalIgnoreCase));
+            TaskAlarm reminder = kept ?? ParseReminder(text, hasDue, hasStart, zone);
+            reminder = existing.FirstOrDefault(a => a with { Action = reminder.Action } == reminder) ?? reminder;
+            if (!reminders.Contains(reminder)) reminders.Add(reminder);
+        }
+        return reminders;
+    }
+
+    /// <summary><c>15m</c>, <c>1 day before due</c>, <c>At start time</c> or <c>2026-12-24T09:00</c>.</summary>
+    private static TaskAlarm ParseReminder(string text, bool hasDue, bool hasStart, TimeZoneInfo zone)
+    {
+        McpException Unclear() => new($"Norn can't use the reminder \"{text}\". {RemindersHelp}");
+        string value = text.Trim().ToLowerInvariant();
+        if (value.Contains('-', StringComparison.Ordinal))
+        {
+            TaskDate? at;
+            try
+            {
+                at = ParseDate(text, "reminder", allowClear: false);
+            }
+            catch (McpException e)
+            {
+                throw new McpException(Unclear().Message, e);
+            }
+            if (at?.Time is not { } time) throw Unclear();
+            DateTimeOffset instant = LocalTimes.AtWall(at.Day.ToDateTime(time), zone);
+            return new TaskAlarm(null, null, instant.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture), "DISPLAY");
+        }
+
+        string? anchor = null;
+        long seconds = 0;
+        if (value is "at due time" or "at start time")
+        {
+            anchor = value.Split(' ')[1];
+        }
+        else
+        {
+            int digits = value.TakeWhile(char.IsAsciiDigit).Count();
+            string[] words = value[digits..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (digits is 0 or > 3 || words.Length is 0 or > 3 || (words.Length > 1 && words[1] != "before")) throw Unclear();
+            anchor = words.Length == 3 ? words[2] : null;
+            long unit = words[0] switch
+            {
+                "m" or "min" or "mins" or "minute" or "minutes" => TimeSpan.SecondsPerMinute,
+                "h" or "hr" or "hrs" or "hour" or "hours" => TimeSpan.SecondsPerHour,
+                "d" or "day" or "days" => TimeSpan.SecondsPerDay,
+                "w" or "wk" or "wks" or "week" or "weeks" => 7 * TimeSpan.SecondsPerDay,
+                _ => throw Unclear(),
+            };
+            seconds = -unit * int.Parse(value[..digits], CultureInfo.InvariantCulture);
+        }
+        if (anchor is not (null or "due" or "start")) throw Unclear();
+        anchor ??= hasDue ? "due" : "start";
+        if (!(anchor == "due" ? hasDue : hasStart))
+            throw new McpException($"The reminder \"{text}\" needs the task to have a {(hasStart || anchor == "due" ? "due" : "due or start")} date. Pass one, or give the reminder a time of its own, such as 2026-12-24T09:00.");
+        return new TaskAlarm(anchor == "due" ? "END" : "START", seconds, null, "DISPLAY");
+    }
+
+    /// <summary>
+    /// A task's new parent: its UID (null for none), and where that puts the task, in words. Refused
+    /// if it's in another list, where the link wouldn't work, or if it's the task itself or under it.
+    /// </summary>
+    internal static (string? Uid, string Where) ResolveParent(PimStore s, StoredItem item, string parentUid)
+    {
+        if (string.IsNullOrWhiteSpace(parentUid)) throw new McpException("parentUid can't be empty: use a uid from search_tasks, or none.");
+        if (IsClear(parentUid)) return (null, $"at the top of {item.ListName}");
+        string task = Quoted(item.RawIcs);
+        StoredItem parent = s.FindItemsByUid(parentUid).FirstOrDefault(p => p.CalendarId == item.CalendarId) ?? TaskTools.FindItem(s, parentUid);
+        string title = Quoted(parent.RawIcs);
+        if (parent.Id == item.Id) throw new McpException($"{task} can't be its own parent.");
+        if (parent.CalendarId != item.CalendarId)
+            throw new McpException($"{title} is in {parent.ListName}, but {task} is in {item.ListName}, and subtasks go in their parent's list. Move {task} there first, with move_task.");
+        if (s.WhyAgentCannot(parent.Id, AgentChange.Edit) is { } why) throw new McpException(why);
+        if (s.Snapshot(item.Id, withSubtasks: true).Any(i => i.ItemId == parent.Id)) throw new McpException($"{title} is under {task}, so it can't be its parent.");
+        return (parentUid, $"under {title}");
+    }
+
+    private static TaskFields Fields(string rawIcs) =>
+        IcsItemParser.Parse(rawIcs).Task ?? throw new McpException("That isn't a task Norn can change.");
 
     internal static string[] Categories(string[]? categories) =>
         categories is null ? [] : [.. categories.Select(c => Clean(c).Trim()).Where(c => c.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)];
