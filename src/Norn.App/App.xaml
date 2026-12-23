@@ -8,13 +8,33 @@
         <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
       </ResourceDictionary.MergedDictionaries>
 
-      <!-- Priority colors (levels 1–4: none, low, medium, high), as in Tasks.org. Mid tones that
-           read on both light and dark backgrounds; text on a filled circle is dark. -->
-      <SolidColorBrush x:Key="PriorityNoneBrush" Color="#A3A3A3" />
-      <SolidColorBrush x:Key="PriorityLowBrush" Color="#60A5FA" />
-      <SolidColorBrush x:Key="PriorityMediumBrush" Color="#FACC15" />
-      <SolidColorBrush x:Key="PriorityHighBrush" Color="#F87171" />
-      <SolidColorBrush x:Key="PriorityOnFillBrush" Color="#1A1A1A" />
+      <!-- Priority colors (levels 1–4: none, low, medium, high), as in Tasks.org, with the text on a
+           filled shape. Each set has at least 3:1 contrast on its theme's backgrounds (WCAG, for
+           controls), and 4.5:1 for that text. High contrast uses the user's own colors: the "!" marks
+           in the list and the names in the detail pane tell the levels apart. -->
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Default">
+          <SolidColorBrush x:Key="PriorityNoneBrush" Color="#A3A3A3" />
+          <SolidColorBrush x:Key="PriorityLowBrush" Color="#60A5FA" />
+          <SolidColorBrush x:Key="PriorityMediumBrush" Color="#FACC15" />
+          <SolidColorBrush x:Key="PriorityHighBrush" Color="#F87171" />
+          <SolidColorBrush x:Key="PriorityOnFillBrush" Color="#1A1A1A" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="PriorityNoneBrush" Color="#737373" />
+          <SolidColorBrush x:Key="PriorityLowBrush" Color="#2563EB" />
+          <SolidColorBrush x:Key="PriorityMediumBrush" Color="#A16207" />
+          <SolidColorBrush x:Key="PriorityHighBrush" Color="#DC2626" />
+          <SolidColorBrush x:Key="PriorityOnFillBrush" Color="#FFFFFF" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="HighContrast">
+          <SolidColorBrush x:Key="PriorityNoneBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+          <SolidColorBrush x:Key="PriorityLowBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+          <SolidColorBrush x:Key="PriorityMediumBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+          <SolidColorBrush x:Key="PriorityHighBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+          <SolidColorBrush x:Key="PriorityOnFillBrush" Color="{ThemeResource SystemColorWindowColor}" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
 
       <!-- The task list's checkbox: a rounded box (like Windows' own) in the task's priority color (BorderBrush),
            filled with a check when completed. -->
@@ -78,15 +98,35 @@
                 <Rectangle x:Name="Fill" Width="20" Height="20" RadiusX="4" RadiusY="4" Fill="{TemplateBinding BorderBrush}" Opacity="0" />
                 <Rectangle Width="20" Height="20" RadiusX="4" RadiusY="4" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="2" />
                 <FontIcon x:Name="Check" Glyph="&#xE73E;" FontSize="11" Opacity="0"
-                          Foreground="{StaticResource PriorityOnFillBrush}" />
+                          Foreground="{ThemeResource PriorityOnFillBrush}" />
               </Grid>
             </ControlTemplate>
           </Setter.Value>
         </Setter>
       </Style>
 
-      <!-- The detail pane's priority picker: numbered circles in their level's color
-           (BorderBrush), filled when selected. -->
+      <!-- One per level. Styles rather than brushes set in code, so the color follows a theme change. -->
+      <Style x:Key="PriorityNoneCheckBoxStyle" TargetType="CheckBox" BasedOn="{StaticResource PriorityCheckBoxStyle}">
+        <Setter Property="BorderBrush" Value="{ThemeResource PriorityNoneBrush}" />
+      </Style>
+      <Style x:Key="PriorityLowCheckBoxStyle" TargetType="CheckBox" BasedOn="{StaticResource PriorityCheckBoxStyle}">
+        <Setter Property="BorderBrush" Value="{ThemeResource PriorityLowBrush}" />
+      </Style>
+      <Style x:Key="PriorityMediumCheckBoxStyle" TargetType="CheckBox" BasedOn="{StaticResource PriorityCheckBoxStyle}">
+        <Setter Property="BorderBrush" Value="{ThemeResource PriorityMediumBrush}" />
+      </Style>
+      <Style x:Key="PriorityHighCheckBoxStyle" TargetType="CheckBox" BasedOn="{StaticResource PriorityCheckBoxStyle}">
+        <Setter Property="BorderBrush" Value="{ThemeResource PriorityHighBrush}" />
+      </Style>
+
+      <!-- The sidebar's counts: plain numbers, so that only Overdue's stands out. -->
+      <Style x:Key="CountInfoBadgeStyle" TargetType="InfoBadge" BasedOn="{StaticResource DefaultInfoBadgeStyle}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+      </Style>
+
+      <!-- The detail pane's priority picker: circles in their level's color (BorderBrush), filled
+           when selected, with the level's number (Tag) inside and its name (Content) below. -->
       <Style x:Key="PriorityRadioStyle" TargetType="RadioButton">
         <Setter Property="UseSystemFocusVisuals" Value="True" />
         <Setter Property="MinWidth" Value="0" />
@@ -94,7 +134,11 @@
         <Setter Property="Template">
           <Setter.Value>
             <ControlTemplate TargetType="RadioButton">
-              <Grid x:Name="Root" Width="32" Height="32" Background="Transparent">
+              <Grid x:Name="Root" MinWidth="44" Background="Transparent">
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="32" />
+                  <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <VisualStateManager.VisualStateGroups>
                   <VisualStateGroup x:Name="CommonStates">
                     <VisualState x:Name="Normal" />
@@ -118,7 +162,7 @@
                     <VisualState x:Name="Checked">
                       <VisualState.Setters>
                         <Setter Target="Fill.Opacity" Value="1" />
-                        <Setter Target="Number.Foreground" Value="{StaticResource PriorityOnFillBrush}" />
+                        <Setter Target="Number.Foreground" Value="{ThemeResource PriorityOnFillBrush}" />
                       </VisualState.Setters>
                     </VisualState>
                     <VisualState x:Name="Unchecked" />
@@ -128,8 +172,10 @@
                 <Ellipse x:Name="Hover" Width="28" Height="28" Fill="{TemplateBinding BorderBrush}" Opacity="0" />
                 <Ellipse x:Name="Fill" Width="28" Height="28" Fill="{TemplateBinding BorderBrush}" Opacity="0" />
                 <Ellipse Width="28" Height="28" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="2" />
-                <ContentPresenter x:Name="Number" Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                <ContentPresenter x:Name="Number" Content="{TemplateBinding Tag}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}" FontWeight="SemiBold" />
+                <ContentPresenter Grid.Row="1" Content="{TemplateBinding Content}" HorizontalAlignment="Center" FontSize="12"
+                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
               </Grid>
             </ControlTemplate>
           </Setter.Value>

@@ -198,7 +198,7 @@
               </vm:TaskRowTemplateSelector.HeaderTemplate>
               <vm:TaskRowTemplateSelector.TaskTemplate>
             <DataTemplate x:DataType="vm:TaskRowViewModel">
-              <Grid Padding="{x:Bind Indent}" MinHeight="48" ColumnSpacing="8" Opacity="{x:Bind Opacity}">
+              <Grid Padding="{x:Bind Indent}" MinHeight="48" ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="Auto" />
                   <ColumnDefinition Width="*" />
@@ -206,15 +206,18 @@
 
                 <!-- Completes (a repeating task moves on to its next date) or unchecks. Space toggles it.
                      Its ring is the priority's color. -->
-                <CheckBox Style="{StaticResource PriorityCheckBoxStyle}" BorderBrush="{x:Bind PriorityBrush}"
+                <CheckBox Style="{x:Bind CheckBoxStyle}"
                           IsChecked="{x:Bind IsCompleted}"
                           IsEnabled="{x:Bind CanToggle}" Click="OnCheckBoxClick" VerticalAlignment="Center"
                           ToolTipService.ToolTip="{x:Bind CheckBoxTip}"
                           AutomationProperties.Name="{x:Bind CheckBoxName}" />
 
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2" Padding="0,6">
-                  <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" />
+                  <!-- Only the title is dimmed (completed, not started): the caption would be too faint to read. -->
+                  <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" Opacity="{x:Bind TitleOpacity}" />
                   <StackPanel Orientation="Horizontal" Spacing="12" Visibility="{x:Bind HasDetails}">
+                    <TextBlock Text="{x:Bind PriorityMark}" Visibility="{x:Bind HasPriority}" FontWeight="Bold"
+                               Style="{StaticResource CaptionTextBlockStyle}" ToolTipService.ToolTip="{x:Bind PriorityName}" />
                     <TextBlock Text="{x:Bind ListName}" Visibility="{x:Bind HasListName}"
                                Style="{StaticResource CaptionTextBlockStyle}" Foreground="{x:Bind ListBrush}" />
                     <StackPanel Orientation="Horizontal" Spacing="4" Visibility="{x:Bind IsNotStarted}">
@@ -414,21 +417,21 @@
                 </DropDownButton.Flyout>
               </DropDownButton>
 
-              <!-- Priority: (1) none (2) low (3) medium (4) high, in their colors. -->
+              <!-- Priority: (1) none (2) low (3) medium (4) high, named, in their colors. -->
               <TextBlock Grid.Row="3" Text="Priority" VerticalAlignment="Center" />
               <ContentControl Grid.Row="3" Grid.Column="1" IsTabStop="False"
                               IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
               <StackPanel Orientation="Horizontal" Spacing="4">
-                <RadioButton GroupName="Priority" Content="1" Tag="1" Style="{StaticResource PriorityRadioStyle}" BorderBrush="{StaticResource PriorityNoneBrush}"
+                <RadioButton GroupName="Priority" Content="None" Tag="1" Style="{StaticResource PriorityRadioStyle}" BorderBrush="{ThemeResource PriorityNoneBrush}"
                              IsChecked="{x:Bind local:Bind.Is(ViewModel.Detail.PriorityLevel, 1), Mode=OneWay}" Checked="OnPriorityChecked"
                              ToolTipService.ToolTip="No priority" AutomationProperties.Name="Priority 1, none" />
-                <RadioButton GroupName="Priority" Content="2" Tag="2" Style="{StaticResource PriorityRadioStyle}" BorderBrush="{StaticResource PriorityLowBrush}"
+                <RadioButton GroupName="Priority" Content="Low" Tag="2" Style="{StaticResource PriorityRadioStyle}" BorderBrush="{ThemeResource PriorityLowBrush}"
                              IsChecked="{x:Bind local:Bind.Is(ViewModel.Detail.PriorityLevel, 2), Mode=OneWay}" Checked="OnPriorityChecked"
                              ToolTipService.ToolTip="Low priority" AutomationProperties.Name="Priority 2, low" />
-                <RadioButton GroupName="Priority" Content="3" Tag="3" Style="{StaticResource PriorityRadioStyle}" BorderBrush="{StaticResource PriorityMediumBrush}"
+                <RadioButton GroupName="Priority" Content="Medium" Tag="3" Style="{StaticResource PriorityRadioStyle}" BorderBrush="{ThemeResource PriorityMediumBrush}"
                              IsChecked="{x:Bind local:Bind.Is(ViewModel.Detail.PriorityLevel, 3), Mode=OneWay}" Checked="OnPriorityChecked"
                              ToolTipService.ToolTip="Medium priority" AutomationProperties.Name="Priority 3, medium" />
-                <RadioButton GroupName="Priority" Content="4" Tag="4" Style="{StaticResource PriorityRadioStyle}" BorderBrush="{StaticResource PriorityHighBrush}"
+                <RadioButton GroupName="Priority" Content="High" Tag="4" Style="{StaticResource PriorityRadioStyle}" BorderBrush="{ThemeResource PriorityHighBrush}"
                              IsChecked="{x:Bind local:Bind.Is(ViewModel.Detail.PriorityLevel, 4), Mode=OneWay}" Checked="OnPriorityChecked"
                              ToolTipService.ToolTip="High priority" AutomationProperties.Name="Priority 4, high" />
               </StackPanel>
