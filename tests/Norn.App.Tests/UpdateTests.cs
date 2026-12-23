@@ -82,6 +82,73 @@ public sealed class UpdateTests : IDisposable
     });
 
     [Fact]
+    public Task ANornLeftOpenChecksDaily() => WithUpdatesAsync(async updates =>
+    {
+        _latest = "1.0.0";
+        await updates.CheckOnOpenAsync();
+        Task<AvailableUpdate?> daily = updates.CheckDailyAsync();
+
+        await PassHoursAsync(23);
+        Assert.Equal(1, _checks);
+        await PassHoursAsync(1);
+        await UntilAsync(() => _checks == 2 && !updates.IsBusy);
+        Assert.False(daily.IsCompleted); // nothing new to tell
+
+        _latest = "1.1.0";
+        await PassHoursAsync(24);
+        Assert.Equal(new Version(1, 1, 0), (await daily)?.Version);
+        Assert.Equal(3, _checks);
+    });
+
+    [Fact]
+    public Task EachNewVersionIsReportedOnce() => WithUpdatesAsync(async updates =>
+    {
+        await updates.CheckOnOpenAsync(); // Settings showed 1.1.0
+        Task<AvailableUpdate?> daily = updates.CheckDailyAsync();
+        await PassHoursAsync(24);
+        await UntilAsync(() => _checks == 2 && !updates.IsBusy);
+        Assert.False(daily.IsCompleted);
+
+        _latest = "1.2.0";
+        await PassHoursAsync(24);
+        Assert.Equal(new Version(1, 2, 0), (await daily)?.Version);
+        Assert.Equal("Norn 1.2.0 is available", updates.StatusTitle);
+    });
+
+    [Fact]
+    public Task ADailyCheckThatFailsIsRepeatedAndHidesNoUpdate() => WithUpdatesAsync(async updates =>
+    {
+        await updates.CheckOnOpenAsync();
+        _isOnline = false;
+        Task<AvailableUpdate?> daily = updates.CheckDailyAsync();
+        await PassHoursAsync(24);
+        await UntilAsync(() => _checks == 2 && !updates.IsBusy);
+        Assert.Equal(UpdateStage.Available, updates.Stage);
+        Assert.True(updates.InstallCommand.CanExecute(null));
+
+        _isOnline = true;
+        _latest = "1.2.0";
+        await PassHoursAsync(1);
+        Assert.Equal(new Version(1, 2, 0), (await daily)?.Version);
+    });
+
+    [Fact]
+    public Task ADailyCheckLeavesAnInstallAlone() => WithUpdatesAsync(async updates =>
+    {
+        await updates.CheckOnOpenAsync();
+        Task install = updates.InstallCommand.ExecuteAsync(null);
+        await UntilAsync(() => updates.Stage == UpdateStage.Installing);
+        Task<AvailableUpdate?> daily = updates.CheckDailyAsync();
+        await PassHoursAsync(30);
+
+        Assert.Equal(1, _checks);
+        Assert.Equal(UpdateStage.Installing, updates.Stage);
+        updates.Dispose();
+        await install;
+        Assert.Null(await daily);
+    });
+
+    [Fact]
     public Task QuittingEndsTheStartupCheck() => WithUpdatesAsync(async updates =>
     {
         Task<AvailableUpdate?> check = updates.CheckAfterStartupAsync();
@@ -210,6 +277,16 @@ public sealed class UpdateTests : IDisposable
         using UpdateViewModel updates = new(_installer, new GitHub(Respond, () => _answer?.Task ?? Task.CompletedTask), new Version(1, 0, 0), _clock);
         await test(updates);
     });
+
+    /// <summary>Lets the clock run hour by hour, giving each hour's look time to set the next.</summary>
+    private async Task PassHoursAsync(int hours)
+    {
+        for (int i = 0; i < hours; i++)
+        {
+            _clock.Advance(TimeSpan.FromHours(1));
+            await Task.Yield();
+        }
+    }
 
     private static async Task UntilAsync(Func<bool> condition)
     {

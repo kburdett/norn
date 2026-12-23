@@ -368,7 +368,7 @@ An unsigned Inno Setup installer (`installer/Norn.iss`), per user, with no admin
 
 ### Updating
 
-An installed copy checks GitHub shortly after starting. It installs only when the user says so, and only if the download matches the size and SHA-256 GitHub lists. That catches damage; it isn't a signature. Development builds don't check at startup.
+An installed copy checks GitHub shortly after starting, then daily while it stays open, and shows a notification once for each new version. It installs only when the user says so, and only if the download matches the size and SHA-256 GitHub lists. That catches damage; it isn't a signature. Development builds only check when asked.
 
 ### Releasing
 
