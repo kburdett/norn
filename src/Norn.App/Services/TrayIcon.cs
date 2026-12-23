@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
+using Microsoft.Win32;
 
 namespace Norn.App.Services;
 
@@ -29,6 +30,11 @@ internal sealed unsafe partial class TrayIcon : IDisposable
     private static readonly uint s_taskbarCreated = RegisterWindowMessageW("TaskbarCreated");
     private static TrayIcon? s_current; // one icon per process; the window procedure finds it here
     private static bool s_classRegistered;
+
+    // uxtheme.dll and two of its functions, once loaded (see MatchMenuToTaskbar).
+    private static nint s_uxTheme;
+    private static nint s_setPreferredAppMode;
+    private static nint s_flushMenuThemes;
 
     private readonly DispatcherQueue _queue;
     private readonly string _tip;
@@ -141,15 +147,11 @@ internal sealed unsafe partial class TrayIcon : IDisposable
             s_flushMenuThemes = GetProcAddress(s_uxTheme, 136);
         }
         if (s_setPreferredAppMode == 0 || s_flushMenuThemes == 0) return;
-        bool light = Microsoft.Win32.Registry.GetValue(
+        bool light = Registry.GetValue(
             @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 1) is 1;
         _ = ((delegate* unmanaged<int, int>)s_setPreferredAppMode)(light ? 3 /* ForceLight */ : 2 /* ForceDark */);
         ((delegate* unmanaged<void>)s_flushMenuThemes)();
     }
-
-    private static nint s_uxTheme;
-    private static nint s_setPreferredAppMode;
-    private static nint s_flushMenuThemes;
 
     private void ShowMenu(int x, int y)
     {

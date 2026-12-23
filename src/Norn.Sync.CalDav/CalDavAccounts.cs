@@ -14,7 +14,7 @@ public sealed record SyncOptions(bool Push = true, bool Pull = true, bool Redisc
 public sealed record ListSyncReport(string Name, PushReport? Push, PullReport? Pull, string? Error);
 
 /// <summary>What one sync of an account did.</summary>
-public sealed record AccountSyncReport(StoredAccount Account, IReadOnlyList<ListSyncReport> Lists)
+public sealed record AccountSyncReport(IReadOnlyList<ListSyncReport> Lists)
 {
     public int Failures => Lists.Count(l => l.Error is not null) + Lists.Sum(l => l.Push?.Failed ?? 0);
 
@@ -142,7 +142,7 @@ public static class CalDavAccounts
                 }, cancellationToken).ConfigureAwait(false);
                 try
                 {
-                    PullReport pull = await CalDavPuller.PullAsync(client, store, current, UrlOf(client, list), cancellationToken).ConfigureAwait(false);
+                    PullReport pull = await CalDavPuller.PullAsync(client, store, current, UrlOf(client, list), clock, cancellationToken).ConfigureAwait(false);
                     reports[list.Id] = reports[list.Id] with { Pull = pull };
                 }
                 catch (CalDavException ex)
@@ -152,7 +152,7 @@ public static class CalDavAccounts
             }
         }
 
-        return new AccountSyncReport(account, lists.Select(l => reports[l.Id]).ToList());
+        return new AccountSyncReport(lists.Select(l => reports[l.Id]).ToList());
     }
 
     private static Uri UrlOf(CalDavClient client, StoredCalendar list) => new(client.ServerUrl, list.Href);

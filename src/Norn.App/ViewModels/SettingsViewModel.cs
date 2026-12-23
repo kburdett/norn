@@ -1,9 +1,11 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Norn.Agent;
 using Norn.App.Services;
+using Norn.Core.Tasks;
 using Norn.Data;
 using Norn.Sync;
 
@@ -30,18 +32,16 @@ public sealed partial class AccountRowViewModel(StoredAccount account, int lists
 
     public string RebuildName { get; } = $"Rebuild {account.DisplayName} from server";
 
-    public int Pending { get; } = pending;
-
     /// <summary>"3 lists · 2 changes not synced".</summary>
-    public string Summary { get; } = (lists == 1 ? "1 list" : $"{lists} lists")
-        + (pending == 0 ? "" : pending == 1 ? " · 1 change not synced" : $" · {pending} changes not synced");
+    public string Summary { get; } = Phrases.Count(lists, "list")
+        + (pending == 0 ? "" : $" · {Phrases.NotSynced(pending)}");
 }
 
 /// <summary>A pending change on the Diagnostics section: what, where, and how it's going.</summary>
 public sealed partial class OutboxRowViewModel(OutboxSummary change)
 {
     public string Text { get; } = $"{change.Operation} · {change.ListName}"
-        + (change.LocalState == "conflict" ? " · conflict" : "")
+        + (change.LocalState == LocalStates.Conflict ? " · conflict" : "")
         + (change.Attempts > 0 ? $" · {change.Attempts} failed attempt(s)" : "");
 
     public string Detail { get; } = change.LastError ?? "Waiting for the next sync";
@@ -111,7 +111,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (value != StartupRegistration.IsEnabled) StartupRegistration.Set(value);
     }
 
-    /// <summary>AI agents can read tasks through Norn's MCP server; switching it starts or stops the server.</summary>
+    /// <summary>AI agents can read and change tasks through Norn's MCP server; switching it starts or stops the server.</summary>
     [ObservableProperty]
     public partial bool AgentAccess { get; set; }
 
@@ -127,14 +127,14 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>What an agent runs to reach Norn: norn-mcp, beside Norn.exe.</summary>
     public static string McpCommand => Path.Combine(AppContext.BaseDirectory, "norn-mcp.exe");
 
-    /// <summary>The map provider, as an index in <see cref="Norn.Core.Tasks.MapProvider"/>'s order.</summary>
+    /// <summary>The map provider, as an index in <see cref="MapProvider"/>'s order.</summary>
     [ObservableProperty]
     public partial int MapIndex { get; set; }
 
     partial void OnMapIndexChanged(int value)
     {
-        if (!Enum.IsDefined((Norn.Core.Tasks.MapProvider)value) || (Norn.Core.Tasks.MapProvider)value == _settings.MapProvider) return;
-        _settings.MapProvider = (Norn.Core.Tasks.MapProvider)value;
+        if (!Enum.IsDefined((MapProvider)value) || (MapProvider)value == _settings.MapProvider) return;
+        _settings.MapProvider = (MapProvider)value;
         _settings.Save();
     }
 
@@ -152,7 +152,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     public partial bool VerboseLogging { get; set; }
 
-    public static string LogFolder => AppLog.Folder;
+    public static string LogFolder => AppPaths.LogFolder;
 
     public ObservableCollection<AccountRowViewModel> Accounts { get; } = [];
 
@@ -181,19 +181,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     /// <summary>Re-reads accounts, pending changes and history from the store.</summary>
-    public void Refresh()
-    {
-        IReadOnlyList<TaskListSummary> lists = _store.GetTaskLists();
-        Accounts.Clear();
-        foreach (StoredAccount account in _store.GetAccounts())
-            Accounts.Add(new AccountRowViewModel(account, lists.Count(l => l.AccountId == account.Id), _store.CountPendingChanges(account.Id)));
-        Outbox.Clear();
-        foreach (OutboxSummary change in _store.GetOutbox()) Outbox.Add(new OutboxRowViewModel(change));
-        SyncLog.Clear();
-        foreach (SyncLogEntry entry in _store.GetSyncLog(50)) SyncLog.Add(new SyncLogRowViewModel(entry));
-        OnPropertyChanged(nameof(HasOutbox));
-        OnPropertyChanged(nameof(HasAccounts));
-    }
+    public void Refresh() => Refresh(SettingsSnapshot.Read(_store));
 
     /// <summary>
     /// A plain-text report for a bug report: versions, paths, counts, pending changes and recent
@@ -203,8 +191,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         StringBuilder report = new();
         report.AppendLine(CultureInfo.InvariantCulture, $"Norn {typeof(App).Assembly.GetName().Version}");
-        report.AppendLine(CultureInfo.InvariantCulture, $".NET {Environment.Version}, {System.Runtime.InteropServices.RuntimeInformation.OSDescription}, {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
-        report.AppendLine(CultureInfo.InvariantCulture, $"Database schema {_store.SchemaVersion}; logs in {AppLog.Folder}; verbose logging {(AppLog.Verbose ? "on" : "off")}");
+        report.AppendLine(CultureInfo.InvariantCulture, $".NET {Environment.Version}, {RuntimeInformation.OSDescription}, {RuntimeInformation.ProcessArchitecture}");
+        report.AppendLine(CultureInfo.InvariantCulture, $"Database schema {_store.SchemaVersion}; logs in {AppPaths.LogFolder}; verbose logging {(AppLog.Verbose ? "on" : "off")}");
         report.AppendLine(CultureInfo.InvariantCulture, $"Sync every {(AppPaths.IntervalOverride?.ToString() ?? $"{_settings.SyncIntervalMinutes} min")}");
         report.AppendLine(CultureInfo.InvariantCulture, $"AI agent access {(_huginn.IsRunning ? "on" : "off")}; norn-mcp {(File.Exists(McpCommand) ? "present" : "missing")}");
         report.AppendLine();
@@ -213,8 +201,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         IReadOnlyList<OutboxSummary> outbox = _store.GetOutbox();
         string byKind = outbox.Count == 0 ? "" : $" ({string.Join(", ", outbox.GroupBy(o => o.Operation, StringComparer.Ordinal).Select(g => $"{g.Count()} {g.Key}"))})";
         report.AppendLine(CultureInfo.InvariantCulture, $"Pending changes: {outbox.Count}{byKind}");
-        report.AppendLine(CultureInfo.InvariantCulture, $"Conflicts: {outbox.Count(o => o.LocalState == "conflict")}");
-        foreach (OutboxSummary? failing in outbox.Where(o => o.LastError is not null))
+        report.AppendLine(CultureInfo.InvariantCulture, $"Conflicts: {outbox.Count(o => o.LocalState == LocalStates.Conflict)}");
+        foreach (OutboxSummary failing in outbox.Where(o => o.LastError is not null))
             report.AppendLine(CultureInfo.InvariantCulture, $"  {failing.Operation}: {failing.LastError}");
         report.AppendLine();
         report.AppendLine("Recent syncs:");

@@ -1,4 +1,5 @@
 using Norn.Core.Ics;
+using Norn.Core.Tasks;
 
 namespace Norn.Core.Tests.Ics;
 
@@ -67,7 +68,7 @@ public class TaskMergeTests
 
         Assert.Empty(merged.Conflicts);
         TaskFields fields = Fields(merged.Ics);
-        Assert.Equal("COMPLETED", fields.Status);
+        Assert.Equal(TodoStatus.Completed, fields.Status);
         Assert.Equal(100, fields.PercentComplete);
         Assert.Equal("Pay water bill", fields.Summary);
     }

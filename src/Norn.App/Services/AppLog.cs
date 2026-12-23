@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Norn.Diagnostics;
 
 namespace Norn.App.Services;
@@ -21,9 +22,6 @@ public static class AppLog
     private static ILoggerFactory? s_factory;
     private static volatile bool s_verbose;
 
-    /// <summary>The folder the log files are in.</summary>
-    public static string Folder => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(AppPaths.Database)) ?? ".", "logs");
-
     /// <summary>Verbose: also log each HTTP request (Debug level). Off by default.</summary>
     public static bool Verbose
     {
@@ -38,14 +36,14 @@ public static class AppLog
         s_factory = LoggerFactory.Create(builder => builder
             .SetMinimumLevel(LogLevel.Debug)
             .AddFilter((_, level) => level >= (Verbose ? LogLevel.Debug : LogLevel.Information))
-            .AddProvider(new FileLoggerProvider(Folder, TimeProvider.System))
+            .AddProvider(new FileLoggerProvider(AppPaths.LogFolder, TimeProvider.System))
             .AddEventSourceLogger());
     }
 
     /// <summary>Turns verbose logging on or off (from the settings page; takes effect at once).</summary>
     public static void SetVerbose(bool verbose) => Verbose = verbose;
 
-    public static ILogger For(string category) => (s_factory ?? Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance).CreateLogger(category);
+    public static ILogger For(string category) => (s_factory ?? NullLoggerFactory.Instance).CreateLogger(category);
 
     public static void Stop() => s_factory?.Dispose();
 }

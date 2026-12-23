@@ -15,8 +15,6 @@ internal static class Bind
 
     public static bool Not(bool value) => !value;
 
-    public static bool Both(bool a, bool b) => a && b;
-
     /// <summary>The bell's accessible name: "Notifications, 2 unread".</summary>
     public static string Unread(int count) => count == 0 ? "Notifications" : $"Notifications, {count} unread";
 

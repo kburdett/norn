@@ -96,7 +96,7 @@ public static class QuickAdd
             if (word.Length > 1 && word[0] is '%' or '@')
             {
                 string category = word[1..].TrimEnd(',', '.', ';');
-                if (category.Length > 0 && !categories.Contains(category, StringComparer.CurrentCultureIgnoreCase))
+                if (category.Length > 0 && !categories.Contains(category, StringComparer.OrdinalIgnoreCase))
                     categories.Add(category);
                 i++;
                 continue;
@@ -112,7 +112,7 @@ public static class QuickAdd
             // p1–p4 are the levels as the priority picker numbers them: p1 none … p4 high.
             if (!priorityGiven && lower is "p1" or "p2" or "p3" or "p4")
             {
-                priority = Tasks.Priority.ToRfc(lower[1] - '0');
+                priority = Priority.ToRfc(lower[1] - '0');
                 priorityGiven = true;
                 i++;
                 continue;
@@ -156,10 +156,10 @@ public static class QuickAdd
         {
             long? unit = rest[digits..] switch
             {
-                "m" or "min" or "mins" or "minute" or "minutes" => 60,
-                "h" or "hr" or "hrs" or "hour" or "hours" => 3600,
-                "d" or "day" or "days" => 86400,
-                "w" or "wk" or "wks" or "week" or "weeks" => 604800,
+                "m" or "min" or "mins" or "minute" or "minutes" => TimeSpan.SecondsPerMinute,
+                "h" or "hr" or "hrs" or "hour" or "hours" => TimeSpan.SecondsPerHour,
+                "d" or "day" or "days" => TimeSpan.SecondsPerDay,
+                "w" or "wk" or "wks" or "week" or "weeks" => ReminderText.SecondsPerWeek,
                 _ => null,
             };
             if (unit is { } seconds) return new QuickReminder(-n * seconds, null);
@@ -179,7 +179,7 @@ public static class QuickAdd
         if (result.RecurrenceRule is { } rule)
             parts.Add(RecurrenceText.Describe(rule, culture) + (result.RepeatFromCompletion ? " after completion" : ""));
         parts.AddRange(result.Categories.Select(c => "%" + c));
-        if (result.Priority is { } p) parts.Add(Tasks.Priority.Describe(Tasks.Priority.Level(p)));
+        if (result.Priority is { } p) parts.Add(Priority.Describe(Priority.Level(p)));
         string? anchor = result.Due is not null ? "due" : result.Start is not null ? "start" : null;
         foreach (QuickReminder reminder in result.Reminders)
         {
@@ -192,9 +192,7 @@ public static class QuickAdd
 
     private static string DateText(TaskDate date, DateOnly today, CultureInfo culture)
     {
-        string day = date.Day == today ? "Today"
-            : date.Day == today.AddDays(1) ? "Tomorrow"
-            : date.Day.ToString(date.Day.Year == today.Year ? "ddd, MMM d" : "ddd, MMM d, yyyy", culture);
+        string day = DayText.NearOrDate(date.Day, today, culture);
         return date.Time is { } time ? $"{day}, {time.ToString("t", culture)}" : day;
     }
 
@@ -241,7 +239,7 @@ public static class QuickAdd
     {
         consumed = 0;
         name = null;
-        foreach (string? candidate in listNames.OrderByDescending(n => n.Length))
+        foreach (string candidate in listNames.OrderByDescending(n => n.Length))
         {
             string[] words = candidate.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (words.Length == 0 || index + words.Length > tokens.Count) continue;
@@ -328,7 +326,7 @@ public static class QuickAdd
         }
 
         // 2026-12-05
-        if (DateOnly.TryParseExact(word, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly iso))
+        if (StoredDate.TryDay(word, out DateOnly iso))
         {
             day = iso;
             return true;

@@ -4,7 +4,9 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Norn.Agent;
 using Norn.App.Services;
 using Norn.Core.Ics;
@@ -23,7 +25,7 @@ namespace Norn.App.ViewModels;
 public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 {
     private readonly PimStore _store;
-    private readonly StoreReader _reader = new(AppPaths.Database);
+    private readonly StoreReader _reader;
     private readonly SyncScheduler<SyncSummary> _scheduler;
     private readonly TimeProvider _clock;
     private readonly Huginn _huginn;
@@ -40,6 +42,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         Accounts = accounts;
         _scheduler = scheduler;
         _clock = clock;
+        _reader = new StoreReader(AppPaths.Database, clock);
         _huginn = huginn;
         _ui = DispatcherQueue.GetForCurrentThread();
 
@@ -121,7 +124,6 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     [ObservableProperty]
     public partial bool IsSyncing { get; set; }
-
 
     /// <summary>The smart lists, with how many open tasks each holds.</summary>
     public IReadOnlyList<(SmartList Kind, int Count)> SmartListCounts { get; private set; } = [];
@@ -279,17 +281,17 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 // Finished trees go to a collapsible section at the bottom (design: "Completed tasks").
                 TaskListViewModel? list = Lists.FirstOrDefault(l => l.Id == listId);
                 List<StoredTask> tasks = _shown.Tasks.Where(t => t.CalendarId == listId).ToList();
-                CompletedSplit<StoredTask> split = CompletedSection.Split(tasks, t => t.Uid, t => t.ParentUid, t => !NeedsDoing(t), t => t.CompletedUtc);
-                foreach ((StoredTask? task, int depth) in split.Open) rows.Add(new TaskRowViewModel(task, depth, now, culture));
+                CompletedSplit<StoredTask> split = CompletedSection.Split(tasks, t => t.Uid, t => t.ParentUid, t => !t.NeedsDoing, t => t.CompletedUtc);
+                foreach ((StoredTask task, int depth) in split.Open) rows.Add(new TaskRowViewModel(task, depth, now, culture));
                 if (split.Completed.Count > 0 || split.Deletable.Count > 0)
                 {
                     bool expanded = AppSettings.Current.ExpandedCompletedLists.Contains(listId);
                     _deletableCompleted = split.Deletable;
                     int removed = split.Deletable.Sum(t => 1 + _shown.SubtaskCounts.GetValueOrDefault(t.ItemId));
                     rows.Add(new CompletedHeaderRow(split.Completed.Count(r => r.Depth == 0), removed, expanded, list is { IsReadOnly: false }));
-                    if (expanded) foreach ((StoredTask? task, int depth) in split.Completed) rows.Add(new TaskRowViewModel(task, depth, now, culture));
+                    if (expanded) foreach ((StoredTask task, int depth) in split.Completed) rows.Add(new TaskRowViewModel(task, depth, now, culture));
                 }
-                int openCount = tasks.Count(IsOpen);
+                int openCount = tasks.Count(t => t.IsOpen);
                 Heading = list?.Name ?? "Tasks";
                 Subheading = $"{openCount} open" + (tasks.Count > openCount ? $", {tasks.Count - openCount} completed" : "")
                     + (list is null ? "" : $" · {list.AccountName}");
@@ -299,11 +301,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             case TaskView.Smart(var kind):
             {
                 IEnumerable<StoredTask> tasks = SmartLists.Order(
-                    _shown.Tasks.Where(t => SmartLists.Includes(kind, NeedsDoing(t), Due(t, now), Start(t, now), now)),
+                    _shown.Tasks.Where(t => SmartLists.Includes(kind, t.NeedsDoing, Due(t, now), Start(t, now), now)),
                     t => Due(t, now), t => t.Summary);
                 ShowMixed(rows, tasks, now, culture);
                 Heading = kind.ToString();
-                Subheading = Count(rows.Count, "open task") + kind switch
+                Subheading = Phrases.Count(rows.Count, "open task") + kind switch
                 {
                     SmartList.Today => " due today or earlier",
                     SmartList.Upcoming => $" due in the next {SmartLists.UpcomingDays} days",
@@ -325,11 +327,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             case TaskView.Category(var name):
             {
                 IEnumerable<StoredTask> tasks = SmartLists.Order(
-                    _shown.Tasks.Where(t => NeedsDoing(t) && t.Categories.Split('\n').Contains(name, StringComparer.CurrentCultureIgnoreCase)),
+                    _shown.Tasks.Where(t => t.NeedsDoing && t.Categories.Split('\n').Contains(name, StringComparer.OrdinalIgnoreCase)),
                     t => Due(t, now), t => t.Summary);
                 ShowMixed(rows, tasks, now, culture);
                 Heading = $"#{name}";
-                Subheading = Count(rows.Count, "open task");
+                Subheading = Phrases.Count(rows.Count, "open task");
                 EmptyMessage = rows.Count == 0 ? "No open tasks with this category." : null;
                 break;
             }
@@ -338,7 +340,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 // Best match first; completed tasks are found too (dimmed), since you may be looking for one.
                 ShowMixed(rows, _found?.Tasks ?? [], now, culture);
                 Heading = "Search";
-                Subheading = $"{Count(rows.Count, "result")} for “{query}”";
+                Subheading = $"{Phrases.Count(rows.Count, "result")} for “{query}”";
                 EmptyMessage = rows.Count == 0 ? $"No tasks match “{query}”." : null;
                 break;
             }
@@ -388,7 +390,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         if (await EditAsync(tops[0], "Couldn't delete the completed tasks", _ => Accounts.DeleteTasksAsync(tops), fromList: false))
         {
             if (Detail is { } pane && _store.GetTaskDetail(pane.ItemId) is null) Detail = null;
-            Record($"Deleted {Count(before.Count, "completed task")} from “{listName}”", tops[0], () => Accounts.RestoreDeletedAsync(before));
+            Record($"Deleted {Phrases.Count(before.Count, "completed task")} from “{listName}”", tops[0], () => Accounts.RestoreDeletedAsync(before));
         }
     }
 
@@ -449,15 +451,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     /// <summary>Raised after an edit has been saved and shown, with the task it was made to (for keyboard focus).</summary>
     public event EventHandler<long>? Edited;
 
-    /// <summary>
-    /// The checkbox: completes an open task (a repeating one moves on to its next date), or
-    /// unchecks a completed one, on the same date. For a series another app completed early,
-    /// unchecking is what unticking it in Tasks.org does; Repair is the other option.
-    /// </summary>
     /// <summary>A task by UID, for a reminder's buttons: its item, list and title; null if it's gone.</summary>
     public (long ItemId, long ListId, string Title)? FindTask(string uid)
     {
-        StoredItem? item = _store.FindItemsByUid(uid).FirstOrDefault(i => i.LocalState != "deleted");
+        StoredItem? item = _store.FindItemsByUid(uid).FirstOrDefault(i => i.LocalState != LocalStates.Deleted);
         return item is null || _store.GetTaskDetail(item.Id) is not { } detail
             ? null
             : (item.Id, item.CalendarId, detail.Task?.Summary ?? "(no title)");
@@ -467,13 +464,18 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     public async Task<bool> CompleteFromReminderAsync(string uid)
     {
         if (FindTask(uid) is not { } task || _store.GetTaskDetail(task.ItemId) is not { IsEditable: true } detail) return false;
-        if (detail.Task?.Status is "COMPLETED" or "CANCELLED") return true; // already done elsewhere
+        if (detail.Task is { IsOpen: false }) return true; // already done elsewhere
         IReadOnlyList<ItemSnapshot> before = _store.Snapshot(task.ItemId, withSubtasks: true);
         if (!await EditAsync(task.ItemId, "Couldn't complete the task", id => Accounts.CompleteTaskAsync(id), fromList: false)) return false;
         RecordEdit($"Completed “{task.Title}” from its reminder", task.ItemId, before);
         return true;
     }
 
+    /// <summary>
+    /// The checkbox: completes an open task (a repeating one moves on to its next date), or
+    /// unchecks a completed one, on the same date. For a series another app completed early,
+    /// unchecking is what unticking it in Tasks.org does; Repair is the other option.
+    /// </summary>
     public async Task ToggleCompletedAsync(TaskRowViewModel row)
     {
         ArgumentNullException.ThrowIfNull(row);
@@ -491,7 +493,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         {
             // Where a repeating task went goes in the history, not a toast (design: "toasts only for major events").
             string? next = outcome == CompletionOutcome.Advanced && _shown.Tasks.FirstOrDefault(t => t.ItemId == row.ItemId) is { } moved
-                ? Norn.Core.Tasks.DueText.Describe(moved.Due, moved.DueUtc, _clock.GetLocalNow(), CultureInfo.CurrentCulture)?.Text
+                ? DueText.Describe(moved.Due, moved.DueUtc, _clock.GetLocalNow(), CultureInfo.CurrentCulture)?.Text
                 : null;
             RecordEdit($"Completed “{row.Title}”" + (next is null ? "" : $" (next due {next})"), row.ItemId, before);
         }
@@ -660,13 +662,16 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private string PreviewFor(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return "";
-        (QuickAddResult? fields, TaskListViewModel? list) = ResolveQuickAdd(text);
+        (QuickAddResult fields, TaskListViewModel? list) = ResolveQuickAdd(text);
         string understood = QuickAdd.Describe(fields, Today, CultureInfo.CurrentCulture);
         string target = list is null ? "No list to add to" : $"→ {list.Name}";
         return understood.Length == 0 ? target : $"{understood}  {target}";
     }
 
-    private DateOnly Today => DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
+    /// <summary>The time now, on this computer's clock.</summary>
+    public DateTimeOffset Now => _clock.GetLocalNow();
+
+    private DateOnly Today => DateOnly.FromDateTime(Now.DateTime);
 
     /// <summary>
     /// Parses quick add text and picks its list: the one named with #List, else the list being
@@ -680,7 +685,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         if (fields.Due is null && CurrentView is TaskView.Smart(SmartList.Today))
             fields = fields with { Due = new TaskDate(Today) }; // a repeating task always has a date already
-        if (CurrentView is TaskView.Category(var category) && !fields.Categories.Contains(category, StringComparer.CurrentCultureIgnoreCase))
+        if (CurrentView is TaskView.Category(var category) && !fields.Categories.Contains(category, StringComparer.OrdinalIgnoreCase))
             fields = fields with { Categories = (string[])[.. fields.Categories, category] };
 
         TaskListViewModel? list = fields.List is { } named ? writable.FirstOrDefault(l => l.Name.Equals(named, StringComparison.OrdinalIgnoreCase))
@@ -694,7 +699,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     {
         string text = QuickAddText;
         if (string.IsNullOrWhiteSpace(text)) return;
-        (QuickAddResult? fields, TaskListViewModel? list) = ResolveQuickAdd(text);
+        (QuickAddResult fields, TaskListViewModel? list) = ResolveQuickAdd(text);
         if (list is null || fields.Title.Length == 0)
         {
             QuickAddPreview = list is null ? "No list to add to" : "Add a title as well";
@@ -731,7 +736,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             Detail = null;
             return;
         }
-        TaskDetailViewModel pane = new(detail, SaveFieldAsync, s_localTimeZone, CultureInfo.CurrentCulture);
+        TaskDetailViewModel pane = new(detail, SaveFieldAsync, s_localTimeZone, CultureInfo.CurrentCulture, _clock);
         pane.SetConflicts(_store.GetConflictCopy(itemId), _store.GetConflict(itemId), detail.RawIcs, CultureInfo.CurrentCulture);
         pane.SourceIcs = detail.RawIcs;
         pane.SetMoveTargets(Lists.Where(l => l.AccountId == detail.AccountId && (!l.IsReadOnly || l.Id == detail.CalendarId)).ToList(), detail.CalendarId);
@@ -897,7 +902,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     {
         if (Detail is not { } pane) return;
         TaskDetail? current = _store.GetTaskDetail(pane.ItemId);
-        if (current is null || current.RawIcs != pane.SourceIcs || current.LocalState == "conflict" != pane.HasBlockedConflict
+        if (current is null || current.RawIcs != pane.SourceIcs || current.LocalState == LocalStates.Conflict != pane.HasBlockedConflict
             || (_store.GetConflictCopy(pane.ItemId) is not null) != pane.HasConflictCopy)
         {
             Detail = null;
@@ -965,15 +970,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         else AppLog.For("Norn.Edits").EditFailedUnexpectedly(itemId, ex);
     }
 
-    private static bool IsOpen(StoredTask task) => task.IsOpen;
-
-    private static bool NeedsDoing(StoredTask task) => task.NeedsDoing;
-
     private static TaskMoment? Due(StoredTask task, DateTimeOffset now) => task.DueAt(now.Offset);
 
     private static TaskMoment? Start(StoredTask task, DateTimeOffset now) => task.StartAt(now.Offset);
 
-    private static string Count(int n, string noun) => n == 1 ? $"1 {noun}" : $"{n} {noun}s";
     /// <summary>A new account was added (and synced once): show it.</summary>
     public void OnAccountAdded(SyncSummary firstSync)
     {
@@ -1027,7 +1027,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     public partial string SyncStatusGlyph { get; set; } = ""; // CheckMark
 
     [ObservableProperty]
-    public partial Microsoft.UI.Xaml.Media.Brush SyncStatusBrush { get; set; } = Resource("TextFillColorSecondaryBrush");
+    public partial Brush SyncStatusBrush { get; set; } = Resource("TextFillColorSecondaryBrush");
 
     /// <summary>The last sync failed; <see cref="SyncErrors"/> says why (the status bar's flyout).</summary>
     [ObservableProperty]
@@ -1055,7 +1055,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         HasSyncError = SyncErrors.Count > 0;
         if (HasSyncError)
         {
-            SyncStatusText = "Sync didn't finish" + (_lastSynced is { } last ? $" · last synced {Time(last)}" : "");
+            SyncStatusText = "Sync didn't finish" + (_lastSynced is { } last ? $" · last synced {Phrases.Time(last)}" : "");
             SyncStatusTip = "Show what went wrong";
             SyncStatusGlyph = ""; // Error
             SyncStatusBrush = Resource("SystemFillColorCriticalBrush");
@@ -1063,7 +1063,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         else
         {
             _lastSynced = finished;
-            SyncStatusText = $"Synced at {Time(finished)}";
+            SyncStatusText = $"Synced at {Phrases.Time(finished)}";
             SyncStatusTip = "Sync now (push local changes, then pull)";
             SyncStatusGlyph = "";
             SyncStatusBrush = Resource("TextFillColorSecondaryBrush");
@@ -1073,17 +1073,16 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         if (summary is { Conflicts: > 0 })
         {
             ShowStatus(InfoBarSeverity.Warning, "Conflicts need a decision",
-                $"{Count(summary.Conflicts, "task")} couldn't be merged with the server's version (for example, deleted there). Open each one to choose.");
+                $"{Phrases.Count(summary.Conflicts, "task")} couldn't be merged with the server's version (for example, deleted there). Open each one to choose.");
         }
         if (summary is { KeptAside: > 0 })
         {
             ShowStatus(InfoBarSeverity.Warning, "Changed here and on the server",
-                $"{Count(summary.KeptAside, "task")} had the same field changed on both sides. The server's values are used; yours are kept on the task, to use instead.");
+                $"{Phrases.Count(summary.KeptAside, "task")} had the same field changed on both sides. The server's values are used; yours are kept on the task, to use instead.");
         }
     }
 
-    private void ShowPendingChanges(int pending) =>
-        PendingChangesText = pending == 0 ? "" : pending == 1 ? "1 change not synced" : $"{pending} changes not synced";
+    private void ShowPendingChanges(int pending) => PendingChangesText = Phrases.NotSynced(pending);
 
     // ---- Notifications (toasts, and the bell's list) ----
 
@@ -1142,8 +1141,6 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(HasNotifications));
     }
 
-    private static string Time(DateTimeOffset when) => when.ToString("t", CultureInfo.CurrentCulture);
-
-    private static Microsoft.UI.Xaml.Media.Brush Resource(string key) =>
-        (Microsoft.UI.Xaml.Media.Brush)Microsoft.UI.Xaml.Application.Current.Resources[key];
+    private static Brush Resource(string key) =>
+        (Brush)Application.Current.Resources[key];
 }

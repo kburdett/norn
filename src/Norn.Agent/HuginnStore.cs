@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
 using Norn.Data;
@@ -23,35 +22,17 @@ internal sealed class HuginnStore : IDisposable
     }
 
     /// <summary>
-    /// Runs one tool's read. A refusal (<see cref="McpException"/>) reaches the agent as it is;
-    /// anything else is logged and reported without details, which could include task content.
+    /// Runs one tool's read, in turn with other sessions' (see <see cref="ToolGuard"/> for what the
+    /// agent is told if it's refused or fails).
     /// </summary>
-    public T Read<T>(string tool, Func<PimStore, T> read)
-    {
-        long started = Stopwatch.GetTimestamp();
-        try
+    public T Read<T>(string tool, Func<PimStore, T> read) =>
+        ToolGuard.Run(_logger, tool, ToolGuard.ReadFailed, () =>
         {
             lock (_gate)
             {
                 return read(_store ?? throw new McpException("Norn is closing."));
             }
-        }
-        catch (McpException)
-        {
-            _logger.ToolRefused(tool);
-            throw;
-        }
-        catch (Exception e) when (e is not OperationCanceledException)
-        {
-            _logger.ToolFailed(tool, e);
-            throw new McpException("Norn couldn't read your tasks just now. The details are in Norn's log.", e);
-        }
-        finally
-        {
-            long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-            _logger.ToolCalled(tool, milliseconds);
-        }
-    }
+        });
 
     public void Dispose()
     {

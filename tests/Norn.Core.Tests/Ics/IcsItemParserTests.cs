@@ -1,4 +1,5 @@
 using Norn.Core.Ics;
+using Norn.Core.Tasks;
 
 namespace Norn.Core.Tests.Ics;
 
@@ -38,7 +39,7 @@ public class IcsItemParserTests
         Assert.Equal("VTODO", item.Component);
         Assert.Equal("Pay water bill", item.Task!.Summary);
         Assert.Equal("Line one\nLine two", item.Task.Description);
-        Assert.Equal("NEEDS-ACTION", item.Task.Status);
+        Assert.Equal(TodoStatus.NeedsAction, item.Task.Status);
         Assert.Equal(1, item.Task.Priority);
         Assert.Equal(40, item.Task.PercentComplete);
     }

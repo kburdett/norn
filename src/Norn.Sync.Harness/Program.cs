@@ -1,7 +1,8 @@
-// Norn.Sync.Harness: console app for exercising Muninn against a real CalDAV server (milestone 1).
+// Norn.Sync.Harness: console app for exercising Muninn against a real CalDAV server.
 using System.Runtime.CompilerServices;
 using System.Text;
 using Norn.Core.Ics;
+using Norn.Core.Tasks;
 using Norn.Data;
 using Norn.Sync.CalDav;
 
@@ -9,7 +10,7 @@ string defaultDb = Path.Combine(
     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Norn", "harness", "pim.db");
 
 string usage = $"""
-    Norn sync harness (milestone 1)
+    Norn sync harness
 
     Usage:
       Norn.Sync.Harness discover <server-url> --user <name> [--verbose]
@@ -30,14 +31,15 @@ string usage = $"""
       pull       Discover, then pull every task list into the local database. Repeat to pull
                  only what changed. --full forgets the sync state and lists everything again.
       push       Upload local changes. A change the server's version conflicts with is kept
-                 and marked; it isn't pushed until resolved (M3).
+                 and marked; it isn't pushed until resolved in Norn.
       sync       Push, then pull.
 
     Local commands (no server needed; push or sync to send them):
       tasks      Print the tasks in the local database (* unpushed change, ! conflict).
       outbox     Print the changes waiting to be pushed.
       add, edit, complete, delete, move
-                 Change a task locally. Tasks are named by UID (shown by 'tasks --uids').
+                 Change a task locally (delete and move take its subtasks
+                 along). Tasks are named by UID (shown by 'tasks --uids').
 
     The database defaults to {defaultDb}
     (a harness-only file, separate from the app's).
@@ -236,11 +238,11 @@ static int LocalChange(string command, string dbPath, string? uid, string? listN
             });
             break;
         case "delete":
-            store.RecordLocalDelete(item.Id);
+            store.DeleteTask(item.Id);
             break;
         case "move":
             if (listName is null) return UsageError("move needs --list.");
-            store.RecordLocalMove(item.Id, FindList(store, listName).Id);
+            store.MoveTask(item.Id, FindList(store, listName).Id);
             break;
     }
     Console.WriteLine($"Done ({command}, locally). Push or sync to send it.");
@@ -266,15 +268,15 @@ static int PrintTasks(string dbPath, bool showUids)
     foreach (IGrouping<string, StoredTask> group in tasks.GroupBy(t => t.ListName, StringComparer.Ordinal))
     {
         Console.WriteLine($"{group.Key} ({group.Count()})");
-        foreach (StoredTask? t in group)
+        foreach (StoredTask t in group)
         {
             if (t.ParseError is not null)
             {
                 Console.WriteLine($"  [!] {t.Uid ?? "(unknown)"}: couldn't parse: {t.ParseError}");
                 continue;
             }
-            string done = t.Status == "COMPLETED" ? "x" : " ";
-            string marker = t.LocalState switch { "clean" => " ", "conflict" => "!", _ => "*" };
+            string done = t.Status == TodoStatus.Completed ? "x" : " ";
+            string marker = t.LocalState switch { LocalStates.Clean => " ", LocalStates.Conflict => "!", _ => "*" };
             List<string> details = new();
             if (t.Due is not null) details.Add($"due {t.Due}");
             if (t.Start is not null && t.Start != t.Due) details.Add($"start {t.Start}");
@@ -302,7 +304,7 @@ static int PrintOutbox(string dbPath)
     }
     foreach (OutboxSummary o in outbox)
     {
-        string state = o.LocalState == "conflict" ? "CONFLICT" : o.Attempts > 0 ? $"failed {o.Attempts}x, retry after {o.NextAttemptAt}" : "pending";
+        string state = o.LocalState == LocalStates.Conflict ? "CONFLICT" : o.Attempts > 0 ? $"failed {o.Attempts}x, retry after {o.NextAttemptAt}" : "pending";
         Console.WriteLine($"  {o.Operation,-6} {o.ListName}: {o.Summary ?? o.Uid ?? "(unknown)"}  [{state}]");
         if (o.LastError is not null) Console.WriteLine($"         {o.LastError}");
     }

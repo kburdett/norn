@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Windows.AppLifecycle;
+using Norn.App.Services;
 
 namespace Norn.App;
 
@@ -22,10 +23,10 @@ internal static partial class Program
     private static void Main()
     {
         AppInstance running = AppInstance.FindOrRegisterForKey(InstanceKey(AppPaths.Database));
-        if (HasArgument(Environment.CommandLine, Services.Uninstaller.Uninstall))
+        if (HasArgument(Environment.CommandLine, Uninstaller.Uninstall))
         {
             // The installer's cleanup: never shows anything, and never hands off to a running Norn.
-            Services.Uninstaller.Run(HasArgument(Environment.CommandLine, Services.Uninstaller.DeleteData), inUse: !running.IsCurrent);
+            Uninstaller.Run(HasArgument(Environment.CommandLine, Uninstaller.DeleteData), inUse: !running.IsCurrent);
             return;
         }
         if (!running.IsCurrent)

@@ -102,7 +102,7 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
             .Where(t => kind is { } k
                 ? SmartLists.Includes(k, t.NeedsDoing, t.DueAt(now.Offset), t.StartAt(now.Offset), now)
                 : includeCompleted || t.NeedsDoing)
-            .Where(t => category is null || SplitCategories(t.Categories).Contains(category, StringComparer.CurrentCultureIgnoreCase))
+            .Where(t => category is null || SplitCategories(t.Categories).Contains(category, StringComparer.OrdinalIgnoreCase))
             .ToList();
         List<TaskSummary> shown = matches.Take(limit).Select(t => Summary(t, now)).ToList();
         return new TaskResults(Iso(DateOnly.FromDateTime(now.DateTime)), shown.Count, matches.Count > shown.Count, shown);
@@ -110,9 +110,7 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
 
     private TaskDetails Details(PimStore s, string uid)
     {
-        if (string.IsNullOrWhiteSpace(uid)) throw new McpException("uid is required: use one from search_tasks.");
-        if (s.FindItemsByUid(uid) is not [var item, ..])
-            throw new McpException($"There's no task with uid \"{uid}\". It may have been deleted; search_tasks finds current ones.");
+        StoredItem item = FindItem(s, uid);
         TaskDetail? detail = s.GetTaskDetail(item.Id);
         if (detail?.Task is not { } task)
             throw new McpException($"Norn can't read the task with uid \"{uid}\": its text on the server isn't valid iCalendar.");
@@ -120,10 +118,10 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
         DateTimeOffset now = clock.GetLocalNow();
         DateOnly today = DateOnly.FromDateTime(now.DateTime);
         TaskMoment? due = TaskMoment.Parse(task.Due?.Value, task.Due?.Utc, now.Offset);
-        bool open = task.Status is not ("COMPLETED" or "CANCELLED") || task.SeriesCompletedEarly;
+        bool open = task.NeedsDoing;
 
         TaskLink? parent = null;
-        if (task.ParentUid is { } parentUid && s.FindItemsByUid(parentUid) is [var parentItem, ..]
+        if (task.ParentUid is { } parentUid && s.FindItemsByUid(parentUid) is [StoredItem parentItem, ..]
             && s.GetTaskDetail(parentItem.Id)?.Task is { } parentTask)
         {
             parent = new TaskLink(parentUid, Title(parentTask.Summary), StatusName(parentTask.Status));
@@ -153,7 +151,7 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
             task.CompletedUtc,
             parent,
             subtasks,
-            detail.LocalState != "clean",
+            detail.LocalState != LocalStates.Clean,
             detail.IsReadOnly);
     }
 
@@ -182,6 +180,12 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
             ? kind
             : throw new McpException($"\"{view}\" isn't a view. Use today, upcoming, overdue, current or all.");
     }
+
+    /// <summary>The task with this uid, for any tool that takes one.</summary>
+    internal static StoredItem FindItem(PimStore s, string uid) =>
+        string.IsNullOrWhiteSpace(uid) ? throw new McpException("uid is required: use one from search_tasks.")
+        : s.FindItemsByUid(uid) is [StoredItem item, ..] ? item
+        : throw new McpException($"There's no task with uid \"{uid}\". It may have been deleted; search_tasks finds current ones.");
 
     /// <summary>A list by id, or by name when only one list has it.</summary>
     internal static long ResolveList(PimStore s, string list)
@@ -232,9 +236,9 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
 
     internal static string StatusName(string? status) => status?.ToUpperInvariant() switch
     {
-        "COMPLETED" => "completed",
-        "CANCELLED" => "cancelled",
-        "IN-PROCESS" => "in-process",
+        TodoStatus.Completed => "completed",
+        TodoStatus.Cancelled => "cancelled",
+        TodoStatus.InProcess => "in-process",
         _ => "open",
     };
 }

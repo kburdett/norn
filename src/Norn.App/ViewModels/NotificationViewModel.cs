@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.UI.Xaml.Controls;
 
 namespace Norn.App.ViewModels;
@@ -15,7 +14,7 @@ public sealed partial class NotificationViewModel(InfoBarSeverity severity, stri
     public DateTimeOffset At { get; } = at;
 
     /// <summary>"2:15 PM", for the list behind the bell.</summary>
-    public string TimeText => At.ToLocalTime().ToString("t", CultureInfo.CurrentCulture);
+    public string TimeText => Phrases.Time(At);
 
     /// <summary>Warnings and errors stay until closed; anything else fades on its own.</summary>
     public bool StaysUntilClosed => Severity is InfoBarSeverity.Warning or InfoBarSeverity.Error;

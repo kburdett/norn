@@ -74,7 +74,7 @@ public static class TaskRecurrence
             : new CalDateTime(DateOnly.FromDateTime(next.Value));
     }
 
-    /// <summary>Whether a completed recurring task still has occurrences left (see <see cref="TaskEdits.IsSeriesCompletedEarly"/>).</summary>
+    /// <summary>Whether a completed recurring task still has occurrences left (see <see cref="TaskFields.SeriesCompletedEarly"/>).</summary>
     internal static bool HasOccurrencesLeft(Todo todo) => NextOccurrence(todo, completedOn: null) is not null;
 
     /// <summary>Moves DUE (or DTSTART) to <paramref name="next"/>, keeping DTSTART's distance from DUE, and counts one off COUNT.</summary>

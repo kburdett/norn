@@ -25,7 +25,7 @@ public sealed partial class PimStore
             // server has it now, so the delete has to be sent too.
             if (entry.Operation is OutboxOperation.Create) InsertSentDelete(transaction, entry, etag, serverIcs);
         }
-        else if (current.LocalState == "deleted")
+        else if (current.LocalState == LocalStates.Deleted)
         {
             SetPending(transaction, current, "delete", etag, serverIcs ?? entry.RawIcs);
         }
@@ -37,7 +37,7 @@ public sealed partial class PimStore
             string text = serverIcs ?? current.RawIcs;
             if (edited && serverIcs is not null)
             {
-                MergeResult merge = TaskMerge.Merge(sent, current.RawIcs, serverIcs, DateTimeOffset.UtcNow);
+                MergeResult merge = TaskMerge.Merge(sent, current.RawIcs, serverIcs, _clock.GetUtcNow());
                 text = merge.Ics;
                 KeepAside(transaction, current.Id, current.RawIcs, merge);
             }
@@ -57,7 +57,7 @@ public sealed partial class PimStore
                 Execute(transaction, "DELETE FROM outbox WHERE item_id = $id", ("$id", current.Id));
             }
             Execute(transaction, "UPDATE items SET etag = $etag, local_state = $state, server_modified = $now WHERE id = $id",
-                ("$etag", etag), ("$state", edited || current.MovedFrom(entry) ? "dirty" : "clean"), ("$now", Now()), ("$id", current.Id));
+                ("$etag", etag), ("$state", edited || current.MovedFrom(entry) ? LocalStates.Dirty : LocalStates.Clean), ("$now", Now()), ("$id", current.Id));
         }
         transaction.Commit();
     }
@@ -91,7 +91,7 @@ public sealed partial class PimStore
         ArgumentNullException.ThrowIfNull(entry);
         if (FindPushed(entry) is not { } current) return;
         using SqliteTransaction transaction = _connection.BeginTransaction();
-        if (current.LocalState == "deleted")
+        if (current.LocalState == LocalStates.Deleted)
         {
             Execute(transaction, "DELETE FROM items WHERE id = $id", ("$id", current.Id));
         }
@@ -105,7 +105,7 @@ public sealed partial class PimStore
 
     /// <summary>
     /// The server's version changed (or vanished) since the change was made. Keeps the local text,
-    /// the base version and the server's version side by side for the three-way merge (M3), and
+    /// the base version and the server's version side by side for the three-way merge, and
     /// stops pushing this item until it's resolved. False if the change was itself replaced or
     /// undone meanwhile: there is no conflict yet, and the next push finds out where it stands.
     /// </summary>

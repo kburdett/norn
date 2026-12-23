@@ -58,7 +58,7 @@ public static class CompletedSection
     {
         for (int i = 0; i < tree.Count; i++)
         {
-            (T? item, int depth) = tree[i];
+            (T item, int depth) = tree[i];
             int end = i + 1;
             while (end < tree.Count && tree[end].Depth > depth) end++;
             bool allDone = true;

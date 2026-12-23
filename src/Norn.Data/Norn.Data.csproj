@@ -5,6 +5,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Norn.Sync.Tests" />
+    <InternalsVisibleTo Include="Norn.Tests.Aot" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" />
   </ItemGroup>
 

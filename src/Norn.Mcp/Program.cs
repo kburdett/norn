@@ -95,6 +95,10 @@ internal static class Program
         }
     }
 
+    /// <summary>
+    /// Whether any Norn is running, by name alone. Its path wouldn't settle it: one Norn runs per
+    /// database wherever it's installed, so a copy from another folder may be the one to reach.
+    /// </summary>
     private static bool IsNornRunning()
     {
         Process[] processes = Process.GetProcessesByName("Norn");

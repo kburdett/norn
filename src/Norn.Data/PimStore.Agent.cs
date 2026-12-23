@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
+using Norn.Core.Ics;
 
 namespace Norn.Data;
 
@@ -119,12 +120,12 @@ public sealed partial class PimStore
     /// show, when it was already undone, or when a task it touched has changed since (undoing
     /// would overwrite that later change), or when a task it added has gained subtasks.
     /// </summary>
-    /// <exception cref="InvalidOperationException">It can't be undone; the message says why.</exception>
+    /// <exception cref="StoreRefusalException">It can't be undone; the message says why.</exception>
     public void UndoAgentActivity(long activityId, DateTimeOffset now)
     {
         AgentActivity entry = GetAgentActivity(int.MaxValue).FirstOrDefault(a => a.Id == activityId)
-            ?? throw new InvalidOperationException("That change is no longer in the activity list.");
-        if (entry.UndoneAt is not null) throw new InvalidOperationException("That change has already been undone.");
+            ?? throw new StoreRefusalException("That change is no longer in the activity list.");
+        if (entry.UndoneAt is not null) throw new StoreRefusalException("That change has already been undone.");
 
         List<AgentActivityItem> items = GetAgentActivityItems(activityId);
         if (entry.Undo == AgentUndo.RestoreDeleted)
@@ -136,13 +137,13 @@ public sealed partial class PimStore
         foreach (AgentActivityItem item in items)
         {
             StoredItem? current = ItemExists(item.ItemId) ? GetItem(item.ItemId) : null;
-            if (current is null || current.LocalState == "deleted")
+            if (current is null || current.LocalState == LocalStates.Deleted)
             {
                 if (entry.Undo == AgentUndo.DeleteCreated) continue; // already gone: nothing to undo
-                throw new InvalidOperationException($"{Title(item.RawAfter)} has been deleted since, so this can't be undone.");
+                throw new StoreRefusalException($"{Title(item.RawAfter)} has been deleted since, so this can't be undone.");
             }
             if (current.CalendarId != item.CalendarAfter || !SameContent(current.RawIcs, item.RawAfter))
-                throw new InvalidOperationException($"{Title(item.RawAfter)} has changed since, so undoing this would overwrite the later change.");
+                throw new StoreRefusalException($"{Title(item.RawAfter)} has changed since, so undoing this would overwrite the later change.");
         }
 
         switch (entry.Undo)
@@ -154,10 +155,10 @@ public sealed partial class PimStore
                 UndoMove(items.Where(i => i.CalendarBefore is not null).Select(i => new ItemSnapshot(i.ItemId, i.CalendarBefore!.Value, i.Uid, i.RawBefore ?? i.RawAfter)));
                 break;
             case AgentUndo.DeleteCreated:
-                foreach (AgentActivityItem? item in items.Where(i => ItemExists(i.ItemId) && GetItem(i.ItemId).LocalState != "deleted"))
+                foreach (AgentActivityItem item in items.Where(i => ItemExists(i.ItemId) && GetItem(i.ItemId).LocalState != LocalStates.Deleted))
                 {
                     if (CountSubtasks(item.ItemId) > 0)
-                        throw new InvalidOperationException($"{Title(item.RawAfter)} has subtasks now, so it isn't deleted. Delete it yourself if you want it gone.");
+                        throw new StoreRefusalException($"{Title(item.RawAfter)} has subtasks now, so it isn't deleted. Delete it yourself if you want it gone.");
                     DeleteTask(item.ItemId);
                 }
                 break;
@@ -175,14 +176,14 @@ public sealed partial class PimStore
         foreach (AgentActivityItem item in items)
         {
             StoredItem? current = ItemExists(item.ItemId) ? GetItem(item.ItemId) : null;
-            bool back = current is not null ? current.LocalState != "deleted"
-                : item.Uid is { } uid && FindItemsByUid(uid).Any(i => i.LocalState != "deleted");
-            if (back) throw new InvalidOperationException($"{Title(item.RawAfter)} is back already, so there's nothing to undo.");
+            bool back = current is not null ? current.LocalState != LocalStates.Deleted
+                : item.Uid is { } uid && FindItemsByUid(uid).Any(i => i.LocalState != LocalStates.Deleted);
+            if (back) throw new StoreRefusalException($"{Title(item.RawAfter)} is back already, so there's nothing to undo.");
             long listId = item.CalendarBefore ?? item.CalendarAfter;
             if (!lists.TryGetValue(listId, out TaskListSummary? list))
-                throw new InvalidOperationException($"The list {Title(item.RawAfter)} was in is gone, so it can't be put back.");
+                throw new StoreRefusalException($"The list {Title(item.RawAfter)} was in is gone, so it can't be put back.");
             if (list.IsReadOnly)
-                throw new InvalidOperationException($"“{list.Name}” is read-only now, so {Title(item.RawAfter)} can't be put back.");
+                throw new StoreRefusalException($"“{list.Name}” is read-only now, so {Title(item.RawAfter)} can't be put back.");
         }
         RestoreDeleted([.. items.Select(i => new ItemSnapshot(i.ItemId, i.CalendarBefore ?? i.CalendarAfter, i.Uid, i.RawBefore ?? i.RawAfter))], now);
     }
@@ -213,8 +214,8 @@ public sealed partial class PimStore
         }
         foreach (StoredItem each in affected)
         {
-            if (each.LocalState == "deleted") return $"{Title(each.RawIcs)} has been deleted.";
-            if (each.LocalState == "conflict") return $"{Title(each.RawIcs)} has a conflict with the server's version; the user needs to resolve it in Norn first.";
+            if (each.LocalState == LocalStates.Deleted) return $"{Title(each.RawIcs)} has been deleted.";
+            if (each.LocalState == LocalStates.Conflict) return $"{Title(each.RawIcs)} has a conflict with the server's version; the user needs to resolve it in Norn first.";
             if (change != AgentChange.Edit && PendingOperation(each.Id) == "move")
                 return $"{Title(each.RawIcs)} has a move waiting to be sent to the server; try again after Norn syncs.";
         }
@@ -257,7 +258,7 @@ public sealed partial class PimStore
     {
         try
         {
-            return Norn.Core.Ics.IcsItemParser.Parse(rawIcs).Task?.Summary is { Length: > 0 } summary ? $"“{summary}”" : "The task";
+            return IcsItemParser.Parse(rawIcs).Task?.Summary is { Length: > 0 } summary ? $"“{summary}”" : "The task";
         }
         catch (FormatException)
         {

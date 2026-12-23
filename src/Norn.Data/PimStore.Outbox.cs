@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Norn.Core.Ics;
 
@@ -50,13 +49,13 @@ public sealed record OutboxSummary(
     string ListName, string? Summary, string? Uid, string Operation, string LocalState, int Attempts, string? LastError, string? NextAttemptAt);
 
 /// <summary>A local version a merge kept aside, and the fields where the server's value was used instead.</summary>
-public sealed record ConflictCopy(long ItemId, string LocalIcs, IReadOnlyList<string> Fields, string CreatedAt);
+public sealed record ConflictCopy(string LocalIcs, IReadOnlyList<string> Fields);
 
 /// <summary>
-/// The versions of a conflict that couldn't be merged: what the change was based on, what Norn
-/// has now, and what the server has (null if the server deleted it).
+/// A conflict that couldn't be merged: what the change was based on, and what the server has now
+/// (null if the server deleted it).
 /// </summary>
-public sealed record ConflictVersions(string? BaseIcs, string LocalIcs, string? ServerETag, string? ServerIcs, string Reason)
+public sealed record ConflictVersions(string? BaseIcs, string? ServerIcs)
 {
     /// <summary>The pending change: create, update, delete or move.</summary>
     public string Operation { get; init; } = "update";
@@ -75,7 +74,7 @@ public sealed record TaskDetail(long ItemId, TaskFields? Task, string ListName, 
     public long AccountId { get; init; }
 
     /// <summary>The pane can change it: a writable list, readable text, and no conflict waiting.</summary>
-    public bool IsEditable => !IsReadOnly && Task is not null && LocalState is not ("conflict" or "deleted");
+    public bool IsEditable => !IsReadOnly && Task is not null && LocalState is not (LocalStates.Conflict or LocalStates.Deleted);
 }
 
 /// <summary>An item Norn holds, located by UID.</summary>
@@ -86,33 +85,21 @@ public sealed partial class PimStore
     /// <summary>Items with this UID, in any list.</summary>
     public IReadOnlyList<StoredItem> FindItemsByUid(string uid)
     {
-        using SqliteCommand command = Command("""
-            SELECT i.id, i.collection_id, COALESCE(c.display_name, c.href), i.href, i.etag, i.uid, i.raw_ics, i.local_state
-            FROM items i JOIN collections c ON c.id = i.collection_id
+        using SqliteCommand command = Command($"""
+            {ItemColumns}
             WHERE i.uid = $uid AND i.local_state <> 'deleted'
             """, ("$uid", uid));
         using SqliteDataReader reader = command.ExecuteReader();
         List<StoredItem> items = new();
-        while (reader.Read())
-        {
-            items.Add(new StoredItem(reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2), reader.GetString(3),
-                NullableString(reader, 4), NullableString(reader, 5), reader.GetString(6), reader.GetString(7)));
-        }
+        while (reader.Read()) items.Add(ReadItem(reader));
         return items;
     }
 
     /// <summary>Calendars of an account, by display name (case-insensitive) or href.</summary>
     public IReadOnlyList<StoredCalendar> FindCalendars(string nameOrHref)
     {
-        using SqliteCommand command = Command("""
-            SELECT account_id, href FROM collections
-            WHERE display_name = $name COLLATE NOCASE OR href = $name
-            """, ("$name", nameOrHref));
-        using SqliteDataReader reader = command.ExecuteReader();
-        List<(long, string)> keys = new();
-        while (reader.Read()) keys.Add((reader.GetInt64(0), reader.GetString(1)));
-        reader.Close();
-        return keys.Select(k => GetCollection(k.Item1, k.Item2)!).ToList();
+        using SqliteCommand command = Command($"{CollectionColumns} WHERE display_name = $name COLLATE NOCASE OR href = $name", ("$name", nameOrHref));
+        return ReadCollections(command);
     }
 
     /// <summary>
@@ -154,7 +141,7 @@ public sealed partial class PimStore
     {
         ArgumentNullException.ThrowIfNull(edits);
         List<(StoredItem Item, string Raw, ParsedItem Parsed, string? Pending)> prepared = new();
-        foreach ((long itemId, string? newRawIcs) in edits)
+        foreach ((long itemId, string newRawIcs) in edits)
         {
             StoredItem item = GetItem(itemId);
             EnsureWritable(GetCalendarById(item.CalendarId));
@@ -163,7 +150,7 @@ public sealed partial class PimStore
         }
 
         using SqliteTransaction transaction = _connection.BeginTransaction();
-        foreach ((StoredItem? item, string? raw, ParsedItem? parsed, string? pending) in prepared)
+        foreach ((StoredItem item, string raw, ParsedItem parsed, string? pending) in prepared)
         {
             if (pending is null)
                 InsertOutbox(transaction, item.Id, "update", item.ETag, item.RawIcs);
@@ -297,7 +284,7 @@ public sealed partial class PimStore
             WHERE t.categories IS NOT NULL AND i.local_state <> 'deleted'
             """);
         using SqliteDataReader reader = command.ExecuteReader();
-        HashSet<string> names = new(StringComparer.CurrentCultureIgnoreCase);
+        HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
         while (reader.Read())
             foreach (string name in reader.GetString(0).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 names.Add(name);
@@ -319,7 +306,7 @@ public sealed partial class PimStore
     {
         StoredItem item = GetItem(itemId);
         List<StoredItem> subtasks = item.Uid is null ? [] : Descendants(item.CalendarId, item.Uid, completedOnly: false);
-        foreach (StoredItem? sub in Enumerable.Reverse(subtasks)) RecordLocalDelete(sub.Id);
+        foreach (StoredItem sub in Enumerable.Reverse(subtasks)) RecordLocalDelete(sub.Id);
         RecordLocalDelete(itemId);
     }
 
@@ -353,7 +340,7 @@ public sealed partial class PimStore
                 Execute(transaction, "DELETE FROM items WHERE id = $id", ("$id", itemId));
                 break;
             case "move":
-                throw new InvalidOperationException("This task has a move waiting to be pushed. Push it first, then delete.");
+                throw new StoreRefusalException("This task has a move waiting to be pushed. Push it first, then delete.");
             case "update":
                 Execute(transaction, "UPDATE outbox SET op = 'delete' WHERE item_id = $id", ("$id", itemId));
                 Execute(transaction, "UPDATE items SET local_state = 'deleted' WHERE id = $id", ("$id", itemId));
@@ -379,7 +366,7 @@ public sealed partial class PimStore
         EnsureEditable(item);
         if (source.Id == target.Id) return;
         if (source.AccountId != target.AccountId)
-            throw new InvalidOperationException("Moving a task between accounts isn't supported.");
+            throw new StoreRefusalException("Moving a task between accounts isn't supported.");
 
         string newHref = target.Href.TrimEnd('/') + "/" + item.Href[(item.Href.LastIndexOf('/') + 1)..];
         string? pending = PendingOperation(itemId);
@@ -389,7 +376,7 @@ public sealed partial class PimStore
             case "create":
                 break; // Not on the server yet: it will simply be created in the new list.
             case "move":
-                throw new InvalidOperationException("This task already has a move waiting to be pushed. Push it first.");
+                throw new StoreRefusalException("This task already has a move waiting to be pushed. Push it first.");
             case "update":
                 Execute(transaction, "UPDATE outbox SET op = 'move', source_collection_id = $source, source_href = $href WHERE item_id = $id",
                     ("$source", source.Id), ("$href", item.Href), ("$id", itemId));
@@ -449,17 +436,17 @@ public sealed partial class PimStore
     /// <summary>The local version kept aside by a merge, or null if there is none.</summary>
     public ConflictCopy? GetConflictCopy(long itemId)
     {
-        using SqliteCommand command = Command("SELECT local_ics, fields, created_at FROM conflict_copies WHERE item_id = $id", ("$id", itemId));
+        using SqliteCommand command = Command("SELECT local_ics, fields FROM conflict_copies WHERE item_id = $id", ("$id", itemId));
         using SqliteDataReader reader = command.ExecuteReader();
         return reader.Read()
-            ? new ConflictCopy(itemId, reader.GetString(0), reader.GetString(1).Split('\n', StringSplitOptions.RemoveEmptyEntries), reader.GetString(2))
+            ? new ConflictCopy(reader.GetString(0), reader.GetString(1).Split('\n', StringSplitOptions.RemoveEmptyEntries))
             : null;
     }
 
     /// <summary>"Use mine": puts the kept local values back for the fields the merge gave to the server.</summary>
     public void ApplyConflictCopy(long itemId, DateTimeOffset now)
     {
-        ConflictCopy copy = GetConflictCopy(itemId) ?? throw new InvalidOperationException("This task has no conflict copy.");
+        ConflictCopy copy = GetConflictCopy(itemId) ?? throw new StoreRefusalException("This task has no conflict copy.");
         RecordLocalEdit(itemId, TaskMerge.ApplyLocal(GetItem(itemId).RawIcs, copy.LocalIcs, copy.Fields, now));
         DiscardConflictCopy(itemId);
     }
@@ -478,7 +465,7 @@ public sealed partial class PimStore
     /// server's current version, or re-created if the server deleted it). Otherwise take the
     /// server's version (or its deletion) and drop the local change.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The item has no conflict, or it's a move and the server's version was chosen.</exception>
+    /// <exception cref="StoreRefusalException">The item has no conflict, or it's a move and the server's version was chosen.</exception>
     public void ResolveConflict(long itemId, bool keepMine)
     {
         string op;
@@ -489,7 +476,7 @@ public sealed partial class PimStore
             """, ("$id", itemId)))
         using (SqliteDataReader reader = command.ExecuteReader())
         {
-            if (!reader.Read()) throw new InvalidOperationException("This task has no conflict to resolve.");
+            if (!reader.Read()) throw new StoreRefusalException("This task has no conflict to resolve.");
             (op, conflictETag, conflictIcs) = (reader.GetString(0), NullableString(reader, 1), NullableString(reader, 2));
         }
         bool serverGone = conflictIcs is null;
@@ -503,7 +490,7 @@ public sealed partial class PimStore
                     Execute(transaction, "DELETE FROM items WHERE id = $id", ("$id", itemId)); // already gone: done
                     break;
                 case "delete":
-                    Rebase(transaction, itemId, conflictETag, conflictIcs, "deleted");
+                    Rebase(transaction, itemId, conflictETag, conflictIcs, LocalStates.Deleted);
                     break;
                 case "create" or "update" when serverGone:
                     // Re-create it: upload as new (If-None-Match: *).
@@ -515,17 +502,17 @@ public sealed partial class PimStore
                     break;
                 case "create":
                     Execute(transaction, "UPDATE outbox SET op = 'update' WHERE item_id = $id", ("$id", itemId));
-                    Rebase(transaction, itemId, conflictETag, conflictIcs, "dirty");
+                    Rebase(transaction, itemId, conflictETag, conflictIcs, LocalStates.Dirty);
                     break;
                 default: // update, move
-                    Rebase(transaction, itemId, conflictETag, conflictIcs, "dirty");
+                    Rebase(transaction, itemId, conflictETag, conflictIcs, LocalStates.Dirty);
                     break;
             }
         }
         else
         {
             if (op == "move")
-                throw new InvalidOperationException("A move can only be finished; edit or move the task again to change it.");
+                throw new StoreRefusalException("A move can only be finished; edit or move the task again to change it.");
             if (serverGone)
             {
                 Execute(transaction, "DELETE FROM items WHERE id = $id", ("$id", itemId));
@@ -556,13 +543,13 @@ public sealed partial class PimStore
     public ConflictVersions? GetConflict(long itemId)
     {
         using SqliteCommand command = Command("""
-            SELECT o.base_ics, i.raw_ics, o.conflict_etag, o.conflict_ics, o.last_error, o.op
+            SELECT o.base_ics, o.conflict_ics, o.op
             FROM outbox o JOIN items i ON i.id = o.item_id
             WHERE o.item_id = $id AND i.local_state = 'conflict'
             """, ("$id", itemId));
         using SqliteDataReader reader = command.ExecuteReader();
         return reader.Read()
-            ? new ConflictVersions(NullableString(reader, 0), reader.GetString(1), NullableString(reader, 2), NullableString(reader, 3), reader.GetString(4)) { Operation = reader.GetString(5) }
+            ? new ConflictVersions(NullableString(reader, 0), NullableString(reader, 1)) { Operation = reader.GetString(2) }
             : null;
     }
 
@@ -624,38 +611,39 @@ public sealed partial class PimStore
 
     private StoredItem GetItem(long itemId)
     {
-        using SqliteCommand command = Command("""
-            SELECT i.id, i.collection_id, COALESCE(c.display_name, c.href), i.href, i.etag, i.uid, i.raw_ics, i.local_state
-            FROM items i JOIN collections c ON c.id = i.collection_id WHERE i.id = $id
-            """, ("$id", itemId));
+        using SqliteCommand command = Command($"{ItemColumns} WHERE i.id = $id", ("$id", itemId));
         using SqliteDataReader reader = command.ExecuteReader();
-        if (!reader.Read()) throw new InvalidOperationException($"No item {itemId.ToString(CultureInfo.InvariantCulture)}.");
-        return new StoredItem(reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2), reader.GetString(3),
-            NullableString(reader, 4), NullableString(reader, 5), reader.GetString(6), reader.GetString(7));
+        if (!reader.Read()) throw new StoreRefusalException("This task no longer exists.");
+        return ReadItem(reader);
     }
+
+    private const string ItemColumns = """
+        SELECT i.id, i.collection_id, COALESCE(c.display_name, c.href), i.href, i.etag, i.uid, i.raw_ics, i.local_state
+        FROM items i JOIN collections c ON c.id = i.collection_id
+        """;
+
+    private static StoredItem ReadItem(SqliteDataReader reader) => new(
+        reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2), reader.GetString(3),
+        NullableString(reader, 4), NullableString(reader, 5), reader.GetString(6), reader.GetString(7));
 
     private StoredCalendar GetCalendarById(long calendarId)
     {
-        using SqliteCommand command = Command("SELECT account_id, href FROM collections WHERE id = $id", ("$id", calendarId));
-        using SqliteDataReader reader = command.ExecuteReader();
-        if (!reader.Read()) throw new InvalidOperationException($"No list {calendarId.ToString(CultureInfo.InvariantCulture)}.");
-        (long accountId, string? href) = (reader.GetInt64(0), reader.GetString(1));
-        reader.Close();
-        return GetCollection(accountId, href)!;
+        using SqliteCommand command = Command($"{CollectionColumns} WHERE id = $id", ("$id", calendarId));
+        return ReadCollections(command).SingleOrDefault() ?? throw new StoreRefusalException("This list no longer exists.");
     }
 
     private static void EnsureWritable(StoredCalendar calendar)
     {
         if (calendar.IsReadOnly)
-            throw new InvalidOperationException($"'{calendar.DisplayName ?? calendar.Href}' is read-only.");
+            throw new StoreRefusalException($"'{calendar.DisplayName ?? calendar.Href}' is read-only.");
     }
 
     private static void EnsureEditable(StoredItem item)
     {
-        if (item.LocalState == "conflict")
-            throw new InvalidOperationException("This task has a conflict with the server's version, which must be resolved first (M3).");
-        if (item.LocalState == "deleted")
-            throw new InvalidOperationException("This task has been deleted.");
+        if (item.LocalState == LocalStates.Conflict)
+            throw new StoreRefusalException("This task has a conflict with the server's version, which must be resolved first.");
+        if (item.LocalState == LocalStates.Deleted)
+            throw new StoreRefusalException("This task has been deleted.");
     }
 
     /// <summary>A safe resource name from a UID (CalDAV servers vary in what they accept).</summary>

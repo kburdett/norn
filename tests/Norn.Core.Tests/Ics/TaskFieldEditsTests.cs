@@ -1,4 +1,6 @@
+using System.Globalization;
 using Norn.Core.Ics;
+using Norn.Core.Tasks;
 
 namespace Norn.Core.Tests.Ics;
 
@@ -40,9 +42,9 @@ public class TaskFieldEditsTests
     [Fact]
     public void CoordinatesAreSetRoundedAndRemovedLeavingThePlaceName()
     {
-        string set = TaskEdits.SetGeo(Task("LOCATION:The office"), new Norn.Core.Tasks.GeoPoint(38.89767634, -77.0365298), s_now);
+        string set = TaskEdits.SetGeo(Task("LOCATION:The office"), new GeoPoint(38.89767634, -77.0365298), s_now);
         Assert.Equal("GEO:38.897676;-77.036530", Line(set, "GEO"));
-        Assert.Equal(new Norn.Core.Tasks.GeoPoint(38.897676, -77.03653), Fields(set).Geo);
+        Assert.Equal(new GeoPoint(38.897676, -77.03653), Fields(set).Geo);
         Assert.Equal("The office", Fields(set).Location);
         Assert.Equal("SEQUENCE:2", Line(set, "SEQUENCE"));
 
@@ -55,7 +57,7 @@ public class TaskFieldEditsTests
     [Fact]
     public void CoordinatesFromAnotherAppAreRead()
     {
-        Assert.Equal(new Norn.Core.Tasks.GeoPoint(-33.8568, 151.2153), Fields(Task("GEO:-33.8568;151.2153")).Geo);
+        Assert.Equal(new GeoPoint(-33.8568, 151.2153), Fields(Task("GEO:-33.8568;151.2153")).Geo);
         Assert.Null(Fields(Task()).Geo);
         Assert.Null(Fields(Task()).Location);
     }
@@ -67,6 +69,24 @@ public class TaskFieldEditsTests
 
         Assert.Equal(["Errands", "Household"], Fields(ics).Categories);
         Assert.Null(Line(TaskEdits.SetCategories(ics, [], s_now), "CATEGORIES"));
+    }
+
+    /// <summary>Turkish pairs "i" with "İ", not "I": a culture-aware comparison would keep both.</summary>
+    [Fact]
+    public void CategoriesAreDeduplicatedTheSameWayInEveryCulture()
+    {
+        CultureInfo before = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
+        try
+        {
+            string ics = TaskEdits.SetCategories(Task(), ["ID", "id"], s_now);
+            Assert.Equal(["ID"], Fields(ics).Categories);
+            Assert.Equal(["ID"], QuickAdd.Parse("Renew passport %ID %id", new DateOnly(2026, 12, 1), []).Categories);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
     }
 
     [Fact]

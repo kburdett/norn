@@ -61,7 +61,7 @@ public static class CalDavDiscovery
     {
         IEnumerable<Uri> candidates = new[] { new Uri(client.ServerUrl, "/.well-known/caldav"), client.ServerUrl }.Distinct();
         List<string> tried = new();
-        foreach (Uri? candidate in candidates)
+        foreach (Uri candidate in candidates)
         {
             DavResult result = await client.PropfindAsync(candidate, depth: 0, s_principalQuery, cancellationToken).ConfigureAwait(false);
             if (result.StatusCode == HttpStatusCode.Unauthorized)

@@ -8,6 +8,9 @@ namespace Norn.Core.Tasks;
 /// </summary>
 public static class RecurrenceText
 {
+    /// <summary>The rule parts <see cref="Describe"/> can put in words.</summary>
+    private static readonly HashSet<string> s_known = new(["FREQ", "INTERVAL", "BYDAY", "BYMONTHDAY", "BYMONTH", "COUNT", "UNTIL", "WKST"], StringComparer.OrdinalIgnoreCase);
+
     /// <summary>The rule in words, or the rule itself if it uses parts this doesn't describe.</summary>
     public static string Describe(string? rrule, CultureInfo culture)
     {
@@ -21,8 +24,7 @@ public static class RecurrenceText
             parts[pair[..eq]] = pair[(eq + 1)..];
         }
 
-        HashSet<string> known = new(["FREQ", "INTERVAL", "BYDAY", "BYMONTHDAY", "BYMONTH", "COUNT", "UNTIL", "WKST"], StringComparer.OrdinalIgnoreCase);
-        if (!parts.TryGetValue("FREQ", out string? freq) || parts.Keys.Any(k => !known.Contains(k))) return rrule;
+        if (!parts.TryGetValue("FREQ", out string? freq) || parts.Keys.Any(k => !s_known.Contains(k))) return rrule;
 
         int interval = parts.TryGetValue("INTERVAL", out string? i) && int.TryParse(i, CultureInfo.InvariantCulture, out int n) && n > 1 ? n : 1;
         string? unit = freq.ToUpperInvariant() switch

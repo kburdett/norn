@@ -53,7 +53,7 @@ public sealed class PimStoreAccountsTests : IDisposable
     public void AUserNameAnotherAccountUsesOnTheSameServerIsRefused()
     {
         StoredAccount second = _store.UpsertAccount(new Uri("https://cloud.example.com/"), "other", null, null);
-        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => _store.UpdateAccount(second.Id, "Other", "norn"));
+        InvalidOperationException ex = Assert.Throws<StoreRefusalException>(() => _store.UpdateAccount(second.Id, "Other", "norn"));
         Assert.Contains("already signs in", ex.Message, StringComparison.Ordinal);
         Assert.Equal("other", _store.GetAccounts().Single(a => a.Id == second.Id).UserName);
     }

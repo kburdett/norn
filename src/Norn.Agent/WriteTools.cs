@@ -1,7 +1,7 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
@@ -15,8 +15,8 @@ namespace Norn.Agent;
 /// <summary>
 /// The Tasks module's write tools (design: "Huginn", safety rules: write tier). Each change goes
 /// through the app's writer (validation, outbox, sync), and is recorded in the agent activity
-/// feed with the tasks' text before and after, so the user can undo it there. Nothing here
-/// deletes: that tier needs confirmation in the UI, and comes later.
+/// feed with the tasks' text before and after, so the user can undo it there. Deleting, and
+/// changing several tasks at once, need the user's confirmation first: see <see cref="BulkTools"/>.
 /// </summary>
 internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogger logger)
 {
@@ -99,7 +99,7 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
             string[]? tags = categories is null ? null : Categories(categories);
             return s =>
             {
-                StoredItem item = FindItem(s, uid);
+                StoredItem item = TaskTools.FindItem(s, uid);
                 DateTimeOffset now = clock.GetLocalNow();
                 string raw = item.RawIcs;
                 List<string> changed = new();
@@ -126,9 +126,9 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         string arguments = Arguments(w => Put(w, "uid", uid));
         return WriteAsync("complete_task", () => s =>
         {
-            StoredItem item = FindItem(s, uid);
+            StoredItem item = TaskTools.FindItem(s, uid);
             TaskFields? task = s.GetTaskDetail(item.Id)?.Task;
-            if (task is { Status: "COMPLETED" or "CANCELLED", SeriesCompletedEarly: false })
+            if (task is { NeedsDoing: false })
                 throw new McpException($"{Quoted(item.RawIcs)} is already {TaskTools.StatusName(task.Status)}.");
 
             DateTimeOffset now = clock.GetLocalNow();
@@ -154,7 +154,7 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         string arguments = Arguments(w => { Put(w, "uid", uid); Put(w, "list", list); });
         return WriteAsync("move_task", () => s =>
         {
-            StoredItem item = FindItem(s, uid);
+            StoredItem item = TaskTools.FindItem(s, uid);
             long target = TaskTools.ResolveList(s, list);
             if (target == item.CalendarId) throw new McpException($"{Quoted(item.RawIcs)} is already in {item.ListName}.");
             // The store moves the task and then each subtask on its own, so check them all first:
@@ -174,42 +174,10 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
 
     /// <summary>
     /// Checks one tool's arguments (<paramref name="prepare"/>, which returns the write) and runs
-    /// its write through the app, both inside the guard, so bad input is logged as a refusal too. Refusals (<see cref="McpException"/>, and the
-    /// store's <see cref="InvalidOperationException"/>: a read-only list, a conflict) reach the
-    /// agent as they are; anything else is logged and reported without details.
+    /// its write through the app, both inside the guard, so bad input is logged as a refusal too.
     /// </summary>
     private Task<ChangeResult> WriteAsync(string tool, Func<Func<PimStore, ChangeResult>> prepare) =>
-        GuardAsync(logger, tool, () => writer.WriteAsync(prepare()));
-
-    /// <inheritdoc cref="WriteAsync"/>
-    internal static async Task<T> GuardAsync<T>(ILogger logger, string tool, Func<Task<T>> call)
-    {
-        long started = Stopwatch.GetTimestamp();
-        try
-        {
-            return await call().ConfigureAwait(false);
-        }
-        catch (McpException)
-        {
-            logger.ToolRefused(tool);
-            throw;
-        }
-        catch (InvalidOperationException e)
-        {
-            logger.ToolRefused(tool);
-            throw new McpException(e.Message, e);
-        }
-        catch (Exception e) when (e is not OperationCanceledException)
-        {
-            logger.ToolFailed(tool, e);
-            throw new McpException("Norn couldn't save that change. The details are in Norn's log.", e);
-        }
-        finally
-        {
-            long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-            logger.ToolCalled(tool, milliseconds);
-        }
-    }
+        ToolGuard.RunAsync(logger, tool, ToolGuard.WriteFailed, () => writer.WriteAsync(prepare()));
 
     /// <summary>Records the change in the activity feed and describes the task as it is now.</summary>
     private static ChangeResult Record(
@@ -224,11 +192,6 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
     /// <summary>The agent as it named itself ("Claude Code"), for the activity feed and confirmations.</summary>
     internal static string ClientName(McpServer server) =>
         server.ClientInfo is { } info ? (string.IsNullOrWhiteSpace(info.Title) ? info.Name : info.Title) : "An agent";
-
-    internal static StoredItem FindItem(PimStore s, string uid) =>
-        string.IsNullOrWhiteSpace(uid) ? throw new McpException("uid is required: use one from search_tasks.")
-        : s.FindItemsByUid(uid) is [var item, ..] ? item
-        : throw new McpException($"There's no task with uid \"{uid}\". It may have been deleted; search_tasks finds current ones.");
 
     private static long FirstWritableList(PimStore s) =>
         s.GetTaskLists().FirstOrDefault(l => !l.IsReadOnly)?.Id
@@ -281,7 +244,7 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
     }
 
     internal static string[] Categories(string[]? categories) =>
-        categories is null ? [] : [.. categories.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim()).Distinct(StringComparer.CurrentCultureIgnoreCase)];
+        categories is null ? [] : [.. categories.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim()).Distinct(StringComparer.OrdinalIgnoreCase)];
 
     internal static bool IsClear(string text) => string.Equals(text.Trim(), Clear, StringComparison.OrdinalIgnoreCase);
 
@@ -305,7 +268,7 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
     internal static string Arguments(Action<Utf8JsonWriter> write)
     {
         using MemoryStream buffer = new();
-        using (Utf8JsonWriter w = new(buffer, new JsonWriterOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+        using (Utf8JsonWriter w = new(buffer, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
         {
             w.WriteStartObject();
             write(w);

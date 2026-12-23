@@ -8,10 +8,25 @@ using Microsoft.Windows.AppNotifications.Builder;
 
 namespace Norn.App.Services;
 
+/// <summary>
+/// What a click on a reminder notification asks for. Notifications already on screen carry these
+/// strings, and can outlive the Norn that showed them: they mustn't change.
+/// </summary>
+internal static class ReminderActions
+{
+    public const string Open = "open";
+    public const string Complete = "complete";
+    public const string Snooze = "snooze";
+    public const string Dismiss = "dismiss";
+
+    /// <summary>The grouped notification's.</summary>
+    public const string Today = "today";
+}
+
 /// <summary>What the user did with a reminder notification.</summary>
-/// <param name="Action"><c>open</c>, <c>complete</c>, <c>snooze</c>, <c>dismiss</c>, or <c>today</c> (the grouped notification).</param>
-/// <param name="Uid">The task, for everything but <c>today</c>.</param>
-/// <param name="SnoozeMinutes">For <c>snooze</c>: the choice in the notification's box.</param>
+/// <param name="Action">One of <see cref="ReminderActions"/>.</param>
+/// <param name="Uid">The task, for everything but <see cref="ReminderActions.Today"/>.</param>
+/// <param name="SnoozeMinutes">For <see cref="ReminderActions.Snooze"/>: the choice in the notification's box.</param>
 public sealed record ReminderAction(string Action, string? Uid, int SnoozeMinutes);
 
 /// <summary>One reminder to show.</summary>
@@ -27,6 +42,13 @@ public sealed record ReminderNotice(string Uid, string Title, string Detail);
 public sealed partial class ReminderNotifier : IDisposable
 {
     public const int DefaultSnoozeMinutes = 15;
+
+    // Also carried by notifications already on screen, like ReminderActions.
+    private const string ActionArgument = "action";
+    private const string UidArgument = "uid";
+    private const string SnoozeInput = "snooze";
+    private const string Group = "reminders";
+    private const string MissedTag = "missed";
 
     private readonly AppNotificationManager _manager = AppNotificationManager.Default;
     private bool _registered;
@@ -53,8 +75,8 @@ public sealed partial class ReminderNotifier : IDisposable
     /// <summary>The action a launch by notification carries (Norn wasn't running when it was clicked).</summary>
     public static ReminderAction? FromLaunch()
     {
-        AppActivationArguments activated = Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs();
-        return activated.Kind == Microsoft.Windows.AppLifecycle.ExtendedActivationKind.AppNotification
+        AppActivationArguments activated = AppInstance.GetCurrent().GetActivatedEventArgs();
+        return activated.Kind == ExtendedActivationKind.AppNotification
             && activated.Data is AppNotificationActivatedEventArgs args
             ? Parse(args)
             : null;
@@ -64,7 +86,7 @@ public sealed partial class ReminderNotifier : IDisposable
     {
         ArgumentNullException.ThrowIfNull(notice);
         if (!_registered) return;
-        AppNotificationComboBox snooze = new AppNotificationComboBox("snooze")
+        AppNotificationComboBox snooze = new AppNotificationComboBox(SnoozeInput)
             .AddItem("5", "5 minutes")
             .AddItem("15", "15 minutes")
             .AddItem("60", "1 hour")
@@ -72,13 +94,13 @@ public sealed partial class ReminderNotifier : IDisposable
             .SetSelectedItem(DefaultSnoozeMinutes.ToString(CultureInfo.InvariantCulture));
         Send(Tag(notice.Uid), () => new AppNotificationBuilder()
             .SetScenario(AppNotificationScenario.Reminder)
-            .AddArgument("action", "open").AddArgument("uid", notice.Uid)
+            .AddArgument(ActionArgument, ReminderActions.Open).AddArgument(UidArgument, notice.Uid)
             .AddText(notice.Title)
             .AddText(notice.Detail)
             .AddComboBox(snooze)
-            .AddButton(Button("Complete").AddArgument("action", "complete").AddArgument("uid", notice.Uid))
-            .AddButton(Button("Snooze").AddArgument("action", "snooze").AddArgument("uid", notice.Uid))
-            .AddButton(Button("Dismiss").AddArgument("action", "dismiss").AddArgument("uid", notice.Uid))
+            .AddButton(Button("Complete").AddArgument(ActionArgument, ReminderActions.Complete).AddArgument(UidArgument, notice.Uid))
+            .AddButton(Button("Snooze").AddArgument(ActionArgument, ReminderActions.Snooze).AddArgument(UidArgument, notice.Uid))
+            .AddButton(Button("Dismiss").AddArgument(ActionArgument, ReminderActions.Dismiss).AddArgument(UidArgument, notice.Uid))
             .BuildNotification());
     }
 
@@ -89,11 +111,11 @@ public sealed partial class ReminderNotifier : IDisposable
         if (!_registered || notices.Count == 0) return;
         List<string> shown = notices.Take(3).Select(n => n.Title).ToList();
         int more = notices.Count - shown.Count;
-        Send("missed", () => new AppNotificationBuilder()
-            .AddArgument("action", "today")
+        Send(MissedTag, () => new AppNotificationBuilder()
+            .AddArgument(ActionArgument, ReminderActions.Today)
             .AddText($"{notices.Count} reminders while Norn was closed")
             .AddText(string.Join(", ", shown) + (more > 0 ? $", and {more} more" : ""))
-            .AddButton(Button("Show today's tasks").AddArgument("action", "today"))
+            .AddButton(Button("Show today's tasks").AddArgument(ActionArgument, ReminderActions.Today))
             .BuildNotification());
     }
 
@@ -107,7 +129,7 @@ public sealed partial class ReminderNotifier : IDisposable
         {
             AppNotification notification = build();
             notification.Tag = tag;
-            notification.Group = "reminders";
+            notification.Group = Group;
             _manager.Show(notification);
         }
         catch (COMException ex)
@@ -129,7 +151,7 @@ public sealed partial class ReminderNotifier : IDisposable
         if (!_registered) return;
         try
         {
-            await _manager.RemoveByTagAndGroupAsync(Tag(uid), "reminders");
+            await _manager.RemoveByTagAndGroupAsync(Tag(uid), Group);
         }
         catch (COMException)
         {
@@ -148,10 +170,10 @@ public sealed partial class ReminderNotifier : IDisposable
         HashSet<string> current = openUids.Select(Tag).ToHashSet(StringComparer.Ordinal);
         try
         {
-            foreach (AppNotification? shown in await _manager.GetAllAsync())
+            foreach (AppNotification shown in await _manager.GetAllAsync())
             {
-                if (shown.Group != "reminders" || shown.Tag is "missed" || current.Contains(shown.Tag)) continue;
-                await _manager.RemoveByTagAndGroupAsync(shown.Tag, "reminders");
+                if (shown.Group != Group || shown.Tag == MissedTag || current.Contains(shown.Tag)) continue;
+                await _manager.RemoveByTagAndGroupAsync(shown.Tag, Group);
             }
         }
         catch (COMException ex)
@@ -167,9 +189,9 @@ public sealed partial class ReminderNotifier : IDisposable
 
     private static ReminderAction? Parse(AppNotificationActivatedEventArgs args)
     {
-        if (!args.Arguments.TryGetValue("action", out string? action)) return null;
-        args.Arguments.TryGetValue("uid", out string? uid);
-        int minutes = args.UserInput.TryGetValue("snooze", out string? chosen) && int.TryParse(chosen, NumberStyles.None, CultureInfo.InvariantCulture, out int m)
+        if (!args.Arguments.TryGetValue(ActionArgument, out string? action)) return null;
+        args.Arguments.TryGetValue(UidArgument, out string? uid);
+        int minutes = args.UserInput.TryGetValue(SnoozeInput, out string? chosen) && int.TryParse(chosen, NumberStyles.None, CultureInfo.InvariantCulture, out int m)
             ? m
             : DefaultSnoozeMinutes;
         return new ReminderAction(action, uid, minutes);

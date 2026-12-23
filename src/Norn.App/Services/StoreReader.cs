@@ -7,7 +7,7 @@ namespace Norn.App.Services;
 /// can only do one thing at a time, so reads run one after another, in the order asked for.
 /// Called from the UI thread; what's passed in runs on the thread pool.
 /// </summary>
-public sealed partial class StoreReader(string path) : IAsyncDisposable
+public sealed partial class StoreReader(string path, TimeProvider clock) : IAsyncDisposable
 {
     private PimStore? _store; // touched only by the queued work, never two at once
     private Task _last = Task.CompletedTask;
@@ -20,7 +20,7 @@ public sealed partial class StoreReader(string path) : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(read);
         ObjectDisposedException.ThrowIf(_closed, this);
         // Whether the read before it failed is that caller's business.
-        Task<T> next = _last.ContinueWith(_ => read(_store ??= PimStore.Open(path)),
+        Task<T> next = _last.ContinueWith(_ => read(_store ??= PimStore.Open(path, clock)),
             CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
         _last = next;
         return next;

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Norn.Sync;
 
 namespace Norn.App.Services;
 
@@ -33,7 +34,7 @@ internal static partial class LogMessages
     public static partial void StartupRegistrationFailed(this ILogger logger, string state, string reason);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Sync starting ({Trigger})")]
-    public static partial void SyncStarting(this ILogger logger, Norn.Sync.SyncTrigger trigger);
+    public static partial void SyncStarting(this ILogger logger, SyncTrigger trigger);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Offline: sync waits for the network")]
     public static partial void WaitingForNetwork(this ILogger logger);
@@ -69,7 +70,7 @@ internal static partial class LogMessages
     public static partial void AccountSyncFailedUnexpectedly(this ILogger logger, long account, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Sync ({Trigger}) failed")]
-    public static partial void SyncFailed(this ILogger logger, Norn.Sync.SyncTrigger trigger, Exception exception);
+    public static partial void SyncFailed(this ILogger logger, SyncTrigger trigger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Critical, Message = "Norn couldn't start")]
     public static partial void StartupFailed(this ILogger logger, Exception exception);

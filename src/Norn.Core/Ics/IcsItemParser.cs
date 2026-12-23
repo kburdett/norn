@@ -2,6 +2,8 @@ using System.Globalization;
 using Ical.Net;
 using Ical.Net.CalendarComponents;
 using Ical.Net.DataTypes;
+using Norn.Core.Tasks;
+using TodoStatus = Norn.Core.Tasks.TodoStatus;
 
 namespace Norn.Core.Ics;
 
@@ -36,25 +38,25 @@ public sealed record TaskFields(
     long? SortOrder)
 {
     /// <summary>Not completed or cancelled.</summary>
-    public bool IsOpen => Tasks.TodoStatus.IsOpen(Status);
+    public bool IsOpen => TodoStatus.IsOpen(Status);
 
     /// <summary>Open, or ended early by another app (see <see cref="SeriesCompletedEarly"/>): still something to do.</summary>
     public bool NeedsDoing => IsOpen || SeriesCompletedEarly;
 
     /// <summary>
     /// A repeating task marked completed while its rule still has dates left: what another app
-    /// (usually Thunderbird) leaves when it ends the whole series (see <see cref="TaskEdits.IsSeriesCompletedEarly"/>).
+    /// (usually Thunderbird) leaves when it ends the whole series.
     /// </summary>
     public bool SeriesCompletedEarly { get; init; }
 
     /// <summary>The task's coordinates (GEO), if it has them: Tasks.org syncs a location this way.</summary>
-    public Tasks.GeoPoint? Geo { get; init; }
+    public GeoPoint? Geo { get; init; }
 
     /// <summary>A place name or address (LOCATION), if another app wrote one.</summary>
     public string? Location { get; init; }
 
     /// <summary>The reminders Norn can show (display and audio VALARMs with a usable trigger).</summary>
-    public IReadOnlyList<Tasks.TaskAlarm> Alarms { get; init; } = [];
+    public IReadOnlyList<TaskAlarm> Alarms { get; init; } = [];
 }
 
 /// <summary>One CalDAV resource, parsed.</summary>
@@ -71,9 +73,8 @@ public static class IcsItemParser
     {
         Ical.Net.Calendar calendar = IcsCodec.Parse(rawIcs);
 
-        // The main component is the one without RECURRENCE-ID; overrides of single occurrences
-        // share its UID (RFC 4791 4.1).
-        Todo? todo = calendar.Todos.FirstOrDefault(t => t.RecurrenceIdentifier is null) ?? calendar.Todos.FirstOrDefault();
+        // An item with only overrides of single occurrences is still a task: read the first.
+        Todo? todo = TodoRevision.FindMainTodo(calendar) ?? calendar.Todos.FirstOrDefault();
         if (todo is not null) return new ParsedItem(todo.Uid, "VTODO", ToTaskFields(todo));
 
         CalendarComponent? other = calendar.Children.OfType<CalendarComponent>()
@@ -81,7 +82,7 @@ public static class IcsItemParser
         return new ParsedItem(other?.Properties.Get<string>("UID"), other?.Name, null);
     }
 
-    private static TaskFields ToTaskFields(Todo todo)
+    internal static TaskFields ToTaskFields(Todo todo)
     {
         ICalendarProperty? parent = todo.Properties
             .Where(p => p.Name == "RELATED-TO")
@@ -104,8 +105,8 @@ public static class IcsItemParser
             SortOrder: long.TryParse(sortOrderText, NumberStyles.Integer, CultureInfo.InvariantCulture, out long order) ? order : null)
         {
             SeriesCompletedEarly = IsSeriesCompletedEarly(todo),
-            Geo = todo.GeographicLocation is { } geo && Tasks.GeoPoint.IsValid(geo.Latitude, geo.Longitude)
-                ? new Tasks.GeoPoint(geo.Latitude, geo.Longitude)
+            Geo = todo.GeographicLocation is { } geo && GeoPoint.IsValid(geo.Latitude, geo.Longitude)
+                ? new GeoPoint(geo.Latitude, geo.Longitude)
                 : null,
             Location = string.IsNullOrWhiteSpace(todo.Location) ? null : todo.Location,
             Alarms = ReadAlarms(todo),
@@ -117,15 +118,15 @@ public static class IcsItemParser
     /// alarms (X-APPLE-PROXIMITY, with a placeholder trigger in 1976) never fire by time. REPEAT and
     /// DURATION (repeat the alarm) aren't used: a snooze does that job.
     /// </summary>
-    private static List<Tasks.TaskAlarm> ReadAlarms(Todo todo) =>
-        todo.Alarms.Select(ReadAlarm).OfType<Tasks.TaskAlarm>().ToList();
+    private static List<TaskAlarm> ReadAlarms(Todo todo) =>
+        todo.Alarms.Select(ReadAlarm).OfType<TaskAlarm>().ToList();
 
     /// <summary>
     /// One VALARM as a reminder Norn shows (and can edit); null for one that isn't Norn's: an
     /// email, procedure or location alarm, or a trigger that can't be read. Editing keeps those as
     /// they are (<see cref="TaskEdits.SetReminders"/>).
     /// </summary>
-    internal static Tasks.TaskAlarm? ReadAlarm(Alarm alarm)
+    internal static TaskAlarm? ReadAlarm(Alarm alarm)
     {
         string action = string.IsNullOrEmpty(alarm.Action) ? "DISPLAY" : alarm.Action.ToUpperInvariant();
         if (action is not ("DISPLAY" or "AUDIO") || alarm.Trigger is not { } trigger) return null;
@@ -135,10 +136,10 @@ public static class IcsItemParser
             if (trigger.IsRelative && trigger.Duration is { } duration)
             {
                 string related = string.Equals(trigger.Related, "END", StringComparison.OrdinalIgnoreCase) ? "END" : "START";
-                return new Tasks.TaskAlarm(related, (long)duration.ToTimeSpanUnspecified().TotalSeconds, null, action);
+                return new TaskAlarm(related, (long)duration.ToTimeSpanUnspecified().TotalSeconds, null, action);
             }
             if (trigger.DateTime is { } at && ToUtc(at) is { } utc && at.Value.Year >= 1980)
-                return new Tasks.TaskAlarm(null, null, utc, action);
+                return new TaskAlarm(null, null, utc, action);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or FormatException or OverflowException)
         {
@@ -149,7 +150,7 @@ public static class IcsItemParser
 
     private static bool IsSeriesCompletedEarly(Todo todo)
     {
-        if (todo.RecurrenceRule is null || todo.Status != "COMPLETED") return false;
+        if (todo.RecurrenceRule is null || todo.Status != TodoStatus.Completed) return false;
         try
         {
             return TaskRecurrence.HasOccurrencesLeft(todo);
@@ -165,10 +166,10 @@ public static class IcsItemParser
     {
         if (value is null) return null;
         if (!value.HasTime)
-            return new IcsDateValue(value.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), value.TzId, null);
+            return new IcsDateValue(StoredDate.Day(value.Value), value.TzId, null);
 
         bool isUtc = value.IsUtc;
-        string local = value.Value.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture) + (isUtc ? "Z" : "");
+        string local = StoredDate.WallTime(value.Value) + (isUtc ? "Z" : "");
         string? tzId = isUtc ? null : value.TzId;
         string? utc = isUtc || tzId is not null ? ToUtc(value) : null;
         return new IcsDateValue(local, tzId, utc);
@@ -179,7 +180,7 @@ public static class IcsItemParser
     {
         try
         {
-            return value.AsUtc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+            return StoredDate.Instant(value.AsUtc);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or KeyNotFoundException)
         {

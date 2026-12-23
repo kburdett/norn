@@ -1,5 +1,6 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Norn.App.Services;
 using Norn.Core.Ics;
 using Norn.Core.Tasks;
 using Norn.Data;
@@ -16,10 +17,10 @@ public delegate Task SaveField(long itemId, Func<string, DateTimeOffset, string>
 /// </summary>
 public sealed partial class TaskDetailViewModel : ObservableObject
 {
-
     private readonly SaveField _save;
     private readonly string _timeZone;
     private readonly CultureInfo _culture;
+    private readonly TimeProvider _clock;
     private string _title;
     private string _description;
     private string _categories;
@@ -27,12 +28,13 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     private TaskDate? _due;
     private TaskDate? _start;
 
-    public TaskDetailViewModel(TaskDetail detail, SaveField save, string localTimeZone, CultureInfo culture)
+    public TaskDetailViewModel(TaskDetail detail, SaveField save, string localTimeZone, CultureInfo culture, TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(detail);
         _save = save;
         _timeZone = localTimeZone;
         _culture = culture;
+        _clock = clock;
         ItemId = detail.ItemId;
         IsEditable = detail.IsEditable;
         ListName = detail.ListName;
@@ -71,7 +73,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     /// <summary>"None", "15 minutes before due", or "15 minutes before due and 1 more": the row's label.</summary>
     public string RemindersText => ReminderText.Summary(Reminders, TimeZoneInfo.Local, Today, _culture);
 
-    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
+    private DateOnly Today => DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
 
     /// <summary>One reminder in words; a relative one says when its date is missing, since it can't fire then.</summary>
     public string DescribeReminder(TaskAlarm reminder)
@@ -143,7 +145,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     /// <summary>"Open in OpenStreetMap": the map button's tooltip and name.</summary>
     public string MapLinkTip { get; } = "Open in " + MapLinks.Name(Maps);
 
-    private static MapProvider Maps => Services.AppSettings.Current.MapProvider;
+    private static MapProvider Maps => AppSettings.Current.MapProvider;
 
     /// <summary>What the location box would save, as it's typed: the coordinates, or why it can't be read.</summary>
     public static (GeoPoint? Point, string Message) ReadLocation(string text)
@@ -317,8 +319,8 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     private string DateLabel(DateTimeOffset? date, TimeSpan? time)
     {
         if (date is not { } d) return "None";
-        string day = d.Date.Year == DateTime.Today.Year ? d.ToString("ddd, MMM d", _culture) : d.ToString("ddd, MMM d, yyyy", _culture);
-        return time is { } t ? $"{day}, {DateTime.Today.Add(t).ToString("t", _culture)}" : day;
+        string day = d.Date.Year == Today.Year ? d.ToString("ddd, MMM d", _culture) : d.ToString("ddd, MMM d, yyyy", _culture);
+        return time is { } t ? $"{day}, {TimeOnly.FromTimeSpan(t).ToString("t", _culture)}" : day;
     }
 
     public bool HasDueDate => DueDate is not null;
@@ -379,7 +381,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     public async Task CommitCategoriesAsync(string text)
     {
         List<string> list = text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Distinct(StringComparer.CurrentCultureIgnoreCase).ToList();
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         string normalized = string.Join(", ", list);
         Categories = normalized;
         if (normalized == _categories) return;

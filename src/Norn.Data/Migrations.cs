@@ -9,8 +9,7 @@ internal static class Migrations
 {
     public static readonly IReadOnlyList<string> All =
     [
-        // 1: accounts, collections, items, parsed tasks, sync log. Outbox (M3) and alarms (M4)
-        // come in later migrations.
+        // 1: accounts, collections, items, parsed tasks, sync log.
         """
         CREATE TABLE accounts (
             id                INTEGER PRIMARY KEY,
@@ -89,7 +88,7 @@ internal static class Migrations
         // 2: the outbox of local changes waiting to be pushed (design: "Push (outbox)"). One entry
         // per item: further edits fold into it. A move is one entry that remembers whether its
         // upload is done, so a half-finished move resumes. A conflict keeps the server's copy
-        // beside the base copy, for the three-way merge in M3.
+        // beside the base copy, for the three-way merge.
         """
         CREATE TABLE outbox (
             id                   INTEGER PRIMARY KEY,

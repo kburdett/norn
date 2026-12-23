@@ -76,7 +76,7 @@ public sealed class PimStoreCompletionTests : IDisposable
 
         Assert.True(_store.GetTasks(shared.Id).Single().IsReadOnly);
         Assert.False(_store.GetTasks(_list.Id)[0].IsReadOnly);
-        Assert.Throws<InvalidOperationException>(() => _store.CompleteTask(_store.FindItemsByUid("x").Single().Id, s_now));
+        Assert.Throws<StoreRefusalException>(() => _store.CompleteTask(_store.FindItemsByUid("x").Single().Id, s_now));
     }
 
     [Fact]

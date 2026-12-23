@@ -231,7 +231,7 @@ public static partial class Notes
         {
             foreach (Match match in LinkPattern().Matches(text))
             {
-                (string? value, Uri? uri, NoteLinkKind kind) = Classify(match, maps);
+                (string value, Uri? uri, NoteLinkKind kind) = Classify(match, maps);
                 if (uri is null) continue;
                 if (match.Index > at) result.Add(new NoteInline(text[at..match.Index], style));
                 result.Add(new NoteInline(value, style, uri, kind));

@@ -1,4 +1,5 @@
 using Norn.Core.Ics;
+using Norn.Core.Tasks;
 
 namespace Norn.Core.Tests.Ics;
 
@@ -22,7 +23,7 @@ public class TaskEditsTests
         ParsedItem item = IcsItemParser.Parse(ics);
         Assert.Equal("new@norn.invalid", item.Uid);
         Assert.Equal("Pay water bill", item.Task!.Summary);
-        Assert.Equal("NEEDS-ACTION", item.Task.Status);
+        Assert.Equal(TodoStatus.NeedsAction, item.Task.Status);
         Assert.Contains($"PRODID:{TaskEdits.ProductId}", ics, StringComparison.Ordinal);
         Assert.Contains("DTSTAMP:20261128T123045Z", ics, StringComparison.Ordinal);
     }
@@ -52,7 +53,7 @@ public class TaskEditsTests
     {
         TaskFields task = Task(TaskEdits.Complete(Existing(), s_now).Ics);
 
-        Assert.Equal("COMPLETED", task.Status);
+        Assert.Equal(TodoStatus.Completed, task.Status);
         Assert.Equal("2026-11-28T12:30:45Z", task.CompletedUtc);
         Assert.Equal(100, task.PercentComplete);
     }

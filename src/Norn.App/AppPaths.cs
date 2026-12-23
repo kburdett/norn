@@ -1,4 +1,5 @@
 using System.Globalization;
+using Norn.App.Services;
 
 namespace Norn.App;
 
@@ -9,11 +10,25 @@ internal static class AppPaths
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Norn");
 
     /// <summary>
-    /// <c>pim.db</c>, or the file named by <c>NORN_DB</c> (e.g. the sync harness's database,
-    /// until the app can add accounts itself).
+    /// <c>pim.db</c>, or the file named by <c>NORN_DB</c> (a test database, or the sync harness's).
     /// </summary>
     public static string Database =>
         Environment.GetEnvironmentVariable("NORN_DB") is { Length: > 0 } path ? path : Path.Combine(s_root, "pim.db");
+
+    /// <summary>The folder the database is in. Norn's other files go beside it, so a test database has its own.</summary>
+    public static string DataFolder => Path.GetDirectoryName(Path.GetFullPath(Database)) ?? ".";
+
+    /// <summary>The app's preferences, in <see cref="DataFolder"/> (see <see cref="AppSettings"/>).</summary>
+    public const string SettingsFile = "settings.json";
+
+    /// <summary>Which reminders have been shown, in <see cref="DataFolder"/> (see <see cref="ReminderState"/>).</summary>
+    public const string RemindersFile = "reminders.json";
+
+    /// <summary>The folder the log files are in.</summary>
+    public static string LogFolder => Path.Combine(DataFolder, "logs");
+
+    /// <summary>Unhandled exceptions, beside the regular logs.</summary>
+    public static string CrashLog => Path.Combine(LogFolder, "crash.log");
 
     /// <summary>Norn's icon, beside the executable (also built into it, for Explorer).</summary>
     public static string Icon => Path.Combine(AppContext.BaseDirectory, "Assets", "Norn.ico");
@@ -31,21 +46,17 @@ internal static class AppPaths
             ? TimeSpan.FromSeconds(seconds)
             : null;
 
-    /// <summary>Appends an unhandled exception to <c>logs\crash.log</c> (beside the regular logs; written even if logging never started).</summary>
+    /// <summary>Appends an unhandled exception to <see cref="CrashLog"/> (even if logging never started).</summary>
     public static void WriteCrashLog(Exception exception)
     {
         try
         {
-            string logs = Norn.App.Services.AppLog.Folder;
-            Directory.CreateDirectory(logs);
-            File.AppendAllText(Path.Combine(logs, "crash.log"),
+            Directory.CreateDirectory(LogFolder);
+            // The system's clock: this runs when nothing else works, with nothing to be given one by.
+            File.AppendAllText(CrashLog,
                 $"{DateTimeOffset.Now.ToString("o", CultureInfo.InvariantCulture)} {exception}{Environment.NewLine}{Environment.NewLine}");
         }
-        catch (IOException)
-        {
-            // Nowhere left to report it.
-        }
-        catch (UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Nowhere left to report it.
         }

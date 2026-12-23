@@ -6,7 +6,7 @@ using Norn.Data;
 
 namespace Norn.App.ViewModels;
 
-/// <summary>One row in the task list (read-only in M2).</summary>
+/// <summary>A task's row in the task list.</summary>
 public sealed partial class TaskRowViewModel : TaskListRow
 {
     private const double IndentPerLevel = 28;
@@ -19,7 +19,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
         ListBrush = ReadableListBrush(task.ListColor);
         HasListName = showList;
         Title = task.ParseError is not null ? $"Couldn't read this task: {task.ParseError}" : task.Summary ?? "(no title)";
-        IsCompleted = task.Status is "COMPLETED" or "CANCELLED";
+        IsCompleted = !task.IsOpen;
         Indent = new Thickness(depth * IndentPerLevel, 0, 0, 0);
 
         DueDisplay? due = Norn.Core.Tasks.DueText.Describe(task.Due, task.DueUtc, now, culture);
@@ -56,7 +56,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
 
         // The checkbox works unless the task can't be edited: a read-only list, a conflict
         // waiting to be resolved, or text Norn couldn't read.
-        CanToggle = !task.IsReadOnly && task.ParseError is null && task.LocalState != "conflict";
+        CanToggle = !task.IsReadOnly && task.ParseError is null && task.LocalState != LocalStates.Conflict;
         CheckBoxName = (IsCompleted ? "Uncheck " : "Complete ") + Title;
         CheckBoxTip = task.IsReadOnly ? "This list is read-only"
             : task.ParseError is not null ? "Norn couldn't read this task, so it can't change it"
@@ -67,9 +67,9 @@ public sealed partial class TaskRowViewModel : TaskListRow
         Opacity = IsCompletedEarly ? 1.0 : IsCompleted ? 0.55 : IsNotStarted ? 0.6 : 1.0;
         SyncNote = task.LocalState switch
         {
-            "conflict" => "Conflict: open to choose a version",
+            LocalStates.Conflict => "Conflict: open to choose a version",
             _ when task.HasConflictCopy => "Changed on the server too: open to compare",
-            "clean" => "",
+            LocalStates.Clean => "",
             _ => "Not synced yet",
         };
         HasSyncNote = SyncNote.Length > 0;

@@ -1,8 +1,7 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Norn.Core.Ics;
-using TaskAlarm = Norn.Core.Tasks.TaskAlarm;
-using TaskMoment = Norn.Core.Tasks.TaskMoment;
+using Norn.Core.Tasks;
 
 namespace Norn.Data;
 
@@ -31,7 +30,7 @@ public sealed record StoredCalendar(
 public sealed record ItemState(long Id, string Href, string? ETag, string LocalState)
 {
     /// <summary>The item has local changes not yet pushed; a pull must not overwrite it.</summary>
-    public bool HasLocalChanges => LocalState != "clean";
+    public bool HasLocalChanges => LocalState != LocalStates.Clean;
 }
 
 /// <summary>A server copy of an item to store.</summary>
@@ -86,7 +85,7 @@ public sealed record StoredTask(
     public string? CompletedUtc { get; init; }
 
     /// <summary>Not completed or cancelled.</summary>
-    public bool IsOpen => Norn.Core.Tasks.TodoStatus.IsOpen(Status);
+    public bool IsOpen => TodoStatus.IsOpen(Status);
 
     /// <summary>
     /// Open, or completed early by another app: smart lists, categories and counts show both, so
@@ -112,16 +111,18 @@ public sealed record PullApplied(int Added, int Updated, int Deleted, int Skippe
 /// authoritative; parsed columns are derived from it.
 /// </summary>
 /// <remarks>
-/// One connection, used from one thread at a time. The design's single-writer queue with
-/// separate read connections comes with the app (M2); the sync harness doesn't need it.
+/// One connection, used from one thread at a time. The app opens one for writing, behind
+/// <see cref="StoreWriter"/>, and others for reading.
 /// </remarks>
 public sealed partial class PimStore : IDisposable
 {
     private readonly SqliteConnection _connection;
+    private readonly TimeProvider _clock;
 
-    private PimStore(SqliteConnection connection, int? upgradedFrom)
+    private PimStore(SqliteConnection connection, TimeProvider clock, int? upgradedFrom)
     {
         _connection = connection;
+        _clock = clock;
         UpgradedFrom = upgradedFrom;
     }
 
@@ -132,7 +133,8 @@ public sealed partial class PimStore : IDisposable
     public int? UpgradedFrom { get; }
 
     /// <summary>Opens (creating if needed) the database at <paramref name="path"/> and migrates it.</summary>
-    public static PimStore Open(string path)
+    /// <param name="clock">For the times it records; the system clock if not given.</param>
+    public static PimStore Open(string path, TimeProvider? clock = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         string? directory = Path.GetDirectoryName(Path.GetFullPath(path));
@@ -149,7 +151,7 @@ public sealed partial class PimStore : IDisposable
             connection.Open();
             Execute(connection, "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
             int? upgradedFrom = Migrate(connection);
-            return new PimStore(connection, upgradedFrom);
+            return new PimStore(connection, clock ?? TimeProvider.System, upgradedFrom);
         }
         catch
         {
@@ -208,12 +210,8 @@ public sealed partial class PimStore : IDisposable
     /// <summary>An account's collections (task lists and calendars).</summary>
     public IReadOnlyList<StoredCalendar> GetCalendars(long accountId)
     {
-        using SqliteCommand command = Command("SELECT href FROM collections WHERE account_id = $account ORDER BY display_name", ("$account", accountId));
-        using SqliteDataReader reader = command.ExecuteReader();
-        List<string> hrefs = new();
-        while (reader.Read()) hrefs.Add(reader.GetString(0));
-        reader.Close();
-        return hrefs.Select(h => GetCollection(accountId, h)!).ToList();
+        using SqliteCommand command = Command($"{CollectionColumns} WHERE account_id = $account ORDER BY display_name", ("$account", accountId));
+        return ReadCollections(command);
     }
 
     /// <summary>Adds or updates a collection's metadata. Its sync state is left as it was.</summary>
@@ -241,18 +239,28 @@ public sealed partial class PimStore : IDisposable
 
     public StoredCalendar? GetCollection(long accountId, string href)
     {
-        using SqliteCommand command = Command("""
-            SELECT id, account_id, href, display_name, color, supports_vtodo, supports_vevent, read_only,
-                   sync_token, ctag, last_synced_at
-            FROM collections WHERE account_id = $account AND href = $href
-            """, ("$account", accountId), ("$href", href));
+        using SqliteCommand command = Command($"{CollectionColumns} WHERE account_id = $account AND href = $href", ("$account", accountId), ("$href", href));
+        return ReadCollections(command).SingleOrDefault();
+    }
+
+    private const string CollectionColumns = """
+        SELECT id, account_id, href, display_name, color, supports_vtodo, supports_vevent, read_only,
+               sync_token, ctag, last_synced_at
+        FROM collections
+        """;
+
+    private static List<StoredCalendar> ReadCollections(SqliteCommand command)
+    {
         using SqliteDataReader reader = command.ExecuteReader();
-        return reader.Read()
-            ? new StoredCalendar(
+        List<StoredCalendar> collections = new();
+        while (reader.Read())
+        {
+            collections.Add(new StoredCalendar(
                 reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2), NullableString(reader, 3), NullableString(reader, 4),
                 reader.GetBoolean(5), reader.GetBoolean(6), reader.GetBoolean(7),
-                NullableString(reader, 8), NullableString(reader, 9), NullableString(reader, 10))
-            : null;
+                NullableString(reader, 8), NullableString(reader, 9), NullableString(reader, 10)));
+        }
+        return collections;
     }
 
     /// <summary>Every item Norn has for the collection, keyed by href.</summary>
@@ -370,8 +378,8 @@ public sealed partial class PimStore : IDisposable
         command.ExecuteNonQuery();
     }
 
-    /// <summary>Marks an item as locally changed. Used by tests until Norn has local edits (M3).</summary>
-    public void SetLocalState(long collectionId, string href, string localState)
+    /// <summary>Puts an item in a state directly, without the change that leads to it. For tests.</summary>
+    internal void SetLocalState(long collectionId, string href, string localState)
     {
         using SqliteCommand command = Command(
             "UPDATE items SET local_state = $state WHERE collection_id = $collection AND href = $href",
@@ -613,54 +621,16 @@ public sealed partial class PimStore : IDisposable
     /// <summary>Fills in the alarms table for tasks stored before migration 7.</summary>
     private static void BackfillAlarms(SqliteConnection connection, SqliteTransaction transaction)
     {
-        List<(long Id, IReadOnlyList<TaskAlarm> Alarms)> found = new();
-        using (SqliteCommand select = connection.CreateCommand())
-        {
-            select.Transaction = transaction;
-            // Only items with a VALARM can have one: no need to parse the rest.
-            select.CommandText = "SELECT i.id, i.raw_ics FROM items i JOIN tasks t ON t.item_id = i.id WHERE i.raw_ics LIKE '%BEGIN:VALARM%'";
-            using SqliteDataReader reader = select.ExecuteReader();
-            while (reader.Read())
-            {
-                try
-                {
-                    if (IcsItemParser.Parse(reader.GetString(1)).Task is { Alarms.Count: > 0 } task) found.Add((reader.GetInt64(0), task.Alarms));
-                }
-                catch (FormatException)
-                {
-                    // Unparseable now (it parsed when stored): leave it without reminders.
-                }
-            }
-        }
-        foreach ((long itemId, IReadOnlyList<TaskAlarm>? alarms) in found) WriteAlarms(connection, transaction, itemId, alarms);
+        // Only items with a VALARM can have one: no need to parse the rest.
+        foreach ((long itemId, TaskFields task) in ParseStored(connection, transaction, "i.raw_ics LIKE '%BEGIN:VALARM%'"))
+            if (task.Alarms.Count > 0) WriteAlarms(connection, transaction, itemId, task.Alarms);
     }
 
     /// <summary>Fills in the location columns for tasks stored before migration 6.</summary>
     private static void BackfillLocation(SqliteConnection connection, SqliteTransaction transaction)
     {
-        List<(long Id, TaskFields Task)> found = new();
-        using (SqliteCommand select = connection.CreateCommand())
-        {
-            select.Transaction = transaction;
-            // Only items that mention GEO or LOCATION can have either: no need to parse the rest.
-            select.CommandText = """
-                SELECT i.id, i.raw_ics FROM items i JOIN tasks t ON t.item_id = i.id
-                WHERE i.raw_ics LIKE '%GEO%' OR i.raw_ics LIKE '%LOCATION%'
-                """;
-            using SqliteDataReader reader = select.ExecuteReader();
-            while (reader.Read())
-            {
-                try
-                {
-                    if (IcsItemParser.Parse(reader.GetString(1)).Task is { } task && (task.Geo is not null || task.Location is not null))
-                        found.Add((reader.GetInt64(0), task));
-                }
-                catch (FormatException)
-                {
-                    // Unparseable now (it parsed when stored): leave it without a location.
-                }
-            }
-        }
+        // Only items that mention GEO or LOCATION can have either: no need to parse the rest.
+        List<(long Id, TaskFields Task)> found = ParseStored(connection, transaction, "i.raw_ics LIKE '%GEO%' OR i.raw_ics LIKE '%LOCATION%'");
 
         using SqliteCommand update = connection.CreateCommand();
         update.Transaction = transaction;
@@ -669,7 +639,7 @@ public sealed partial class PimStore : IDisposable
         SqliteParameter lat = update.Parameters.Add("$lat", SqliteType.Real);
         SqliteParameter lon = update.Parameters.Add("$lon", SqliteType.Real);
         SqliteParameter location = update.Parameters.Add("$location", SqliteType.Text);
-        foreach ((long itemId, TaskFields? task) in found)
+        foreach ((long itemId, TaskFields task) in found.Where(f => f.Task.Geo is not null || f.Task.Location is not null))
         {
             id.Value = itemId;
             lat.Value = (object?)task.Geo?.Latitude ?? DBNull.Value;
@@ -682,44 +652,50 @@ public sealed partial class PimStore : IDisposable
     /// <summary>Flags completed repeating tasks stored before migration 4 (only those can be flagged).</summary>
     private static void BackfillCompletedEarly(SqliteConnection connection, SqliteTransaction transaction)
     {
-        List<long> flagged = new();
-        using (SqliteCommand select = connection.CreateCommand())
-        {
-            select.Transaction = transaction;
-            select.CommandText = """
-                SELECT i.id, i.raw_ics FROM items i JOIN tasks t ON t.item_id = i.id
-                WHERE t.status = 'COMPLETED' AND t.rrule IS NOT NULL
-                """;
-            using SqliteDataReader reader = select.ExecuteReader();
-            while (reader.Read())
-            {
-                try
-                {
-                    if (IcsItemParser.Parse(reader.GetString(1)).Task?.SeriesCompletedEarly == true) flagged.Add(reader.GetInt64(0));
-                }
-                catch (FormatException)
-                {
-                    // Unparseable now (it parsed when stored): leave it unflagged.
-                }
-            }
-        }
+        List<(long Id, TaskFields Task)> found = ParseStored(connection, transaction, "t.status = 'COMPLETED' AND t.rrule IS NOT NULL");
 
         using SqliteCommand update = connection.CreateCommand();
         update.Transaction = transaction;
         update.CommandText = "UPDATE tasks SET completed_early = 1 WHERE item_id = $id";
         SqliteParameter id = update.Parameters.Add("$id", SqliteType.Integer);
-        foreach (long itemId in flagged)
+        foreach ((long itemId, _) in found.Where(f => f.Task.SeriesCompletedEarly))
         {
             id.Value = itemId;
             update.ExecuteNonQuery();
         }
     }
 
+    /// <summary>
+    /// Parses the stored tasks a migration has new columns for. One that can't be read now (it could
+    /// when it was stored) is left out, so its new columns stay empty.
+    /// </summary>
+    /// <param name="where">Which tasks, as SQL over items (i) and tasks (t); always a constant.</param>
+    private static List<(long Id, TaskFields Task)> ParseStored(SqliteConnection connection, SqliteTransaction transaction, string where)
+    {
+        using SqliteCommand select = connection.CreateCommand();
+        select.Transaction = transaction;
+        select.CommandText = $"SELECT i.id, i.raw_ics FROM items i JOIN tasks t ON t.item_id = i.id WHERE {where}";
+        using SqliteDataReader reader = select.ExecuteReader();
+        List<(long, TaskFields)> found = new();
+        while (reader.Read())
+        {
+            try
+            {
+                if (IcsItemParser.Parse(reader.GetString(1)).Task is { } task) found.Add((reader.GetInt64(0), task));
+            }
+            catch (FormatException)
+            {
+                // Left out, as described above.
+            }
+        }
+        return found;
+    }
+
     private SqliteCommand Command(string sql, params (string Name, object? Value)[] parameters)
     {
         SqliteCommand command = _connection.CreateCommand();
         command.CommandText = sql;
-        foreach ((string? name, object? value) in parameters) command.Parameters.AddWithValue(name, value ?? DBNull.Value);
+        foreach ((string name, object? value) in parameters) command.Parameters.AddWithValue(name, value ?? DBNull.Value);
         return command;
     }
 
@@ -739,7 +715,7 @@ public sealed partial class PimStore : IDisposable
     private static string? NullableString(SqliteDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
 
-    private static string Now() => Format(DateTimeOffset.UtcNow);
+    private string Now() => Format(_clock.GetUtcNow());
 
     private static string Format(DateTimeOffset value) =>
         value.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);

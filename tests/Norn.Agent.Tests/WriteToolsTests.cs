@@ -28,7 +28,7 @@ public sealed class WriteToolsTests : IAsyncLifetime
         IList<McpClientTool> tools = await _session.Client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(["complete_task", "create_task", "get_task", "list_task_lists", "move_task", "search_tasks", "update_task"],
             tools.Select(t => t.Name).Order(StringComparer.Ordinal));
-        foreach (McpClientTool? write in tools.Where(t => t.Name is "create_task" or "update_task" or "complete_task" or "move_task"))
+        foreach (McpClientTool write in tools.Where(t => t.Name is "create_task" or "update_task" or "complete_task" or "move_task"))
         {
             Assert.False(write.ProtocolTool.Annotations?.ReadOnlyHint);
             Assert.False(write.ProtocolTool.Annotations?.DestructiveHint);
@@ -220,7 +220,7 @@ public sealed class WriteToolsTests : IAsyncLifetime
         StoredItem item = Store.FindItemsByUid("milk").Single();
         Store.RecordLocalEdit(item.Id, TaskEdits.SetPriority(item.RawIcs, 1, s_later)); // the user, afterwards
 
-        InvalidOperationException refused = Assert.Throws<InvalidOperationException>(() => Store.UndoAgentActivity(Latest().Id, s_later));
+        StoreRefusalException refused = Assert.Throws<StoreRefusalException>(() => Store.UndoAgentActivity(Latest().Id, s_later));
         Assert.Equal("“Buy oat milk” has changed since, so undoing this would overwrite the later change.", refused.Message);
         Assert.Equal("Buy oat milk", (await GetAsync("milk")).GetProperty("title").GetString());
         Assert.Null(Latest().UndoneAt);
@@ -242,7 +242,7 @@ public sealed class WriteToolsTests : IAsyncLifetime
         await _session.ResultAsync("update_task", """{"uid":"milk","title":"Buy oat milk"}""");
         Store.UndoAgentActivity(Latest().Id, s_later);
         Assert.Equal("That change has already been undone.",
-            Assert.Throws<InvalidOperationException>(() => Store.UndoAgentActivity(Latest().Id, s_later)).Message);
+            Assert.Throws<StoreRefusalException>(() => Store.UndoAgentActivity(Latest().Id, s_later)).Message);
     }
 
     [Fact]
@@ -254,7 +254,7 @@ public sealed class WriteToolsTests : IAsyncLifetime
             "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//test//EN", "BEGIN:VTODO", "UID:sub", "DTSTAMP:20261219T090000Z",
             "SUMMARY:Pack", $"RELATED-TO:{uid}", "END:VTODO", "END:VCALENDAR", ""));
 
-        Assert.Contains("has subtasks now", Assert.Throws<InvalidOperationException>(() => Store.UndoAgentActivity(activity, s_later)).Message, StringComparison.Ordinal);
+        Assert.Contains("has subtasks now", Assert.Throws<StoreRefusalException>(() => Store.UndoAgentActivity(activity, s_later)).Message, StringComparison.Ordinal);
         Assert.Single(Store.FindItemsByUid(uid));
     }
 }
