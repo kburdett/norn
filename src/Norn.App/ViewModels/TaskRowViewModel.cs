@@ -36,7 +36,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
         StartText = IsNotStarted ? "Starts " + Norn.Core.Tasks.DueText.Describe(task.Start, task.StartUtc, now, zone, culture)!.Text : "";
 
         IsRecurring = task.RecurrenceRule is not null;
-        Categories = task.Categories.Length == 0 ? "" : "#" + task.Categories.Replace("\n", "  #", StringComparison.Ordinal);
+        Categories = task.Categories.Length == 0 ? "" : "%" + task.Categories.Replace("\n", "  %", StringComparison.Ordinal); // as quick add writes them
         HasCategories = Categories.Length > 0;
         HasLocation = task.HasLocation;
         HasDetails = HasDue || IsRecurring || HasCategories || HasListName || IsNotStarted || HasLocation;
@@ -74,6 +74,20 @@ public sealed partial class TaskRowViewModel : TaskListRow
             _ => "Not synced yet",
         };
         HasSyncNote = SyncNote.Length > 0;
+        _spoken = string.Join(", ", new[]
+        {
+            Title,
+            IsCompleted ? "completed" : "",
+            Priority.Level(task.Priority) is var level and not Priority.None ? Priority.Describe(level) : "",
+            due is null ? "" : due.IsOverdue && !IsCompleted ? $"overdue, due {DueText}" : $"due {DueText}",
+            StartText,
+            IsRecurring ? "repeats" : "",
+            HasLocation ? "has a location" : "",
+            HasListName ? $"in {ListName}" : "",
+            task.Categories.Replace("\n", ", ", StringComparison.Ordinal),
+            IsCompletedEarly ? "ended early by another app" : "",
+            SyncNote,
+        }.Where(part => part.Length > 0));
         _look = new Look(Title, IsCompleted, depth, DueText, dueBrush, IsNotStarted, StartText, IsRecurring, Categories,
             HasLocation, ListName, task.ListColor, priorityBrush, IsCompletedEarly, CanToggle, CheckBoxTip, SyncNote);
     }
@@ -85,6 +99,8 @@ public sealed partial class TaskRowViewModel : TaskListRow
         bool IsCompletedEarly, bool CanToggle, string CheckBoxTip, string SyncNote);
 
     private readonly Look _look;
+
+    private readonly string _spoken;
 
     public override long Key => ItemId;
 
@@ -166,6 +182,6 @@ public sealed partial class TaskRowViewModel : TaskListRow
 
     private static Brush Resource(string key) => (Brush)Application.Current.Resources[key];
 
-    /// <summary>The title: what screen readers announce for the row.</summary>
-    public override string ToString() => Title;
+    /// <summary>What screen readers announce for the row: the title, then what the row shows about it.</summary>
+    public override string ToString() => _spoken;
 }

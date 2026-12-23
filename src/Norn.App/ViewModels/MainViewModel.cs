@@ -378,7 +378,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                     _shown.Tasks.Where(t => t.NeedsDoing && t.Categories.Split('\n').Contains(name, StringComparer.OrdinalIgnoreCase)),
                     t => Due(t), t => t.Summary);
                 ShowMixed(rows, tasks, now, _clock.LocalTimeZone, culture);
-                Heading = $"#{name}";
+                Heading = $"%{name}"; // as quick add writes it
                 Subheading = Phrases.Count(rows.Count, "open task");
                 EmptyMessage = rows.Count == 0 ? "No open tasks with this category." : null;
                 break;
@@ -462,6 +462,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 else Tasks.Add(rows[i]);
             }
             while (Tasks.Count > rows.Count) Tasks.RemoveAt(Tasks.Count - 1);
+            // Another view that doesn't show the pane's task: close the pane, rather than offer to
+            // edit or delete a task that isn't on screen. (A null _rowsView is this same view, redrawn.)
+            if (_rowsView is not null && Detail is { } pane && !rows.Any(r => r.Key == pane.ItemId)) Detail = null;
         }
         _rowsView = CurrentView;
         RowsReplaced?.Invoke(this, EventArgs.Empty);

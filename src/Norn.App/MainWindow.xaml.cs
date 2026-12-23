@@ -165,7 +165,8 @@ public sealed partial class MainWindow : Window
         for (int i = 0; i < items.Count; i++)
         {
             if (shown[i] is not NavigationViewItem old || items[i] is not NavigationViewItem fresh) continue;
-            if (!Equals(old.Content, fresh.Content)) old.Content = fresh.Content;
+            if (old.Content is TextBlock oldName && fresh.Content is TextBlock newName && oldName.Text != newName.Text)
+                oldName.Text = newName.Text;
             string name = AutomationProperties.GetName(fresh);
             if (AutomationProperties.GetName(old) != name)
                 AutomationProperties.SetName(old, name);
@@ -196,15 +197,19 @@ public sealed partial class MainWindow : Window
 
     private static NavigationViewItem Item(TaskView view, string name, string glyph, int count, bool critical)
     {
-        NavigationViewItem item = new() { Content = name, Tag = view, Icon = new FontIcon { Glyph = glyph } };
+        NavigationViewItem item = new() { Content = EntryName(name), Tag = view, Icon = new FontIcon { Glyph = glyph } };
         if (count > 0)
         {
             item.InfoBadge = new InfoBadge { Value = count };
             if (critical) item.InfoBadge.Style = (Style)Application.Current.Resources["CriticalValueInfoBadgeStyle"];
         }
+        ToolTipService.SetToolTip(item, name);
         AutomationProperties.SetName(item, OpenTasksName(name, count));
         return item;
     }
+
+    /// <summary>An entry's name; one too long to fit ends in "…" rather than mid-letter.</summary>
+    private static TextBlock EntryName(string name) => new() { Text = name, TextTrimming = TextTrimming.CharacterEllipsis };
 
     private static NavigationViewItem ListItem(TaskListViewModel list)
     {
@@ -212,7 +217,7 @@ public sealed partial class MainWindow : Window
         NavigationViewItem item = new()
         {
             Tag = new TaskView.List(list.Id),
-            Content = list.Name,
+            Content = EntryName(list.Name),
             Icon = new FontIcon { Glyph = "", FontSize = 10, Foreground = list.ColorBrush }, // CircleFill
         };
         if (list.OpenTasks > 0) item.InfoBadge = new InfoBadge { Value = list.OpenTasks };
@@ -262,10 +267,31 @@ public sealed partial class MainWindow : Window
         SettingsHost.Content = new SettingsPage(ViewModel.Settings!, ViewModel);
         SettingsHost.Visibility = Visibility.Visible;
         TaskViewGrid.Visibility = Visibility.Collapsed;
+        // NavigationView can leave the old entry's accent bar showing after its selection is
+        // cleared, so it's hidden here until the page closes.
+        if (Navigation.SelectedItem is NavigationViewItem selected && FindNamed(selected, "SelectionIndicator") is { } bar)
+        {
+            bar.Visibility = Visibility.Collapsed;
+            _hiddenIndicator = bar;
+        }
         _building = true;
         Navigation.SelectedItem = null; // Settings is the selection now
         _building = false;
         ShowSettingsSelected(true);
+    }
+
+    /// <summary>The accent bar hidden while Settings is open.</summary>
+    private FrameworkElement? _hiddenIndicator;
+
+    private static FrameworkElement? FindNamed(DependencyObject parent, string name)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(parent, i);
+            if (child is FrameworkElement element && element.Name == name) return element;
+            if (FindNamed(child, name) is { } found) return found;
+        }
+        return null;
     }
 
     private void OnSettingsClick(object sender, RoutedEventArgs e) => ShowSettings();
@@ -330,6 +356,7 @@ public sealed partial class MainWindow : Window
     {
         BringToFront();
         if (ViewModel.FindTask(uid) is not { } task) return;
+        await CommitFocusedFieldAsync();
         SearchBox.Text = "";
         // Opened once its list is shown: right after launch, the lists are still being read.
         if (!await DisplayAsync(new TaskView.List(task.ListId))) return;
@@ -345,11 +372,14 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>The grouped "missed while closed" reminder opens Today.</summary>
-    public void ShowToday()
+    public void ShowToday() => ShowTodayAsync().Forget();
+
+    private async Task ShowTodayAsync()
     {
         BringToFront();
+        await CommitFocusedFieldAsync();
         SearchBox.Text = "";
-        DisplayAsync(new TaskView.Smart(SmartList.Today)).Forget();
+        await DisplayAsync(new TaskView.Smart(SmartList.Today));
     }
 
     /// <summary>The Settings button's selected look, like a sidebar item's: a highlight and the accent bar.</summary>
@@ -370,6 +400,8 @@ public sealed partial class MainWindow : Window
         SettingsHost.Visibility = Visibility.Collapsed;
         TaskViewGrid.Visibility = Visibility.Visible;
         ShowSettingsSelected(false);
+        if (_hiddenIndicator is { } bar) bar.Visibility = Visibility.Visible;
+        _hiddenIndicator = null;
         // Settings such as the map provider change how the pane shows its task: rebuild it.
         if (ViewModel.Detail is { } detail) ViewModel.OpenDetail(detail.ItemId);
     }
@@ -542,13 +574,14 @@ public sealed partial class MainWindow : Window
         {
             int index = n - 1;
             KeyboardAccelerator accelerator = new() { Modifiers = VirtualKeyModifiers.Control, Key = VirtualKey.Number0 + n };
-            accelerator.Invoked += (_, args) =>
+            accelerator.Invoked += async (_, args) =>
             {
                 List<NavigationViewItem> items = Navigation.MenuItems.OfType<NavigationViewItem>().Where(i => i.Tag is TaskView).ToList();
                 if (index >= items.Count) return;
                 args.Handled = true;
+                await CommitFocusedFieldAsync();
                 SearchBox.Text = "";
-                DisplayAsync((TaskView)items[index].Tag).Forget();
+                await DisplayAsync((TaskView)items[index].Tag);
             };
             root.KeyboardAccelerators.Add(accelerator);
         }
@@ -765,6 +798,20 @@ public sealed partial class MainWindow : Window
         ViewModel.CloseDetail();
         ReselectDetailRow();
         TaskList.Focus(FocusState.Keyboard);
+    }
+
+    /// <summary>
+    /// Saves what's being typed in the pane. For switching views without moving focus (a shortcut,
+    /// a reminder): that can close the pane, and its boxes otherwise save only when focus leaves them.
+    /// </summary>
+    private async Task CommitFocusedFieldAsync()
+    {
+        if (ViewModel.Detail is not { IsEditable: true } detail || Content?.XamlRoot is not { } root) return;
+        object? focused = FocusManager.GetFocusedElement(root);
+        if (ReferenceEquals(focused, DetailTitle)) await detail.CommitTitleAsync(DetailTitle.Text);
+        else if (ReferenceEquals(focused, NotesBox)) await detail.CommitDescriptionAsync(NotesBox.Text, keepEditing: false);
+        else return;
+        TaskList.Focus(FocusState.Programmatic);
     }
 
     private void OnDetailCloseClick(object sender, RoutedEventArgs e) => CloseDetail();
