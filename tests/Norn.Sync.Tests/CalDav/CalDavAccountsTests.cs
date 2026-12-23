@@ -177,6 +177,24 @@ public sealed class CalDavAccountsTests : IDisposable
 
         CalDavException ex = Assert.Throws<CalDavException>(() => CalDavAccounts.Connect(account, _credentials));
         Assert.Contains("No password is saved", ex.Message, StringComparison.Ordinal);
+        Assert.True(ex.MissingPassword);
+        Assert.True(ex.NeedsSignIn);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, true)] // a password changed since: only the user can fix it
+    [InlineData(HttpStatusCode.ServiceUnavailable, false)]
+    public async Task ARefusedSignInIsToldApartFromOtherFailures(HttpStatusCode status, bool needsSignIn)
+    {
+        FakeDavServer server = new FakeDavServer().Status("PROPFIND", $"{Server}/cal/tasks/", status);
+        StoredAccount account = _store.UpsertAccount(new Uri(Server), "norn", null, null);
+        _store.UpsertCollection(account.Id, "/cal/tasks/", "Tasks", null, true, false, false);
+        using CalDavClient client = new(new Uri(Server), new CalDavCredentials("norn", "old"), server);
+
+        AccountSyncReport report = await CalDavAccounts.SyncAsync(client, new StoreWriter(_store), account, new SyncOptions(), cancellationToken: Token);
+
+        Assert.NotNull(Assert.Single(report.Lists).Error);
+        Assert.Equal(needsSignIn, report.NeedsSignIn);
     }
 
     [Fact]

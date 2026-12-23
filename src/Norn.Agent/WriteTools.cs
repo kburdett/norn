@@ -39,7 +39,7 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         [Description("What needs doing.")] string title,
         [Description("The list to add it to: a name or id from list_task_lists. If left out, the first list the user can change.")] string? list = null,
         [Description("When it's due, in local time: 2026-12-24 for a day, or 2026-12-24T15:00 for a time.")] string? due = null,
-        [Description("When it starts, in the same form. Until then it's left out of the current view.")] string? start = null,
+        [Description("When it starts, in the same form. Until then it's left out of the started view.")] string? start = null,
         [Description("none, low, medium or high.")] string? priority = null,
         [Description("Notes.")] string? notes = null,
         [Description("Categories (tags).")] string[]? categories = null,

@@ -13,7 +13,7 @@ public enum SmartList
     Overdue,
 
     /// <summary>Open tasks that have started (start date reached, or none).</summary>
-    Current,
+    Started,
 
     /// <summary>Every open task.</summary>
     All,
@@ -38,7 +38,7 @@ public static class SmartLists
             SmartList.Today => due is not null && due.Day <= today,
             SmartList.Upcoming => due is not null && due.Day > today && due.Day <= today.AddDays(UpcomingDays),
             SmartList.Overdue => due is not null && due.IsOverdue(now),
-            SmartList.Current => HasStarted(start, now),
+            SmartList.Started => HasStarted(start, now),
             SmartList.All => true,
             _ => throw new ArgumentOutOfRangeException(nameof(list)),
         };

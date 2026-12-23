@@ -15,7 +15,7 @@ public class SmartListsTests
         SmartLists.Includes(list, open, Due(due, utc), start: null, s_now);
 
     private static bool Current(string? start, string? startUtc = null, bool open = true) =>
-        SmartLists.Includes(SmartList.Current, open, due: null, Due(start, startUtc), s_now);
+        SmartLists.Includes(SmartList.Started, open, due: null, Due(start, startUtc), s_now);
 
     [Theory]
     [InlineData(null, null, true)]                                         // no start date: current

@@ -42,6 +42,12 @@ public sealed class AppSettings
     /// <summary>Whether quick add's syntax help is open (closed by default; it stays as last left).</summary>
     public bool QuickAddHelpOpen { get; set; }
 
+    /// <summary>Where quick add puts a task when neither it nor the view names a list; null for the first list that can be written to.</summary>
+    public long? DefaultListId { get; set; }
+
+    /// <summary>Smart lists left out of the sidebar (none by default).</summary>
+    public List<SmartList> HiddenSmartLists { get; set; } = [];
+
     /// <summary>Lists whose completed section is expanded (collapsed by default).</summary>
     public List<long> ExpandedCompletedLists { get; set; } = [];
 
@@ -64,6 +70,6 @@ public sealed class AppSettings
 }
 
 /// <summary>Source-generated JSON for <see cref="AppSettings"/> (Native AOT can't serialize by reflection).</summary>
-[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(AppSettings))]
 internal sealed partial class SettingsJson : JsonSerializerContext;

@@ -82,6 +82,7 @@ public sealed class TaskToolsTests : IAsyncLifetime
     [InlineData("today", new[] { "taxes", "ship", "milk" })]
     [InlineData("Overdue", new[] { "taxes" })]
     [InlineData("upcoming", new[] { "review" })]
+    [InlineData("started", new[] { "taxes", "ship", "milk", "receipts", "mom", "plants" })]
     [InlineData("current", new[] { "taxes", "ship", "milk", "receipts", "mom", "plants" })]
     public async Task FiltersByView(string view, string[] expected) =>
         Assert.Equal(expected, HuginnSession.Uids(await _session.ResultAsync("search_tasks", $$"""{"view":"{{view}}"}""")));
@@ -125,7 +126,7 @@ public sealed class TaskToolsTests : IAsyncLifetime
         string unknown = await _session.ErrorAsync("search_tasks", """{"list":"Groceries"}""");
         Assert.Contains("There's no list called \"Groceries\". The lists are: Personal, Work.", unknown, StringComparison.Ordinal);
 
-        Assert.Contains("isn't a view", await _session.ErrorAsync("search_tasks", """{"view":"tomorrow"}"""), StringComparison.Ordinal);
+        Assert.Contains("Use today, upcoming, overdue, started or all.", await _session.ErrorAsync("search_tasks", """{"view":"tomorrow"}"""), StringComparison.Ordinal);
         Assert.Contains("isn't a view", await _session.ErrorAsync("search_tasks", """{"view":"1"}"""), StringComparison.Ordinal);
         Assert.Contains("limit must be from 1 to 200", await _session.ErrorAsync("search_tasks", """{"limit":0}"""), StringComparison.Ordinal);
         Assert.Contains("no task with uid \"nope\"", await _session.ErrorAsync("get_task", """{"uid":"nope"}"""), StringComparison.Ordinal);

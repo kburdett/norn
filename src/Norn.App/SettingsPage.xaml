@@ -10,8 +10,92 @@
     <StackPanel Padding="32,16,32,32" Spacing="8" MaxWidth="900" HorizontalAlignment="Left">
       <TextBlock Text="Settings" Style="{StaticResource TitleTextBlockStyle}" Margin="0,0,0,8" />
 
+      <!-- Accounts -->
+      <TextBlock Text="Accounts" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,8,0,0" />
+      <TextBlock Text="No accounts yet." Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                 Visibility="{x:Bind local:Bind.CollapsedIf(ViewModel.HasAccounts), Mode=OneWay}" />
+      <ItemsControl ItemsSource="{x:Bind ViewModel.Accounts}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:AccountRowViewModel">
+            <Grid Padding="16" Margin="0,0,0,4" CornerRadius="8" ColumnSpacing="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="{x:Bind Name}" />
+                <TextBlock Text="{x:Bind Summary}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+              </StackPanel>
+              <Button Grid.Column="1" Click="OnEditClick" VerticalAlignment="Center" Padding="8"
+                      ToolTipService.ToolTip="Edit: display name, user name, password, or test the connection"
+                      AutomationProperties.Name="{x:Bind EditName}">
+                <FontIcon Glyph="&#xE70F;" FontSize="16" />
+              </Button>
+              <!-- CloudDownload, not a refresh arrow: it downloads everything again, and arrows would look like Sync. -->
+              <Button Grid.Column="2" Click="OnRebuildClick" VerticalAlignment="Center" Padding="8"
+                      ToolTipService.ToolTip="Rebuild from server: throw away Norn's copy of this account and download it again"
+                      AutomationProperties.Name="{x:Bind RebuildName}">
+                <FontIcon Glyph="&#xEBD3;" FontSize="16" />
+              </Button>
+              <Button Grid.Column="3" Click="OnRemoveClick" VerticalAlignment="Center" Padding="8"
+                      ToolTipService.ToolTip="Remove this account from Norn (nothing on the server changes)"
+                      AutomationProperties.Name="{x:Bind RemoveName}">
+                <FontIcon Glyph="&#xE74D;" FontSize="16" />
+              </Button>
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <Button Click="OnAddAccountClick" ToolTipService.ToolTip="Add a CalDAV account" AutomationProperties.Name="Add account">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <SymbolIcon Symbol="Add" />
+          <TextBlock Text="Add account" />
+        </StackPanel>
+      </Button>
+
+      <!-- New tasks -->
+      <StackPanel Spacing="8" Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasDefaultLists), Mode=OneWay}">
+        <TextBlock Text="New tasks" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,16,0,0" />
+        <Grid Padding="16" CornerRadius="8" ColumnSpacing="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <StackPanel Spacing="2" VerticalAlignment="Center">
+            <TextBlock Text="Default list for new tasks" />
+            <TextBlock Text="Used in Today and other views that mix lists. In a list, new tasks go to that list; #List picks another." TextWrapping="Wrap"
+                       Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+          </StackPanel>
+          <ComboBox Grid.Column="1" MinWidth="160" MaxWidth="280" VerticalAlignment="Center" AutomationProperties.Name="Default list for new tasks"
+                    ItemsSource="{x:Bind ViewModel.DefaultLists}" SelectedIndex="{x:Bind ViewModel.DefaultListIndex, Mode=TwoWay}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:ListChoice">
+                <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </Grid>
+      </StackPanel>
+
+      <!-- Sidebar -->
+      <TextBlock Text="Sidebar" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,16,0,0" />
+      <StackPanel Padding="16" CornerRadius="8" Spacing="2" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+        <TextBlock Text="Smart lists to show" />
+        <TextBlock Text="Hiding one only takes it out of the sidebar. Its tasks stay in their own lists." TextWrapping="Wrap"
+                   Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        <ItemsControl ItemsSource="{x:Bind ViewModel.SmartListChoices}" IsTabStop="False" Margin="0,8,0,0">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:SmartListChoice">
+              <CheckBox Content="{x:Bind Name}" IsChecked="{x:Bind IsShown, Mode=TwoWay}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+
       <!-- Sync -->
-      <TextBlock Text="Sync" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,8,0,0" />
+      <TextBlock Text="Sync" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,16,0,0" />
       <Grid Padding="16" CornerRadius="8" ColumnSpacing="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
@@ -108,51 +192,6 @@
         </ComboBox>
       </Grid>
 
-      <!-- Accounts -->
-      <TextBlock Text="Accounts" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,16,0,0" />
-      <TextBlock Text="No accounts yet." Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                 Visibility="{x:Bind local:Bind.CollapsedIf(ViewModel.HasAccounts), Mode=OneWay}" />
-      <ItemsControl ItemsSource="{x:Bind ViewModel.Accounts}">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:AccountRowViewModel">
-            <Grid Padding="16" Margin="0,0,0,4" CornerRadius="8" ColumnSpacing="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel Spacing="2" VerticalAlignment="Center">
-                <TextBlock Text="{x:Bind Name}" />
-                <TextBlock Text="{x:Bind Summary}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-              </StackPanel>
-              <Button Grid.Column="1" Click="OnEditClick" VerticalAlignment="Center" Padding="8"
-                      ToolTipService.ToolTip="Edit: display name, user name, password, or test the connection"
-                      AutomationProperties.Name="{x:Bind EditName}">
-                <FontIcon Glyph="&#xE70F;" FontSize="16" />
-              </Button>
-              <!-- CloudDownload, not a refresh arrow: it downloads everything again, and arrows would look like Sync. -->
-              <Button Grid.Column="2" Click="OnRebuildClick" VerticalAlignment="Center" Padding="8"
-                      ToolTipService.ToolTip="Rebuild from server: throw away Norn's copy of this account and download it again"
-                      AutomationProperties.Name="{x:Bind RebuildName}">
-                <FontIcon Glyph="&#xEBD3;" FontSize="16" />
-              </Button>
-              <Button Grid.Column="3" Click="OnRemoveClick" VerticalAlignment="Center" Padding="8"
-                      ToolTipService.ToolTip="Remove this account from Norn (nothing on the server changes)"
-                      AutomationProperties.Name="{x:Bind RemoveName}">
-                <FontIcon Glyph="&#xE74D;" FontSize="16" />
-              </Button>
-            </Grid>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-      <Button Click="OnAddAccountClick" ToolTipService.ToolTip="Add a CalDAV account" AutomationProperties.Name="Add account">
-        <StackPanel Orientation="Horizontal" Spacing="8">
-          <SymbolIcon Symbol="Add" />
-          <TextBlock Text="Add account" />
-        </StackPanel>
-      </Button>
-
       <!-- Diagnostics -->
       <TextBlock Text="Diagnostics" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,16,0,0" />
       <Grid Padding="16" CornerRadius="8" ColumnSpacing="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
@@ -183,33 +222,39 @@
                 ToolTipService.ToolTip="Versions, counts and recent sync results, for a bug report (no task content)" />
       </Grid>
 
-      <TextBlock Text="Changes waiting to sync" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,16,0,0" />
-      <TextBlock Text="None: everything is on the server." Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                 Visibility="{x:Bind local:Bind.CollapsedIf(ViewModel.HasOutbox), Mode=OneWay}" />
-      <ItemsControl ItemsSource="{x:Bind ViewModel.Outbox}">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:OutboxRowViewModel">
-            <StackPanel Padding="0,4" Spacing="1">
-              <TextBlock Text="{x:Bind Text}" />
-              <TextBlock Text="{x:Bind Detail}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                         Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-
-      <TextBlock Text="Recent syncs" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,16,0,0" />
-      <ItemsControl ItemsSource="{x:Bind ViewModel.SyncLog}">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:SyncLogRowViewModel">
-            <StackPanel Padding="0,4" Spacing="1">
-              <TextBlock Text="{x:Bind Text}" />
-              <TextBlock Text="{x:Bind Detail}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                         Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
+      <!-- Long, and only for troubleshooting: closed until asked for. -->
+      <Expander Header="{x:Bind ViewModel.OutboxTitle, Mode=OneWay}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+        <StackPanel>
+          <TextBlock Text="None: everything is on the server." Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     Visibility="{x:Bind local:Bind.CollapsedIf(ViewModel.HasOutbox), Mode=OneWay}" />
+          <ItemsControl ItemsSource="{x:Bind ViewModel.Outbox}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:OutboxRowViewModel">
+                <StackPanel Padding="0,4" Spacing="1">
+                  <TextBlock Text="{x:Bind Text}" />
+                  <TextBlock Text="{x:Bind Detail}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                             Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Expander>
+      <Expander Header="Recent syncs" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+        <StackPanel>
+          <ItemsControl ItemsSource="{x:Bind ViewModel.SyncLog}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:SyncLogRowViewModel">
+                <StackPanel Padding="0,4" Spacing="1">
+                  <TextBlock Text="{x:Bind Text}" />
+                  <TextBlock Text="{x:Bind Detail}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                             Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Expander>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

@@ -85,6 +85,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         if (_detached) return;
         _detached = true;
         _minute.Stop();
+        _noticeTimer?.Stop();
         _closing = _reader.DisposeAsync().AsTask();
         _scheduler.Started -= _onStarted;
         _scheduler.Completed -= _onCompleted;
@@ -166,8 +167,16 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty]
     public partial string? EmptyMessage { get; set; }
 
+    /// <summary>An empty list that tasks can be added to: offers to add one.</summary>
+    [ObservableProperty]
+    public partial bool CanFillList { get; set; }
+
     [ObservableProperty]
     public partial bool HasAccounts { get; set; }
+
+    /// <summary>There's no account yet, as opposed to not having looked.</summary>
+    [ObservableProperty]
+    public partial bool IsFirstRun { get; set; }
 
     [ObservableProperty]
     public partial bool IsSyncing { get; set; }
@@ -271,6 +280,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         Lists.Clear();
         foreach (TaskListSummary list in fresh.Lists) Lists.Add(new TaskListViewModel(list));
         HasAccounts = fresh.HasAccounts;
+        IsFirstRun = !fresh.HasAccounts;
+        CanFillList = false;
         SmartListCounts = fresh.SmartListCounts;
         Categories = fresh.Categories;
 
@@ -278,11 +289,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         {
             CurrentView = null;
             Tasks.Clear();
-            Heading = "Norn";
+            Heading = HasAccounts ? "Norn" : "Welcome to Norn";
             Subheading = "";
             EmptyMessage = HasAccounts
                 ? "This account has no task lists yet."
-                : "No accounts yet. Add a CalDAV account, such as Nextcloud, to see your tasks.";
+                : "Norn keeps your tasks from Nextcloud, or any CalDAV server, on this PC. View and change them here, even offline, and they sync both ways. Add an account to start.";
         }
         // The pane's task may have been deleted on the server by the sync that caused this reload.
         if (Detail is { } shown && _store.GetTaskDetail(shown.ItemId) is null) Detail = null;
@@ -321,6 +332,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         CultureInfo culture = CultureInfo.CurrentCulture;
         List<TaskListRow> rows = new();
         _deletableCompleted = [];
+        CanFillList = false;
 
         switch (view)
         {
@@ -342,8 +354,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 int openCount = tasks.Count(t => t.IsOpen);
                 Heading = list?.Name ?? "Tasks";
                 Subheading = $"{openCount} open" + (tasks.Count > openCount ? $", {tasks.Count - openCount} completed" : "")
-                    + (list is null ? "" : $" · {list.AccountName}");
+                    + (list is null ? "" : $" · {list.AccountName}") + (list is { IsReadOnly: true } ? " · read-only" : "");
                 EmptyMessage = rows.Count == 0 ? "No tasks in this list." : null;
+                CanFillList = rows.Count == 0 && list is { IsReadOnly: false };
                 break;
             }
             case TaskView.Smart(var kind):
@@ -358,7 +371,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                     SmartList.Today => " due today or earlier",
                     SmartList.Upcoming => $" due in the next {SmartLists.UpcomingDays} days",
                     SmartList.Overdue => " past due",
-                    SmartList.Current => " that have started (or have no start date)",
+                    SmartList.Started => " that have started (or have no start date)",
                     SmartList.All => " in all lists",
                     _ => "",
                 };
@@ -367,7 +380,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                     SmartList.Today => "Nothing due today.",
                     SmartList.Upcoming => "Nothing due in the next week.",
                     SmartList.Overdue => "Nothing overdue.",
-                    SmartList.Current => "No open tasks have started yet.",
+                    SmartList.Started => "No open tasks have started yet.",
                     _ => "No open tasks.",
                 };
                 break;
@@ -535,19 +548,99 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         if (row.IsCompleted)
         {
             if (await EditAsync(row.ItemId, "Couldn't uncheck the task", id => Accounts.ReopenTaskAsync(id)))
+            {
                 RecordEdit($"Unchecked “{row.Title}”", row.ItemId, before);
+                RefreshDetail();
+            }
             return;
         }
 
         CompletionOutcome outcome = CompletionOutcome.Completed;
         if (await EditAsync(row.ItemId, "Couldn't complete the task", async id => outcome = await Accounts.CompleteTaskAsync(id)))
         {
-            // Where a repeating task went goes in the history, not a toast (design: "toasts only for major events").
+            // Where a repeating task went goes in the history and the notice, not a toast (design: "toasts only for major events").
             string? next = outcome == CompletionOutcome.Advanced && _shown.Tasks.FirstOrDefault(t => t.ItemId == row.ItemId) is { } moved
                 ? DueText.Describe(moved.Due, moved.DueUtc, _clock.GetLocalNow(), _clock.LocalTimeZone, CultureInfo.CurrentCulture)?.Text
                 : null;
             RecordEdit($"Completed “{row.Title}”" + (next is null ? "" : $" (next due {next})"), row.ItemId, before);
+            ShowCompletedNotice(History[0].Description);
+            RefreshDetail();
         }
+    }
+
+    /// <summary>"Complete forever": ends a repeating task, with no next date.</summary>
+    public async Task CompleteForeverAsync(TaskRowViewModel row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        IReadOnlyList<ItemSnapshot> before = _store.Snapshot(row.ItemId, withSubtasks: false);
+        if (!await EditAsync(row.ItemId, "Couldn't complete the task", id => Accounts.CompleteForeverAsync(id))) return;
+        RecordEdit($"Completed “{row.Title}” forever", row.ItemId, before);
+        ShowCompletedNotice(History[0].Description);
+        RefreshDetail();
+    }
+
+    // ---- The right-click menu's quick edits ----
+
+    /// <summary>Moves the due date to <paramref name="day"/>, keeping its time (and see <see cref="Reschedule.To"/> for the start).</summary>
+    public async Task RescheduleAsync(TaskRowViewModel row, DateOnly day)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        if (_shown.Tasks.FirstOrDefault(t => t.ItemId == row.ItemId) is not { } task) return;
+        TaskDate? oldStart = TaskDetailViewModel.ToTaskDate(Start(task)), oldDue = TaskDetailViewModel.ToTaskDate(Due(task));
+        (TaskDate? start, TaskDate due) = Reschedule.To(oldStart, oldDue, day, row.IsRecurring);
+        if (due == oldDue) return;
+        string zone = LocalTimes.IanaId(_clock.LocalTimeZone);
+        await EditRowAsync(row, $"Changed when “{row.Title}” is due", (raw, now) =>
+        {
+            string edited = TaskEdits.SetDue(raw, due, zone, now);
+            return start == oldStart ? edited : TaskEdits.SetStart(edited, start, zone, now);
+        });
+    }
+
+    public async Task SetPriorityAsync(TaskRowViewModel row, int level)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        if (level == row.PriorityLevel) return; // so a PRIORITY:2 from another app isn't rewritten as 1
+        await EditRowAsync(row, $"Changed the priority of “{row.Title}”", (raw, now) => TaskEdits.SetPriority(raw, Priority.ToRfc(level), now));
+    }
+
+    /// <summary>The lists a task can move to: the others in its account that can be written to.</summary>
+    public IReadOnlyList<TaskListViewModel> MoveTargets(TaskRowViewModel row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        long? current = _shown.Tasks.FirstOrDefault(t => t.ItemId == row.ItemId)?.CalendarId;
+        long? account = Lists.FirstOrDefault(l => l.Id == current)?.AccountId;
+        return Lists.Where(l => l.AccountId == account && l.Id != current && !l.IsReadOnly).ToList();
+    }
+
+    private async Task EditRowAsync(TaskRowViewModel row, string description, Func<string, DateTimeOffset, string> edit)
+    {
+        IReadOnlyList<ItemSnapshot> before = _store.Snapshot(row.ItemId, withSubtasks: false);
+        if (!await EditAsync(row.ItemId, "Couldn't save the change", id => Accounts.EditTaskAsync(id, edit))) return;
+        RecordEdit(description, row.ItemId, before);
+        RefreshDetail();
+    }
+
+    // ---- "Completed …", with Undo ----
+
+    /// <summary>"Completed “Pay water bill”", for a few seconds or until the next change; empty otherwise.</summary>
+    [ObservableProperty]
+    public partial string CompletedNotice { get; set; } = "";
+
+    private DispatcherQueueTimer? _noticeTimer;
+
+    private void ShowCompletedNotice(string text)
+    {
+        if (_noticeTimer is null)
+        {
+            _noticeTimer = _ui.CreateTimer();
+            _noticeTimer.Interval = TimeSpan.FromSeconds(8);
+            _noticeTimer.IsRepeating = false;
+            _noticeTimer.OnTick(() => CompletedNotice = "");
+        }
+        CompletedNotice = text;
+        _noticeTimer.Stop();
+        _noticeTimer.Start();
     }
 
     // ---- Undo (design: "Undo") ----
@@ -571,6 +664,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     {
         History.Insert(0, new UndoEntryViewModel(description, _clock.GetLocalNow(), itemId, undo));
         while (History.Count > MaxHistory) History.RemoveAt(History.Count - 1);
+        CompletedNotice = ""; // its Undo would now undo this change instead
         OnUndoChanged();
     }
 
@@ -589,6 +683,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     public async Task UndoAsync()
     {
         if (NextUndo is not { } entry) return;
+        CompletedNotice = "";
         try
         {
             await entry.Undo();
@@ -642,7 +737,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _scheduler.Request(SyncTrigger.LocalChange);
         await LoadAsync(); // also updates the feed's badge
         if (_detached) return;
-        RefreshDetailAfterSync();
+        RefreshDetail();
         if (_agentActivityOpen) await OpenAgentActivityAsync(); // showing it: it's seen
     }
 
@@ -692,7 +787,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         if (_detached) return;
         _scheduler.Request(SyncTrigger.LocalChange);
         await LoadAsync();
-        if (!_detached) RefreshDetailAfterSync();
+        if (!_detached) RefreshDetail();
     }
 
     // ---- Quick add (design: "Quick add syntax") ----
@@ -726,7 +821,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     /// <summary>
     /// Parses quick add text and picks its list: the one named with #List, else the list being
-    /// viewed, else the first writable one. In Today, a task with no date is due today; in a
+    /// viewed, else the default one from Settings, else the first writable one. In Today, a task with no date is due today; in a
     /// category's view, it gets that category.
     /// </summary>
     private (QuickAddResult Fields, TaskListViewModel? List) ResolveQuickAdd(string text)
@@ -742,7 +837,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         TaskListViewModel? list = fields.List is { } named ? writable.FirstOrDefault(l => l.Name.Equals(named, StringComparison.OrdinalIgnoreCase))
             : CurrentView is TaskView.List(var id) ? writable.FirstOrDefault(l => l.Id == id)
             : null;
-        return (fields, list ?? writable.FirstOrDefault());
+        return (fields, list ?? writable.FirstOrDefault(l => l.Id == AppSettings.Current.DefaultListId) ?? writable.FirstOrDefault());
     }
 
     /// <summary>Enter in the quick add box: adds the task, clears the box, and asks for a sync soon.</summary>
@@ -803,6 +898,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     {
         Detail = null;
         Settings = new SettingsViewModel(_store, _scheduler, AppSettings.Current, _huginn);
+        Settings.SidebarChanged += (_, _) => ListsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void CloseSettings() => Settings = null;
@@ -848,6 +944,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             return;
         }
         if (_detached) return;
+        ShowSignInProblems((long[])[accountId], (SignInProblem[])[]);
         CurrentView = null;
         await LoadAsync();
         if (_detached) return;
@@ -886,18 +983,19 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
-    /// <summary>Moves the pane's task (and its subtasks) to another list of the same account.</summary>
-    public async Task MoveDetailTaskAsync(long targetListId)
+    /// <summary>Moves a task (and its subtasks) to another list of the same account.</summary>
+    public async Task MoveTaskAsync(long itemId, string title, long targetListId, bool fromList = true)
     {
-        if (Detail is not { } pane) return;
-        long itemId = pane.ItemId;
         TaskListViewModel? target = Lists.FirstOrDefault(l => l.Id == targetListId);
         IReadOnlyList<ItemSnapshot> before = _store.Snapshot(itemId, withSubtasks: true);
-        if (await EditAsync(itemId, "Couldn't move the task", id => Accounts.MoveTaskAsync(id, targetListId), fromList: false))
+        if (await EditAsync(itemId, "Couldn't move the task", id => Accounts.MoveTaskAsync(id, targetListId), fromList))
         {
-            Detail = null;
-            OpenDetail(itemId);
-            Record($"Moved “{pane.Title}” to {target?.Name ?? "another list"}", itemId, () => Accounts.UndoMoveAsync(before));
+            if (Detail?.ItemId == itemId)
+            {
+                Detail = null;
+                OpenDetail(itemId);
+            }
+            Record($"Moved “{title}” to {target?.Name ?? "another list"}", itemId, () => Accounts.UndoMoveAsync(before));
         }
     }
 
@@ -940,10 +1038,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>
-    /// After a sync, rebuilds the pane if the sync changed its task (a merge, a conflict, another
-    /// device's edit), so it never shows a stale version.
+    /// Rebuilds the pane if its task changed outside it (a sync's merge or conflict, another device's
+    /// edit, a change made in the list), so it never shows a stale version.
     /// </summary>
-    private void RefreshDetailAfterSync()
+    private void RefreshDetail()
     {
         if (Detail is not { } pane) return;
         TaskDetail? current = _store.GetTaskDetail(pane.ItemId);
@@ -1055,7 +1153,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             return;
         }
         await LoadAsync();
-        if (!_detached) RefreshDetailAfterSync();
+        if (!_detached) RefreshDetail();
     }
 
     // ---- Status bar ----
@@ -1080,6 +1178,24 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public ObservableCollection<string> SyncErrors { get; } = [];
 
+    /// <summary>Accounts whose sign-in the user has to fix: the bars above the task list.</summary>
+    public ObservableCollection<SignInProblem> SignInProblems { get; } = [];
+
+    /// <summary>What a sync found replaces what was known of the accounts it was for (one, after adding or rebuilding it).</summary>
+    private void ShowSignInProblems(IReadOnlyList<long> accountIds, IReadOnlyList<SignInProblem> found)
+    {
+        List<SignInProblem> now = SignInProblems.Where(p => !accountIds.Contains(p.AccountId)).Concat(found).ToList();
+        if (now.SequenceEqual(SignInProblems)) return; // nothing redraws, or loses focus, on every sync
+        SignInProblems.Clear();
+        foreach (SignInProblem problem in now) SignInProblems.Add(problem);
+    }
+
+    /// <summary>An account as the edit dialog wants it; null if it's gone.</summary>
+    public AccountRowViewModel? FindAccount(long accountId) =>
+        _store.GetAccounts().FirstOrDefault(a => a.Id == accountId) is { } account
+            ? new AccountRowViewModel(account, Lists.Count(l => l.AccountId == accountId), CountPendingChanges(accountId))
+            : null;
+
     /// <summary>"2 changes not synced"; empty when everything is on the server.</summary>
     [ObservableProperty]
     public partial string PendingChangesText { get; set; } = "";
@@ -1093,6 +1209,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         if (summary is not null)
         {
             foreach (string message in summary.Errors) SyncErrors.Add(message);
+            ShowSignInProblems(summary.AccountIds, summary.SignIn);
             if (SyncErrors.Count == 0 && !summary.Succeeded)
                 SyncErrors.Add("Some changes didn't upload. They'll be retried on the next sync.");
         }

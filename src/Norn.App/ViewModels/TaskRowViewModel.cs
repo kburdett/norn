@@ -54,6 +54,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
         CheckBoxStyle = (Style)Application.Current.Resources[checkBoxStyle];
         HasPriority = level != Priority.None;
         PriorityName = Priority.Describe(level);
+        PriorityLevel = level;
         HasDetails |= HasPriority;
         // Another app ended this repeating series with dates still left: not dimmed like other
         // completed tasks, since it needs a decision (Repair, or Ended on purpose).
@@ -186,6 +187,8 @@ public sealed partial class TaskRowViewModel : TaskListRow
     public bool HasPriority { get; }
 
     public string PriorityName { get; }
+
+    public int PriorityLevel { get; }
 
     /// <summary>Dimmed for a completed task, or one that hasn't started.</summary>
     public double TitleOpacity { get; }

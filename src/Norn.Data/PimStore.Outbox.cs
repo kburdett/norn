@@ -185,6 +185,13 @@ public sealed partial class PimStore
     }
 
     /// <summary>
+    /// Completes a repeating task for good (<see cref="TaskEdits.CompleteForever"/>): it doesn't
+    /// move on, and its rule ends at the current date. Subtasks are left as they are.
+    /// </summary>
+    public void CompleteForever(long itemId, DateTimeOffset now) =>
+        RecordLocalEdit(itemId, TaskEdits.CompleteForever(GetItem(itemId).RawIcs, now));
+
+    /// <summary>
     /// Applies an edit to the task's current text (a <see cref="TaskEdits"/> method) and records
     /// it. Edits are made to whatever text is stored now, so a field changed in the detail pane
     /// never overwrites other fields a sync brought in since the pane opened.

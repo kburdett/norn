@@ -37,6 +37,17 @@ public sealed partial class AccountRowViewModel(StoredAccount account, int lists
         + (pending == 0 ? "" : $" · {Phrases.NotSynced(pending)}");
 }
 
+/// <summary>A smart list on the settings page, and whether the sidebar shows it.</summary>
+public sealed partial class SmartListChoice(SmartList kind, bool isShown, Action<SmartList, bool> changed) : ObservableObject
+{
+    public string Name { get; } = kind.ToString();
+
+    [ObservableProperty]
+    public partial bool IsShown { get; set; } = isShown;
+
+    partial void OnIsShownChanged(bool value) => changed(kind, value);
+}
+
 /// <summary>A pending change on the Diagnostics section: what, where, and how it's going.</summary>
 public sealed partial class OutboxRowViewModel(OutboxSummary change)
 {
@@ -88,6 +99,9 @@ public sealed partial class SettingsViewModel : ObservableObject
         MapIndex = (int)settings.MapProvider;
         CloseToTray = settings.CloseToTray;
         StartWithWindows = StartupRegistration.IsEnabled;
+        SmartListChoices = Enum.GetValues<SmartList>()
+            .Select(kind => new SmartListChoice(kind, !settings.HiddenSmartLists.Contains(kind), ShowSmartList))
+            .ToList();
         Refresh();
     }
 
@@ -100,6 +114,20 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (value == _settings.CloseToTray) return;
         _settings.CloseToTray = value;
         _settings.Save();
+    }
+
+    /// <summary>The smart lists, each of which can be left out of the sidebar.</summary>
+    public IReadOnlyList<SmartListChoice> SmartListChoices { get; }
+
+    /// <summary>The sidebar should show other entries than before.</summary>
+    public event EventHandler? SidebarChanged;
+
+    private void ShowSmartList(SmartList kind, bool shown)
+    {
+        _settings.HiddenSmartLists.Remove(kind);
+        if (!shown) _settings.HiddenSmartLists.Add(kind);
+        _settings.Save();
+        SidebarChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Windows starts Norn (in the background) at sign-in. Read from, and written to, the registry.</summary>
@@ -138,6 +166,24 @@ public sealed partial class SettingsViewModel : ObservableObject
         _settings.Save();
     }
 
+    /// <summary>The lists new tasks can go to by default.</summary>
+    public ObservableCollection<ListChoice> DefaultLists { get; } = [];
+
+    public bool HasDefaultLists => DefaultLists.Count > 0;
+
+    /// <summary>The chosen default list, as an index into <see cref="DefaultLists"/>.</summary>
+    [ObservableProperty]
+    public partial int DefaultListIndex { get; set; } = -1;
+
+    partial void OnDefaultListIndexChanged(int value)
+    {
+        if (_settings is null || value < 0 || value >= DefaultLists.Count) return;
+        long chosen = DefaultLists[value].Id;
+        if (chosen == (_settings.DefaultListId ?? DefaultLists[0].Id)) return; // shown, not chosen
+        _settings.DefaultListId = chosen;
+        _settings.Save();
+    }
+
     /// <summary>The interval choice, as an index into <see cref="IntervalChoices"/>.</summary>
     [ObservableProperty]
     public partial int IntervalIndex { get; set; }
@@ -161,6 +207,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     public ObservableCollection<SyncLogRowViewModel> SyncLog { get; } = [];
 
     public bool HasOutbox => Outbox.Count > 0;
+
+    /// <summary>Says how many are waiting, so the section needn't be opened to find out.</summary>
+    public string OutboxTitle => HasOutbox ? $"Changes waiting to sync ({Outbox.Count})" : "Changes waiting to sync";
 
     public bool HasAccounts => Accounts.Count > 0;
 
