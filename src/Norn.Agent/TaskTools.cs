@@ -44,7 +44,7 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
         string? query = null,
         [Description("Only this list: its name or id, from list_task_lists.")]
         string? list = null,
-        [Description("Only open tasks in this view: today (due today or earlier), upcoming (due in the next 7 days, from tomorrow), overdue, current (started, or no start date) or all.")]
+        [Description("Only open tasks in this view: today (due today or earlier), upcoming (due in the next 7 days, from tomorrow), overdue, started (start date reached, or none) or all.")]
         string? view = null,
         [Description("Only tasks with this category.")]
         string? category = null,
@@ -178,9 +178,10 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
     {
         if (string.IsNullOrWhiteSpace(view)) return null;
         string name = view.Trim();
+        if (name.Equals("current", StringComparison.OrdinalIgnoreCase)) return SmartList.Started; // its name until Dec 2026
         return name.All(char.IsLetter) && Enum.TryParse<SmartList>(name, ignoreCase: true, out SmartList kind)
             ? kind
-            : throw new McpException($"\"{view}\" isn't a view. Use today, upcoming, overdue, current or all.");
+            : throw new McpException($"\"{view}\" isn't a view. Use today, upcoming, overdue, started or all.");
     }
 
     /// <summary>The task with this uid, for any tool that takes one.</summary>

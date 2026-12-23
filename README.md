@@ -63,7 +63,7 @@ dotnet run --project src/Norn.App
 ```
 
 Milestone 2: add a CalDAV account (for Nextcloud, use an app password), and the app shows your
-tasks, read-only: smart lists (Today, Upcoming, Overdue, All), your task lists, categories, and
+tasks, read-only: smart lists (Today, Upcoming, Overdue, Started, All), your task lists, categories, and
 search (Ctrl+F). It syncs at startup, every 15 minutes, when the network comes back, and when
 you press Sync. The password is kept in Windows Credential Manager (Web
 Credentials, under "Norn CalDAV …"), never in Norn's database. `NORN_SYNC_INTERVAL_SECONDS`

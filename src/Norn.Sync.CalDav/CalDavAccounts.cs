@@ -11,7 +11,11 @@ namespace Norn.Sync.CalDav;
 public sealed record SyncOptions(bool Push = true, bool Pull = true, bool Rediscover = false, bool Full = false, bool RetryFailedNow = false);
 
 /// <summary>What one sync did to one list. <see cref="Error"/> is set if the list failed.</summary>
-public sealed record ListSyncReport(string Name, PushReport? Push, PullReport? Pull, string? Error);
+public sealed record ListSyncReport(string Name, PushReport? Push, PullReport? Pull, string? Error)
+{
+    /// <summary>The server refused the sign-in (see <see cref="CalDavException.NeedsSignIn"/>).</summary>
+    public bool NeedsSignIn { get; init; }
+}
 
 /// <summary>What one sync of an account did.</summary>
 public sealed record AccountSyncReport(IReadOnlyList<ListSyncReport> Lists)
@@ -19,6 +23,8 @@ public sealed record AccountSyncReport(IReadOnlyList<ListSyncReport> Lists)
     public int Failures => Lists.Count(l => l.Error is not null) + Lists.Sum(l => l.Push?.Failed ?? 0);
 
     public int Conflicts => Lists.Sum(l => l.Push?.Conflicts ?? 0);
+
+    public bool NeedsSignIn => Lists.Any(l => l.NeedsSignIn);
 }
 
 /// <summary>
@@ -93,7 +99,7 @@ public static class CalDavAccounts
         ArgumentNullException.ThrowIfNull(credentials);
         string? password = account.CredentialReference is { } reference ? credentials.GetPassword(reference, account.UserName) : null;
         if (password is null)
-            throw new CalDavException($"No password is saved for {account.DisplayName}. Add the account again to enter it.");
+            throw new CalDavException($"No password is saved for {account.DisplayName}. Edit the account to enter it.") { MissingPassword = true };
         return new CalDavClient(account.ServerUrl, new CalDavCredentials(account.UserName, password), handler);
     }
 
@@ -147,7 +153,7 @@ public static class CalDavAccounts
                 }
                 catch (CalDavException ex)
                 {
-                    reports[list.Id] = reports[list.Id] with { Error = ex.Message };
+                    reports[list.Id] = reports[list.Id] with { Error = ex.Message, NeedsSignIn = ex.NeedsSignIn };
                 }
             }
         }

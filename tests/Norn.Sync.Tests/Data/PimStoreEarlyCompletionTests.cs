@@ -61,6 +61,28 @@ public sealed class PimStoreEarlyCompletionTests : PimStoreTestBase
     }
 
     [Fact]
+    public void CompleteForeverEndsTheSeriesAndCanBeUndone()
+    {
+        long id = Task("open").ItemId;
+        IReadOnlyList<ItemSnapshot> before = Store.Snapshot(id, withSubtasks: true);
+
+        Store.CompleteForever(id, s_now);
+
+        StoredTask ended = Task("open");
+        Assert.Equal("COMPLETED", ended.Status);
+        Assert.Equal("2026-12-03", ended.Due); // it didn't move on
+        Assert.False(ended.SeriesCompletedEarly);
+        Assert.False(ended.NeedsDoing);
+        Assert.Equal("dirty", ended.LocalState);
+        Assert.Contains("RRULE:FREQ=WEEKLY;UNTIL=20261203", Raw("open"), StringComparison.Ordinal);
+
+        Store.RestoreEdits(before, s_now);
+
+        Assert.Equal("NEEDS-ACTION", Task("open").Status);
+        Assert.DoesNotContain("UNTIL", Raw("open"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void UpgradingFlagsTasksStoredBeforeTheColumnExisted()
     {
         // Take the database back to schema 3, as an older Norn left it.

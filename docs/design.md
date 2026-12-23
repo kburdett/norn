@@ -265,12 +265,14 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 ### Shell
 
 - A Mica window with a custom TitleBar and a NavigationView sidebar.
-- Sidebar contents: smart lists (Today, Upcoming, Overdue, All), then the CalDAV task lists grouped by account, then categories.
+- Sidebar contents: smart lists (Today, Upcoming, Overdue, Started, All), then the CalDAV task lists grouped by account, then categories.
 - Smart lists show open tasks from every account, each row naming its list:
   - **Today:** due today or earlier, overdue first.
   - **Upcoming:** due in the next 7 days, from tomorrow.
   - **Overdue:** a date-only task from the day after its due date; a timed task once its time has passed.
+  - **Started** (called Current until Dec 23, 2026): the start date has come, or there is none. Agents can still ask for the view as `current`.
   - **All:** every open task.
+  - Any of them can be hidden from the sidebar in Settings (Dec 23, 2026; `AppSettings.HiddenSmartLists`). Norn opens on the first entry left. A group of missed reminders still opens Today.
   - Order: earliest due first; on the same day, timed tasks before date-only ones; undated last. Days are local days, from the stored UTC instant (or the wall time, for floating times).
   - Views and counts refresh as time passes: at midnight, when a task's due or start time comes, and when Windows' time zone changes (checked each minute).
 - Search (Ctrl+F, in the title bar) finds tasks whose title, description or categories contain every typed word, as a word or the start of one, ignoring case and accents. Results update as you type; title matches rank first; Esc returns to the previous view.
@@ -295,7 +297,11 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 - **Keys:**
   - Ctrl+N opens quick add; Ctrl+F searches.
   - Ctrl+1–9 go to the sidebar's first nine entries: smart lists, then lists, then categories.
-  - In the list, Space completes or unchecks the selected task, Delete deletes it, and Enter jumps to its title in the pane. Esc closes the pane.
+  - In the list, Space completes or unchecks the selected task, Delete deletes it, and Enter opens it in the pane, then jumps to its title. Esc closes the pane.
+  - The arrow keys only move the selection (Dec 23, 2026), so the list can be browsed without the pane opening; if it's already open, it follows. A click opens a task. Closing the pane keeps its task selected, and when an edit takes the selected task out of the view, the one in its place is selected.
+- **Right-click menu** (Dec 23, 2026; `MainWindow.TaskMenu`; also Shift+F10 or press and hold): Open, Complete, Complete forever (repeating tasks), Due (today, tomorrow, next week, which is Monday as in quick add), Priority, Move to, and Delete. All are undoable.
+  - **Complete forever** ends the series (`PimStore.CompleteForever`; see "Recurrence"). Subtasks are left as they are.
+  - **Due** keeps the due time (`Reschedule.To`). A repeating task's start date moves along, since the gap between the two carries over to every later date; a one-off's start moves only if it would otherwise come after the due date.
   - When the window is activated with nothing focused, the task list takes focus, so the shortcuts work at once.
 - **Not built:** the Ctrl+K command palette (optional in the design).
 
@@ -310,12 +316,14 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 *Window layout, implemented in M3:*
 
 - **Search** fills the title bar from where the sidebar ends to the window buttons, following the sidebar as it opens and closes.
-- **Quick add** sits behind a plain plus button just right of the search box (or Ctrl+N). It opens a flyout across the full width of the window, under the title bar, with the box and the preview; Enter adds and keeps it open for the next task.
-- **The sidebar's footer** has Settings with Sync now to its right; they stack as icons when the sidebar is narrow. Settings is Norn's own button, not NavigationView's built-in item (which can't share its row), with the same selected look while the page is open. Add account lives on the settings page (it's rarely needed), and on the empty first-run screen. Lists show their color as a dot icon.
+- **Quick add** sits behind an "Add task" button just right of the search box (or Ctrl+N). It opens a flyout across the full width of the window, under the title bar, with the box and the preview; Enter adds and keeps it open for the next task.
+- **The sidebar's footer** has Settings with Sync now to its right; they stack as icons when the sidebar is narrow. A thin line separates them from the lists above. Settings is Norn's own button, not NavigationView's built-in item (which can't share its row), with the same selected look while the page is open. Add account lives on the settings page (it's rarely needed), and on the empty first-run screen. Lists show their color as a dot icon.
 - **A status bar** (VS Code style) shows the sync state and when it last finished; clicking it syncs now, or after a failure lists what went wrong with a Try again button. Its right side counts changes not yet synced.
 - **Notices are toasts** in the window's bottom-right corner, newest at the bottom, at most five at a time. They cover conflicts, failed edits, where a repeating task moved to, and a new account. Information and success fade after about 6 seconds; warnings and errors stay until closed.
 - **A bell** at the right end of the status bar lists this session's notices, newest first, with a count of unseen ones and a Clear button. Nothing is kept between sessions.
-- **Toasts only for major events** (decided Dec 1, 2026; implemented Dec 2). Toasts cover accounts added, rebuilt or removed, sync errors, conflicts that need a decision, and failed edits. Routine edits (completing, unchecking, editing, deleting, moving, quick add, where a repeating task moved to) don't toast; they go into the undo history.
+- **Toasts only for major events** (decided Dec 1, 2026; implemented Dec 2). Toasts cover accounts added, rebuilt or removed, conflicts that need a decision, and failed edits. Routine edits (completing, unchecking, editing, deleting, moving, quick add, where a repeating task moved to) don't toast; they go into the undo history.
+- **"Completed … Undo"** (Dec 23, 2026) is the one exception for routine edits, because a completed task vanishes from the list. One short notice at the bottom of the task list says what was completed, and when a repeating task is next due, with Undo beside it. It closes after 8 seconds or at the next change, and a new one replaces it, so they never stack up.
+- **Accounts that can't sign in** (no saved password, or the server refuses it) get a bar above the task list with **Edit account**, since nothing of theirs syncs until the user acts (Dec 23, 2026; `SyncSummary.SignIn`). It goes away once the account syncs. Trouble that passes on its own, such as the network, stays in the status bar.
 - **Undo** (`UndoEntryViewModel`; `PimStore.Snapshot`, `RestoreEdits`, `RestoreDeleted`, `UndoMove`; `TaskEdits.AsNewRevision`):
   - **History.** A session-only history (50 entries) behind the undo button in the status bar, newest first, with each entry's time and an "Undone" mark. **Undo** in its flyout, or **Ctrl+Z**, puts back the newest change not yet undone. In a text box, Ctrl+Z undoes the typing instead.
   - **Snapshots.** Before each change Norn snapshots the task, and its subtasks where a change can affect them (completing a repeating task, deleting, moving).
@@ -326,6 +334,8 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
   - **Not undoable:** conflict resolutions and account changes, which have their own confirmations.
 - **List names** in mixed views (smart lists, search, categories) are shown in their list's color, adjusted just enough to meet WCAG AA contrast (4.5:1) on the theme's background (`ListColor.ReadableOn`).
 - **Dimming** (completed or not started) applies to a task's title only: a dimmed caption would be too faint to read.
+- **Read-only lists** have a lock after their name in the sidebar, and say so in their tooltip, accessible name and heading (Dec 23, 2026; `EntryContent`).
+- **Empty views.** An empty list that can be written to offers **Add a task**. Before the first account there's a short welcome: what Norn does, **Add account**, and a link to Nextcloud's page on app passwords. The search box is hidden until there's an account (Dec 23, 2026).
 - **Sidebar counts** are plain numbers; only Overdue's is a colored badge. The narrow sidebar shows only Overdue's, and every entry's tooltip has its count.
 - **Settings** the window remembers, such as the detail pane's width, are kept in `settings.json` next to the database (`AppSettings`, source-generated JSON for Native AOT). The settings page will edit the same file.
 
@@ -423,7 +433,7 @@ Modeled on [Todoist Quick Add](https://www.todoist.com/help/todoist/features/use
 | Reminder | `!` (at the due time), `!30m`, `!2h`, `!1d`, `!1w` (that long before), `!5pm`, `!17:00` (that time on the task's day) | VALARM: relative to the due date (else the start date), or a fixed time on the due date's day (else the start's, else today) |
 
 - **Rules.** Tokens are whole words, and only the first date counts. A weekday means the next one after today ("fri" on a Friday is next week). A month name only counts next to a day number, so "May the fourth" stays text. `"Quoted text"` is never a token ("Call \"Sun Life\"").
-- **Defaults.** Without `#List`, the task goes in the list being viewed, else the first writable list. Added in Today, a task with no date is due today. Added in a category's view, it gets that category.
+- **Defaults.** Without `#List`, the task goes in the list being viewed, else the default list chosen in Settings, else the first writable list. Added in Today, a task with no date is due today. Added in a category's view, it gets that category.
 - **Repeats.** A repeating task with no date starts at its first occurrence: today, or the next of its weekdays.
 - **Reminders.** One word each, no spaces (`!30m`, not `!30 min`). A relative reminder with no date to be relative to is dropped, and the preview says "Reminder needs a date". Other words starting with `!` (`!!`, `!5`, `!great`) stay in the title.
 - **Left to Huginn.** Ordinal repeats (`every 2nd tue`), reminders in words ("remind me the evening before") and `#Account/List`. When chat is configured, text quick add can't fully read could be handed to Huginn ("Ask Huginn"). Several tasks at once, fuzzy phrasing and bulk changes are the agent's strengths, not quick add's.
@@ -440,6 +450,9 @@ Todoist's sections (`/`) and assignees (`+`) have no CalDAV equivalent and aren'
 
 *Implemented (Dec 2, 2026):* the Settings button at the bottom of the sidebar opens a settings page in the task view's place (`SettingsPage`, `SettingsViewModel`). Changes apply and save at once to `settings.json` next to the database (`AppSettings`).
 
+- **Order** (Dec 23, 2026): Accounts come first, since that's what people open the page for. Changes waiting to sync and Recent syncs are closed expanders at the end; the first says how many are waiting.
+- **New tasks** (Dec 23, 2026): the default list for tasks added from a view that mixes lists (`AppSettings.DefaultListId`). Until one is chosen, or if it goes away, that's the first writable list.
+- **Sidebar** (Dec 23, 2026): which smart lists it shows (all by default).
 - **Sync:** how often background syncs run (5, 15, 30 or 60 minutes; 15 by default). A change applies straight away (`SyncScheduler.ChangeInterval`). `NORN_SYNC_INTERVAL_SECONDS` still overrides it for testing, and the page says so when it's set.
 - **Windows** (Dec 2, 2026): **Keep running in the notification area when closed** (on by default) and **Start Norn when you sign in** (off). See "The tray".
 - **AI agents** (Dec 19, 2026): **Let AI agents use your tasks** (off by default; they can add, change, complete and move, and Norn asks before they delete or change several tasks at once), and the path to `norn-mcp.exe` with a copy button. See "Huginn". The diagnostic report says whether it's on and whether norn-mcp is present.
@@ -552,7 +565,7 @@ M4 is the target: once it's met, Norn replaces Thunderbird for tasks on Windows.
 - **Quick add uses Todoist-style syntax.** See Quick add syntax under UI and UX.
 - **MIT license, public repo on GitHub.** The test corpus comes from a dedicated test list with made-up tasks, so no personal data lands in the repo.
 - **Quick add `{date}` sets the start date.** Without one, only a recurring task gets a start date (equal to its due date, as RFC 5545 requires a start date on recurring tasks); one-off tasks get none. *(Revised Nov 30, 2026: the start date used to default to the due date for every task, which would have made every dated task created in Norn "not started" until its due day.)*
-- **Start dates are strict (Nov 30, 2026).** A task whose start date is in the future hasn't started: it's dimmed with "Starts …" in every view and left out of the Current smart list, even when its start date equals its due date.
+- **Start dates are strict (Nov 30, 2026).** A task whose start date is in the future hasn't started: it's dimmed with "Starts …" in every view and left out of the Started smart list, even when its start date equals its due date.
 - **Ical.Net reads and writes iCalendar.** It's excluded from trimming, and a fidelity test over the corpus guards against it changing what Norn didn't mean to change. This replaces the earlier read-only decision. See [ADR 0003](adr/0003-ical-net-reads-and-writes.md).
 - **Target the latest .NET release**, now .NET 11. Since STS releases get 24 months of support, .NET 10 LTS gave no longer support window. WinUI 3 with Native AOT is verified on .NET 11. See [ADR 0004](adr/0004-target-latest-dotnet.md).
 

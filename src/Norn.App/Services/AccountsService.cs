@@ -8,9 +8,25 @@ using Norn.Sync.CalDav;
 
 namespace Norn.App.Services;
 
+/// <summary>An account that can't sync until the user fixes its sign-in.</summary>
+/// <param name="MissingPassword">No password is saved; otherwise the server refused the sign-in.</param>
+public sealed record SignInProblem(long AccountId, string AccountName, bool MissingPassword)
+{
+    public string Title => $"{AccountName} can't sync";
+
+    public string Message => MissingPassword
+        ? "No password is saved for this account. Edit the account to enter it."
+        : "The server didn't accept the user name or password. Edit the account to correct them.";
+}
+
 /// <summary>The outcome of syncing every account.</summary>
 public sealed record SyncSummary(IReadOnlyList<AccountSyncReport> Accounts, IReadOnlyList<string> Errors)
 {
+    /// <summary>The accounts this sync was for: what it found replaces only their <see cref="SignIn"/> problems.</summary>
+    public IReadOnlyList<long> AccountIds { get; init; } = [];
+
+    public IReadOnlyList<SignInProblem> SignIn { get; init; } = [];
+
     public int Conflicts => Accounts.Sum(a => a.Conflicts);
 
     /// <summary>Edits merged with the server's changes where both changed a field: the local values were kept aside.</summary>
@@ -114,6 +130,10 @@ public sealed partial class AccountsService : IAsyncDisposable
     /// <summary>Completes a task: a repeating one moves on to its next date (saved locally; the next sync sends it).</summary>
     public Task<CompletionOutcome> CompleteTaskAsync(long itemId) =>
         _writer.RunAsync(s => s.CompleteTask(itemId, _clock.GetLocalNow()));
+
+    /// <summary>Completes a repeating task for good, with no next date (saved locally; the next sync sends it).</summary>
+    public Task CompleteForeverAsync(long itemId) =>
+        _writer.RunAsync(s => s.CompleteForever(itemId, _clock.GetLocalNow()));
 
     /// <summary>Changes one field of a task (a <c>TaskEdits</c> method; saved locally, the next sync sends it).</summary>
     public Task EditTaskAsync(long itemId, Func<string, DateTimeOffset, string> edit) =>
@@ -271,16 +291,20 @@ public sealed partial class AccountsService : IAsyncDisposable
     {
         List<AccountSyncReport> reports = new();
         List<string> errors = new();
+        List<SignInProblem> signIn = new();
         foreach (StoredAccount account in accounts)
         {
             try
             {
                 using CalDavClient client = CalDavAccounts.Connect(account, _credentials, Handler(account.UserName));
-                reports.Add(await CalDavAccounts.SyncAsync(client, _writer, account, options, _clock, cancellationToken).ConfigureAwait(false));
+                AccountSyncReport report = await CalDavAccounts.SyncAsync(client, _writer, account, options, _clock, cancellationToken).ConfigureAwait(false);
+                reports.Add(report);
+                if (report.NeedsSignIn) signIn.Add(new SignInProblem(account.Id, account.DisplayName, MissingPassword: false));
             }
             catch (Exception ex) when (ex is CalDavException or CredentialStoreException)
             {
                 errors.Add($"{account.DisplayName}: {ex.Message}");
+                if (ex is CalDavException { NeedsSignIn: true } refused) signIn.Add(new SignInProblem(account.Id, account.DisplayName, refused.MissingPassword));
                 _log.AccountSyncFailed(account.Id, ex.Message);
             }
 #pragma warning disable CA1031 // One account's unexpected failure mustn't stop the others; it's logged with its stack and reported.
@@ -296,7 +320,7 @@ public sealed partial class AccountsService : IAsyncDisposable
             errors.Add($"{failed.Name}: {failed.Error}");
             _log.ListSyncFailed(failed.Error);
         }
-        SyncSummary summary = new(reports, errors);
+        SyncSummary summary = new(reports, errors) { AccountIds = accounts.Select(a => a.Id).ToList(), SignIn = signIn };
         _log.Synced(reports.Count, summary.Changes, summary.Conflicts, summary.KeptAside, errors.Count);
         return summary;
     }

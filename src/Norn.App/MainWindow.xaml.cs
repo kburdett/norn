@@ -7,6 +7,7 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Documents;
@@ -88,7 +89,7 @@ public sealed partial class MainWindow : Window
         List<object> items = new();
         if (ViewModel.HasAccounts)
         {
-            foreach ((SmartList kind, int count) in ViewModel.SmartListCounts)
+            foreach ((SmartList kind, int count) in ViewModel.SmartListCounts.Where(l => !_settings.HiddenSmartLists.Contains(l.Kind)))
                 items.Add(Item(new TaskView.Smart(kind), kind.ToString(), Glyph(kind), count,
                     critical: kind == SmartList.Overdue && count > 0));
         }
@@ -137,9 +138,11 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        // Show the same view as before the reload; on first load, Today (or the first list).
+        // Show the same view as before the reload; on first load, the sidebar's first: Today, unless it's hidden.
         TaskView? view = ViewModel.CurrentView
-            ?? (ViewModel.HasAccounts && ViewModel.Lists.Count > 0 ? new TaskView.Smart(SmartList.Today) : null);
+            ?? (ViewModel.HasAccounts && ViewModel.Lists.Count > 0
+                ? Navigation.MenuItems.OfType<NavigationViewItem>().Select(i => i.Tag).OfType<TaskView>().FirstOrDefault()
+                : null);
         if (view is not null) DisplayAsync(view).Forget();
     }
 
@@ -166,8 +169,11 @@ public sealed partial class MainWindow : Window
         for (int i = 0; i < items.Count; i++)
         {
             if (shown[i] is not NavigationViewItem old || items[i] is not NavigationViewItem fresh) continue;
-            if (old.Content is TextBlock oldName && fresh.Content is TextBlock newName && oldName.Text != newName.Text)
-                oldName.Text = newName.Text;
+            if (old.Content is EntryContent oldEntry && fresh.Content is EntryContent newEntry)
+            {
+                if (oldEntry.Text != newEntry.Text) oldEntry.Text = newEntry.Text;
+                if (oldEntry.IsLocked != newEntry.IsLocked) oldEntry.IsLocked = newEntry.IsLocked;
+            }
             string name = AutomationProperties.GetName(fresh);
             if (AutomationProperties.GetName(old) != name)
                 AutomationProperties.SetName(old, name);
@@ -198,7 +204,7 @@ public sealed partial class MainWindow : Window
 
     private static NavigationViewItem Item(TaskView view, string name, string glyph, int count, bool critical)
     {
-        NavigationViewItem item = new() { Content = EntryName(name), Tag = view, Icon = new FontIcon { Glyph = glyph } };
+        NavigationViewItem item = new() { Content = new EntryContent { Text = name }, Tag = view, Icon = new FontIcon { Glyph = glyph } };
         if (count > 0)
         {
             item.InfoBadge = CountBadge(count, critical);
@@ -231,21 +237,18 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>An entry's name; one too long to fit ends in "…" rather than mid-letter.</summary>
-    private static TextBlock EntryName(string name) => new() { Text = name, TextTrimming = TextTrimming.CharacterEllipsis };
-
     private static NavigationViewItem ListItem(TaskListViewModel list)
     {
         // The list's color as a dot for its icon, as in Tasks.org (all that shows when the sidebar is narrow).
         NavigationViewItem item = new()
         {
             Tag = new TaskView.List(list.Id),
-            Content = EntryName(list.Name),
+            Content = new EntryContent { Text = list.Name, IsLocked = list.IsReadOnly },
             Icon = new FontIcon { Glyph = "", FontSize = 10, Foreground = list.ColorBrush }, // CircleFill
         };
         if (list.OpenTasks > 0) item.InfoBadge = CountBadge(list.OpenTasks, critical: false);
-        string name = OpenTasksName(list.Name, list.OpenTasks);
-        ToolTipService.SetToolTip(item, list.IsReadOnly ? $"{name} (read-only)" : name);
+        string name = OpenTasksName(list.Name, list.OpenTasks) + (list.IsReadOnly ? ", read-only" : "");
+        ToolTipService.SetToolTip(item, name);
         AutomationProperties.SetName(item, name);
         return item;
     }
@@ -259,7 +262,7 @@ public sealed partial class MainWindow : Window
         SmartList.Today => "",    // CalendarDay
         SmartList.Upcoming => "", // Calendar
         SmartList.Overdue => "",  // Warning
-        SmartList.Current => "",  // Play: started
+        SmartList.Started => "",  // Play
         SmartList.All => "",      // BulletedList
         _ => "",
     };
@@ -488,7 +491,7 @@ public sealed partial class MainWindow : Window
     {
         if (ViewModel.Detail is not { } pane || ListPicker.SelectedItem is not TaskListViewModel target) return;
         if (pane.ListIndex >= 0 && pane.ListIndex < pane.MoveTargets.Count && pane.MoveTargets[pane.ListIndex].Id == target.Id) return;
-        await ViewModel.MoveDetailTaskAsync(target.Id);
+        await ViewModel.MoveTaskAsync(pane.ItemId, pane.Title, target.Id, fromList: false);
     }
 
     private async void OnDeleteTaskClick(object sender, RoutedEventArgs e)
@@ -515,11 +518,15 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// The list's keys (design: "Keyboard"): Space completes or unchecks the selected task, Delete
-    /// deletes it (after asking), and Enter goes to its title in the detail pane.
+    /// deletes it (after asking), and Enter opens it, then goes to its title in the detail pane.
     /// </summary>
     private async void OnTaskListKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (TaskList.SelectedItem is CompletedHeaderRow header)
+        // The row with the focus, which needn't be the selected one: Tab reaches other rows' checkboxes.
+        object? item = RowAt(e.OriginalSource).Item ?? TaskList.SelectedItem;
+        // A button in a row (Repair, Delete completed) takes Space and Enter itself.
+        if (e.Key is VirtualKey.Space or VirtualKey.Enter && e.OriginalSource is ButtonBase and not CheckBox) return;
+        if (item is CompletedHeaderRow header)
         {
             switch (e.Key)
             {
@@ -534,7 +541,7 @@ public sealed partial class MainWindow : Window
             }
             return;
         }
-        if (TaskList.SelectedItem is not TaskRowViewModel row) return;
+        if (item is not TaskRowViewModel row) return;
         switch (e.Key)
         {
             case VirtualKey.Space when row.CanToggle:
@@ -546,7 +553,7 @@ public sealed partial class MainWindow : Window
                 e.Handled = true;
                 await ConfirmAndDeleteAsync(row.ItemId, row.Title);
                 break;
-            case VirtualKey.Enter when ViewModel.Detail is not null:
+            case VirtualKey.Enter when ViewModel.Detail?.ItemId == row.ItemId: // otherwise Enter opens it (OnTaskClick)
                 e.Handled = true;
                 DetailTitle.Focus(FocusState.Keyboard);
                 break;
@@ -633,6 +640,13 @@ public sealed partial class MainWindow : Window
         if (focused is TextBox or PasswordBox or RichEditBox) return;
         args.Handled = true;
         await ViewModel.UndoAsync();
+    }
+
+    /// <summary>"Undo" beside "Completed …": the notice closes with the next change, so it's always the latest one.</summary>
+    private async void OnNoticeUndoClick(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.UndoAsync();
+        TaskList.Focus(FocusState.Programmatic); // the button that had it is gone
     }
 
     private void OnToastClosed(InfoBar sender, object args)
@@ -797,19 +811,32 @@ public sealed partial class MainWindow : Window
     private void OnTaskSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         // A refresh replaces the rows, which clears the selection; that doesn't close the pane.
-        if (_reselecting || TaskList.SelectedItem is not TaskRowViewModel row) return;
-        ViewModel.OpenDetail(row.ItemId);
+        if (_reselecting || TaskList.SelectedItem is not TaskListRow selected) return;
+        _selectedKey = selected.Key;
+        // Selecting alone doesn't open the pane, so the arrow keys can browse; an open pane follows.
+        if (ViewModel.HasDetail && selected is TaskRowViewModel row) ViewModel.OpenDetail(row.ItemId);
     }
 
-    /// <summary>Highlights the detail pane's task again after the rows were rebuilt.</summary>
+    /// <summary>The selected row (<see cref="TaskListRow.Key"/>), to select again after the rows are rebuilt.</summary>
+    private long? _selectedKey;
+
+    /// <summary>A click on a task, or Enter: opens it in the detail pane.</summary>
+    private void OnTaskClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is TaskRowViewModel row) ViewModel.OpenDetail(row.ItemId);
+    }
+
+    /// <summary>
+    /// Highlights the detail pane's task again after the rows were rebuilt, or with the pane
+    /// closed, the task that was selected.
+    /// </summary>
     private void ReselectDetailRow()
     {
         _reselecting = true;
         try
         {
-            TaskList.SelectedItem = ViewModel.Detail is { } detail
-                ? ViewModel.Tasks.OfType<TaskRowViewModel>().FirstOrDefault(t => t.ItemId == detail.ItemId)
-                : null;
+            long? key = ViewModel.Detail?.ItemId ?? _selectedKey;
+            TaskList.SelectedItem = ViewModel.Tasks.FirstOrDefault(t => t.Key == key);
         }
         finally
         {
@@ -817,11 +844,14 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>Closes the pane; its task stays selected, for Space, Delete and the arrow keys.</summary>
     private void CloseDetail()
     {
+        _selectedKey = ViewModel.Detail?.ItemId ?? _selectedKey;
         ViewModel.CloseDetail();
         ReselectDetailRow();
-        TaskList.Focus(FocusState.Keyboard);
+        if (TaskList.SelectedItem is { } row && TaskList.ContainerFromItem(row) is Control container) container.Focus(FocusState.Keyboard);
+        else TaskList.Focus(FocusState.Keyboard);
     }
 
     /// <summary>
@@ -1030,6 +1060,12 @@ public sealed partial class MainWindow : Window
     /// <summary>Follows the pane's task, redrawing the formatted notes when they change.</summary>
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(MainViewModel.CompletedNotice) && ViewModel.CompletedNotice.Length > 0)
+        {
+            // Read out by screen readers, once it's visible.
+            DispatcherQueue.Run(DispatcherQueuePriority.Low, () =>
+                FrameworkElementAutomationPeer.CreatePeerForElement(CompletedNoticeText)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged));
+        }
         if (e.PropertyName != nameof(MainViewModel.Detail)) return;
         if (_notesSource is not null) _notesSource.PropertyChanged -= OnDetailPropertyChanged;
         _notesSource = ViewModel.Detail;
@@ -1219,6 +1255,12 @@ public sealed partial class MainWindow : Window
         TaskListRow? row = tasks.OfType<TaskRowViewModel>().FirstOrDefault(t => t.ItemId == itemId)
             ?? (tasks.Count == 0 ? null : tasks[Math.Min(_editedIndex, tasks.Count - 1)]);
         if (row is null) return;
+        // The selected task left the view: the one in its place is selected, ready for the next key.
+        if (!ViewModel.HasDetail && _selectedKey == itemId && row.Key != itemId)
+        {
+            _selectedKey = row.Key;
+            ReselectDetailRow();
+        }
 
         // The rebuilt rows get their containers on the next layout pass, so wait for it.
         DispatcherQueue.Run(DispatcherQueuePriority.Low, () =>
@@ -1254,6 +1296,15 @@ public sealed partial class MainWindow : Window
         if ((sender as FrameworkElement)?.DataContext is not TaskRowViewModel row) return null;
         _editedIndex = Math.Max(0, ViewModel.Tasks.IndexOf(row));
         return row;
+    }
+
+    /// <summary>"Edit account" on the bar for an account that can't sign in.</summary>
+    private async void OnFixSignInClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: SignInProblem problem } || ViewModel.FindAccount(problem.AccountId) is not { } account) return;
+        EditAccountDialog dialog = new(ViewModel.Accounts, account) { XamlRoot = Content.XamlRoot };
+        await dialog.ShowAsync();
+        if (dialog.SavedName is { } name) ViewModel.OnAccountEdited(name);
     }
 
     private async Task AddAccountAsync()

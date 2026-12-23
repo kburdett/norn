@@ -446,7 +446,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     private async Task CommitDueAsync(DateTimeOffset? date, TimeSpan? time)
     {
         TaskDate? due = FromPickers(date, time);
-        if (due != _due && StartsAfter(_start, due))
+        if (due != _due && Reschedule.StartsAfter(_start, due))
         {
             Problem = "The due date can't be before the start date.";
             due = _due;
@@ -465,7 +465,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     private async Task CommitStartAsync(DateTimeOffset? date, TimeSpan? time)
     {
         TaskDate? start = FromPickers(date, time);
-        if (start != _start && StartsAfter(start, _due))
+        if (start != _start && Reschedule.StartsAfter(start, _due))
         {
             Problem = "The start date can't be after the due date.";
             start = _start;
@@ -481,14 +481,6 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         await _save(ItemId, (raw, now) => TaskEdits.SetStart(raw, start, zone, now));
     }
 
-    /// <summary>Start after due: compared by day, and by time too when both have one.</summary>
-    internal static bool StartsAfter(TaskDate? start, TaskDate? due)
-    {
-        if (start is null || due is null) return false;
-        if (start.Day != due.Day) return start.Day > due.Day;
-        return start.Time is { } s && due.Time is { } d && s > d;
-    }
-
     private static TaskDate? FromPickers(DateTimeOffset? date, TimeSpan? time) =>
         date is { } d ? new TaskDate(DateOnly.FromDateTime(d.Date), time is { } t ? TimeOnly.FromTimeSpan(t) : null) : null;
 
@@ -498,6 +490,10 @@ public sealed partial class TaskDetailViewModel : ObservableObject
 
     /// <summary>The date in the user's time zone, as the lists show it.</summary>
     private static TaskDate? ToTaskDate(IcsDateValue? value, TimeZoneInfo zone) =>
-        TaskMoment.Parse(value?.Value, value?.Utc, zone) is not { } moment ? null
+        ToTaskDate(TaskMoment.Parse(value?.Value, value?.Utc, zone));
+
+    /// <summary>To the minute: seconds aren't shown or edited.</summary>
+    internal static TaskDate? ToTaskDate(TaskMoment? value) =>
+        value is not { } moment ? null
             : new TaskDate(moment.Day, moment.LocalTime is { } time ? new TimeOnly(time.Hour, time.Minute) : null);
 }
