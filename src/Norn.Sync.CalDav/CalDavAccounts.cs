@@ -1,3 +1,4 @@
+using System.Net;
 using Norn.Data;
 
 namespace Norn.Sync.CalDav;
@@ -5,7 +6,11 @@ namespace Norn.Sync.CalDav;
 /// <summary>What to do in one sync of an account.</summary>
 /// <param name="Push">Upload local changes first.</param>
 /// <param name="Pull">Then download what changed on the server.</param>
-/// <param name="Rediscover">Refresh the account's lists from the server first (finds new lists, renames, colors).</param>
+/// <param name="Rediscover">
+/// Refresh the account's lists from the server first (new lists, renames, colors), looking the
+/// account up again if they're no longer where they were, and fail if that doesn't work. Other
+/// syncs refresh them too when they can, but carry on without.
+/// </param>
 /// <param name="Full">Forget the sync state and list everything again.</param>
 /// <param name="RetryFailedNow">Retry failed pushes now instead of waiting out their delay (a manual sync).</param>
 public sealed record SyncOptions(bool Push = true, bool Pull = true, bool Rediscover = false, bool Full = false, bool RetryFailedNow = false);
@@ -106,9 +111,11 @@ public static class CalDavAccounts
     /// <summary>
     /// Syncs every task list of <paramref name="account"/>, taking turns with other writes to
     /// <paramref name="store"/> (never run two syncs of one account at once): push (all lists first, so a moved
-    /// task's new copy exists before its old list is pulled), then pull. A list that fails is
-    /// reported and the rest carry on.
+    /// task's new copy exists before its old list is pulled), then pull. One request finds which
+    /// lists have changed, and only those are pulled. A list that fails is reported and the rest
+    /// carry on.
     /// </summary>
+    /// <exception cref="CalDavException">The lists couldn't be refreshed (<see cref="SyncOptions.Rediscover"/>).</exception>
     public static async Task<AccountSyncReport> SyncAsync(
         CalDavClient client, StoreWriter store, StoredAccount account, SyncOptions options,
         TimeProvider? clock = null, CancellationToken cancellationToken = default)
@@ -118,14 +125,13 @@ public static class CalDavAccounts
         ArgumentNullException.ThrowIfNull(account);
         ArgumentNullException.ThrowIfNull(options);
 
-        if (options.Rediscover)
-        {
-            CalDavDiscoveryResult discovery = await CalDavDiscovery.DiscoverAsync(client, cancellationToken).ConfigureAwait(false);
-            await store.RunAsync(s => Remember(s, client, discovery), cancellationToken).ConfigureAwait(false);
-        }
+        // Before the push, so a refused sign-in or an unreachable server isn't held against each change.
+        Dictionary<string, CalDavCollectionState>? states = options.Rediscover
+            ? await RefreshListsAsync(client, store, account, cancellationToken).ConfigureAwait(false)
+            : null;
 
-        List<StoredCalendar> lists = await store.RunAsync(s => s.GetCalendars(account.Id).Where(c => c.SupportsTasks).ToList(), cancellationToken).ConfigureAwait(false);
-        Dictionary<long, ListSyncReport> reports = lists.ToDictionary(l => l.Id, l => new ListSyncReport(l.DisplayName ?? l.Href, null, null, null));
+        List<StoredCalendar> lists = await GetTaskListsAsync(store, account, cancellationToken).ConfigureAwait(false);
+        Dictionary<long, ListSyncReport> reports = lists.ToDictionary(l => l.Id, NewReport);
 
         if (options.Push)
         {
@@ -139,6 +145,14 @@ public static class CalDavAccounts
 
         if (options.Pull)
         {
+            // Pushing changes the lists (a move changes two), so what they were before it won't do.
+            if (states is null || reports.Values.Any(r => r.Push is { } push && push != new PushReport(0, 0, 0)))
+            {
+                states = await TryRefreshListsAsync(client, store, account, cancellationToken).ConfigureAwait(false);
+                lists = await GetTaskListsAsync(store, account, cancellationToken).ConfigureAwait(false);
+                foreach (StoredCalendar list in lists) reports.TryAdd(list.Id, NewReport(list));
+            }
+
             foreach (StoredCalendar list in lists)
             {
                 StoredCalendar current = await store.RunAsync(s =>
@@ -148,7 +162,7 @@ public static class CalDavAccounts
                 }, cancellationToken).ConfigureAwait(false);
                 try
                 {
-                    PullReport pull = await CalDavPuller.PullAsync(client, store, current, UrlOf(client, list), clock, cancellationToken).ConfigureAwait(false);
+                    PullReport pull = await CalDavPuller.PullAsync(client, store, current, UrlOf(client, list), clock, states?.GetValueOrDefault(list.Href), cancellationToken).ConfigureAwait(false);
                     reports[list.Id] = reports[list.Id] with { Pull = pull };
                 }
                 catch (CalDavException ex)
@@ -161,16 +175,84 @@ public static class CalDavAccounts
         return new AccountSyncReport(lists.Select(l => reports[l.Id]).ToList());
     }
 
+    private static ListSyncReport NewReport(StoredCalendar list) => new(list.DisplayName ?? list.Href, null, null, null);
+
+    private static Task<List<StoredCalendar>> GetTaskListsAsync(StoreWriter store, StoredAccount account, CancellationToken cancellationToken) =>
+        store.RunAsync(s => s.GetCalendars(account.Id).Where(c => c.SupportsTasks).ToList(), cancellationToken);
+
+    /// <summary>
+    /// Stores the account's lists as the server has them now, and returns each one's state by href.
+    /// Usually one request, to where the lists were last time; a full discovery if that's unknown
+    /// or they've moved.
+    /// </summary>
+    private static async Task<Dictionary<string, CalDavCollectionState>> RefreshListsAsync(
+        CalDavClient client, StoreWriter store, StoredAccount account, CancellationToken cancellationToken)
+    {
+        if (await store.RunAsync(s => s.GetCalendarHomeUrl(account.Id), cancellationToken).ConfigureAwait(false) is { } home)
+        {
+            try
+            {
+                return await ListAndRememberAsync(client, store, account, home, cancellationToken).ConfigureAwait(false);
+            }
+            catch (CalDavException ex) when (ex.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed or HttpStatusCode.Gone)
+            {
+                // Not there any more: look the account up again.
+            }
+        }
+
+        CalDavDiscoveryResult discovery = await CalDavDiscovery.DiscoverAsync(client, cancellationToken).ConfigureAwait(false);
+        await store.RunAsync(s => Remember(s, client, discovery), cancellationToken).ConfigureAwait(false);
+        return StatesOf(discovery.Calendars);
+    }
+
+    /// <summary>
+    /// The same in one request, or null if that didn't work: then each list is asked itself, which
+    /// also reports what's wrong per list.
+    /// </summary>
+    private static async Task<Dictionary<string, CalDavCollectionState>?> TryRefreshListsAsync(
+        CalDavClient client, StoreWriter store, StoredAccount account, CancellationToken cancellationToken)
+    {
+        if (await store.RunAsync(s => s.GetCalendarHomeUrl(account.Id), cancellationToken).ConfigureAwait(false) is not { } home) return null;
+        try
+        {
+            return await ListAndRememberAsync(client, store, account, home, cancellationToken).ConfigureAwait(false);
+        }
+        catch (CalDavException)
+        {
+            return null;
+        }
+    }
+
+    private static async Task<Dictionary<string, CalDavCollectionState>> ListAndRememberAsync(
+        CalDavClient client, StoreWriter store, StoredAccount account, Uri home, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<CalDavCalendar> calendars = await CalDavDiscovery.ListCalendarsAsync(client, home, cancellationToken).ConfigureAwait(false);
+        await store.RunAsync(s => RememberLists(s, account.Id, calendars), cancellationToken).ConfigureAwait(false);
+        return StatesOf(calendars);
+    }
+
+    private static Dictionary<string, CalDavCollectionState> StatesOf(IReadOnlyList<CalDavCalendar> calendars)
+    {
+        Dictionary<string, CalDavCollectionState> states = new(StringComparer.Ordinal);
+        foreach (CalDavCalendar calendar in calendars) states[calendar.Url.AbsolutePath] = new CalDavCollectionState(calendar.SyncToken, calendar.CTag);
+        return states;
+    }
+
     private static Uri UrlOf(CalDavClient client, StoredCalendar list) => new(client.ServerUrl, list.Href);
 
     private static StoredAccount Remember(PimStore store, CalDavClient client, CalDavDiscoveryResult discovery)
     {
         StoredAccount account = store.UpsertAccount(client.ServerUrl, client.Credentials.UserName, discovery.PrincipalUrl, discovery.CalendarHomeUrl);
-        foreach (CalDavCalendar calendar in discovery.Calendars)
+        RememberLists(store, account.Id, discovery.Calendars);
+        return account;
+    }
+
+    private static void RememberLists(PimStore store, long accountId, IReadOnlyList<CalDavCalendar> calendars)
+    {
+        foreach (CalDavCalendar calendar in calendars)
         {
-            store.UpsertCollection(account.Id, calendar.Url.AbsolutePath, calendar.DisplayName, calendar.Color,
+            store.UpsertCollection(accountId, calendar.Url.AbsolutePath, calendar.DisplayName, calendar.Color,
                 calendar.SupportsTasks, calendar.SupportsEvents, calendar.IsReadOnly);
         }
-        return account;
     }
 }

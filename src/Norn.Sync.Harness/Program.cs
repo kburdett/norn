@@ -194,6 +194,7 @@ static string Describe(PullMethod method) => method switch
 {
     PullMethod.Incremental => "changes since last pull",
     PullMethod.FullSync => "full sync",
+    PullMethod.TokenUnchanged => "unchanged",
     PullMethod.CTagUnchanged => "unchanged (ctag)",
     PullMethod.ETagListing => "compared ETags",
     _ => method.ToString(),

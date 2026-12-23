@@ -7,7 +7,8 @@ using System.Xml.Linq;
 namespace Norn.Sync.Tests.CalDav;
 
 /// <summary>
-/// A simulated CalDAV server with two task lists (<see cref="Path"/> and <see cref="OtherPath"/>)
+/// A simulated CalDAV server with two task lists (<see cref="Path"/> and <see cref="OtherPath"/>),
+/// in a calendar home that can hold more (<see cref="Lists"/>),
 /// and a real change log, so sync tokens behave like a server's (SabreDAV-style
 /// <c>http://sabre.io/ns/sync/N</c>). Answers the PROPFIND and REPORTs a pull uses, and PUT and
 /// DELETE with If-Match / If-None-Match enforced as RFC 7232 says. It can expire tokens, truncate
@@ -18,6 +19,8 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
     public const string Origin = "https://cloud.example.com";
     public const string Path = "/remote.php/dav/calendars/norn/tasks/";
     public const string OtherPath = "/remote.php/dav/calendars/norn/other/";
+    public const string HomePath = "/remote.php/dav/calendars/norn/";
+    public static readonly Uri HomeUrl = new(Origin + HomePath);
     public static readonly Uri Url = new(Origin + Path);
     public static readonly Uri OtherUrl = new(Origin + OtherPath);
 
@@ -32,6 +35,15 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
     private int _version;
 
     public bool SupportsSyncCollection { get; set; } = true;
+
+    /// <summary>The task lists in the calendar home, by path, with their names.</summary>
+    public Dictionary<string, string> Lists { get; } = new(StringComparer.Ordinal) { [Path] = "Tasks", [OtherPath] = "Other" };
+
+    /// <summary>What the calendar home answers instead of its listing, if anything.</summary>
+    public HttpStatusCode? HomeFailure { get; set; }
+
+    /// <summary>The calendar home's listing leaves out sync tokens, though the lists have them.</summary>
+    public bool HomeHidesTokens { get; set; }
 
     /// <summary>Tokens the server no longer recognises (RFC 6578 valid-sync-token).</summary>
     public HashSet<string> ExpiredTokens { get; } = [];
@@ -52,7 +64,7 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
     public HashSet<string> Garbled { get; } = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// One entry per request: "PROPFIND", "sync-collection", "calendar-query", "multiget N",
+    /// One entry per request: "home" (listing the calendar home), "PROPFIND", "sync-collection", "calendar-query", "multiget N",
     /// "PUT name", "DELETE name". Collection requests to <see cref="OtherPath"/> are prefixed "other:".
     /// </summary>
     public List<string> Requests { get; } = [];
@@ -60,6 +72,10 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
     public static string Token(int version) => $"http://sabre.io/ns/sync/{version}";
 
     public string CurrentToken => Token(_version);
+
+    /// <summary>A list's own token: it moves only when something in that list changes, as on a real server.</summary>
+    private int VersionOf(string collection) =>
+        _log.Where(e => e.Href.StartsWith(collection, StringComparison.Ordinal)).Select(e => e.Version).DefaultIfEmpty(0).Max();
 
     public static string Href(string name, string collection = Path) => $"{collection}{name}.ics";
 
@@ -115,8 +131,11 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
     {
         string body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
         string path = request.RequestUri!.AbsolutePath;
-        string? collection = path == Path || path == OtherPath ? path : null;
-        string prefix = collection == OtherPath ? "other:" : "";
+        string? collection = Lists.ContainsKey(path) ? path : null;
+        if (path == HomePath && request.Method.Method == "PROPFIND")
+            return Record("home", HomeFailure is { } failure ? new HttpResponseMessage(failure) : Home());
+
+        string prefix = collection is null or Path ? "" : collection == OtherPath ? "other:" : Lists[collection] + ":";
         string kind = collection is null ? $"{request.Method.Method} {path[(path.LastIndexOf('/') + 1)..]}"
             : body.Contains("multiget", StringComparison.Ordinal) ? prefix + "multiget" : prefix + request.Method.Method;
         if (_during.Remove(kind, out Func<Task>? during)) await during();
@@ -185,11 +204,27 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
         return response;
     }
 
-    private HttpResponseMessage State(string collection)
+    private HttpResponseMessage Home() => MultiStatus([
+        Response(HomePath, new XElement(s_d + "prop", new XElement(s_d + "resourcetype", new XElement(s_d + "collection")))),
+        .. Lists.Select(list =>
+        {
+            XElement prop = StateOf(list.Key, withToken: !HomeHidesTokens);
+            prop.Add(
+                new XElement(s_d + "resourcetype", new XElement(s_d + "collection"), new XElement(s_c + "calendar")),
+                new XElement(s_d + "displayname", list.Value),
+                new XElement(s_c + "supported-calendar-component-set", new XElement(s_c + "comp", new XAttribute("name", "VTODO"))));
+            return Response(list.Key, prop);
+        }),
+    ]);
+
+    private HttpResponseMessage State(string collection) => MultiStatus(Response(collection, StateOf(collection, withToken: true)));
+
+    private XElement StateOf(string collection, bool withToken)
     {
-        XElement prop = new(s_d + "prop", new XElement(s_cs + "getctag", _version.ToString(CultureInfo.InvariantCulture)));
-        if (SupportsSyncCollection) prop.Add(new XElement(s_d + "sync-token", CurrentToken));
-        return MultiStatus(Response(collection, prop));
+        int version = VersionOf(collection);
+        XElement prop = new(s_d + "prop", new XElement(s_cs + "getctag", version.ToString(CultureInfo.InvariantCulture)));
+        if (SupportsSyncCollection && withToken) prop.Add(new XElement(s_d + "sync-token", Token(version)));
+        return prop;
     }
 
     private HttpResponseMessage SyncCollection(string collection, string body)
@@ -217,7 +252,7 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
 
         bool truncated = TruncateAfter is { } limit && changes.Count > limit;
         if (truncated) changes = changes.Take(TruncateAfter!.Value).ToList();
-        int newVersion = truncated ? changes[^1].Version : _version;
+        int newVersion = truncated ? changes[^1].Version : VersionOf(collection);
 
         List<XElement> responses = changes.Select(e => _items.TryGetValue(e.Href, out (string ETag, string Data) item)
             ? Response(e.Href, new XElement(s_d + "prop", new XElement(s_d + "getetag", item.ETag)))
