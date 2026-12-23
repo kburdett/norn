@@ -1,6 +1,7 @@
 using System.Net;
 using Norn.Core.Ics;
 using Norn.Data;
+using Norn.Sync.CalDav.Dav;
 
 namespace Norn.Sync.CalDav;
 
@@ -104,6 +105,7 @@ public static class CalDavPusher
             await CompleteUploadAsync(client, store, calendarUrl, entry, url, result, cancellationToken).ConfigureAwait(false);
             return Outcome.Pushed;
         }
+        if (IsTooBig(result)) return Outcome.Failed(TooBig);
         if (result.StatusCode is HttpStatusCode.PreconditionFailed or HttpStatusCode.NotFound)
         {
             // If-Match fails with 412 both when the task changed and when it's gone (RFC 7232
@@ -162,6 +164,7 @@ public static class CalDavPusher
         if (!move.Uploaded)
         {
             DavResult put = await client.PutAsync(target, entry.RawIcs, move.ReplaceETag, cancellationToken).ConfigureAwait(false);
+            if (IsTooBig(put)) return Outcome.Failed(TooBig);
             if (put.StatusCode == HttpStatusCode.PreconditionFailed)
                 return await ConflictAsync(client, store, calendarUrl, entry, target, "a task already exists at the new address", cancellationToken).ConfigureAwait(false);
             if (!IsSuccess(put.StatusCode)) return Outcome.Failed(Describe(put, "uploading to the new list"));
@@ -257,6 +260,16 @@ public static class CalDavPusher
     }
 
     private static bool IsSuccess(HttpStatusCode status) => (int)status is >= 200 and < 300;
+
+    private const string TooBig = "The task is too big for the server. Shorten its notes or remove attachments.";
+
+    /// <summary>
+    /// The server doesn't take tasks this big (RFC 4791 5.3.2.1). Asked before what the status
+    /// means, because Stalwart sends 412, which is otherwise a conflict.
+    /// </summary>
+    private static bool IsTooBig(DavResult result) =>
+        result.StatusCode == HttpStatusCode.RequestEntityTooLarge
+        || (!IsSuccess(result.StatusCode) && DavXml.IsErrorCondition(result.Body, DavNames.MaxResourceSize));
 
     private static string Describe(DavResult result, string action) =>
         $"The server returned {(int)result.StatusCode} {result.StatusCode} while {action}"

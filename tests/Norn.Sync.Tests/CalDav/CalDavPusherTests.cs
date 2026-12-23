@@ -669,6 +669,27 @@ public sealed class CalDavPusherTests : IDisposable
         Assert.True(_server.Has("new", FakeCalendar.OtherPath));
     }
 
+    /// <summary>Stalwart refuses with 412, which for a smaller task would mean a conflict.</summary>
+    [Fact]
+    public async Task ATaskTooBigForTheServerIsAFailureNotAConflict()
+    {
+        _server.Put("edited", "Small");
+        _server.Put("moved", new string('x', 2000)); // from before the limit
+        await Pull();
+        _server.MaxBytes = 1000;
+        StoredItem edited = Item("edited");
+        _store.RecordLocalEdit(edited.Id, TaskEdits.SetDescription(edited.RawIcs, new string('x', 2000), s_now));
+        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", new string('x', 2000), s_now));
+        _store.MoveTask(Item("moved").Id, Other.Id);
+
+        Assert.Equal(new PushReport(0, 0, 2), await Push());
+        Assert.Equal(new PushReport(0, 0, 1), await Push(Other));
+
+        Assert.All(_store.GetOutbox(), o => Assert.StartsWith("The task is too big for the server", o.LastError, StringComparison.Ordinal));
+        Assert.Equal(TestIcs.Todo("edited", "Small"), _server.Data("edited"));
+        Assert.True(_server.Has("moved"));
+    }
+
     [Fact]
     public async Task AServerThatRewritesUploadsIsReadBack()
     {

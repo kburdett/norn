@@ -28,6 +28,7 @@ internal static class DavNames
     public static readonly XName GetETag = Dav + "getetag";
     public static readonly XName CalendarData = CalDav + "calendar-data";
     public static readonly XName ValidSyncToken = Dav + "valid-sync-token";
+    public static readonly XName MaxResourceSize = CalDav + "max-resource-size";
 }
 
 /// <summary>A parsed 207 Multi-Status body.</summary>
