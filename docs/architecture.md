@@ -335,13 +335,13 @@ Settings apply at once and are saved in `settings.json` beside the database. The
 
 ### Logging
 
-Files in `logs` beside the database: one a day, rolling at 10 MB, kept 7 days. Writing happens in the background and never fails the app. Verbose mode adds each request's method, path, status and time.
+Files in `logs` beside the database: one a day, rolling at 10 MB, kept 7 days. Writing happens in the background, so nothing waits on the disk, and never fails the app. Verbose mode adds each request's method, path, status and time.
 
-**Never logged, at any level:** headers, query strings, bodies and task content. User names and item names in paths are redacted (`LogRedaction`).
+**Never logged, at any level:** headers, query strings, bodies and task content. User names and item names in paths are redacted (`LogRedaction`), also in the sync errors that Norn shows, logs and puts in the diagnostic report.
 
 ### Errors
 
-Expected failures are handled where they happen and explained there. Anything else is logged, added to `crash.log` and shown as a toast, and Norn keeps running. Each local change is one transaction, however many tasks it touches (`StoreWriter`), so nothing is left half-written.
+Expected failures are handled where they happen and explained there. Anything else is logged and shown as a toast, and Norn keeps running. `crash.log` is for what the log could miss, and is written at once: an error that ends Norn, or one while it isn't logging. Each local change is one transaction, however many tasks it touches (`StoreWriter`), so nothing is left half-written.
 
 WinUI alone can't do this: under Native AOT, an exception in a `DispatcherQueue` callback, a timer tick or a resumed `async void` ends the process with no log. So Norn has rules:
 

@@ -196,7 +196,7 @@ public class CalDavDiscoveryTests
         CalDavException ex = await Assert.ThrowsAsync<CalDavException>(() => Discover(server));
 
         Assert.Equal(HttpStatusCode.Unauthorized, ex.StatusCode);
-        Assert.Contains("Login failed for norn", ex.Message, StringComparison.Ordinal);
+        Assert.StartsWith($"Login failed at {Server}.", ex.Message, StringComparison.Ordinal); // not whose: it's logged
         Assert.DoesNotContain("secret-app-password", ex.Message, StringComparison.Ordinal);
     }
 
@@ -224,6 +224,17 @@ public class CalDavDiscoveryTests
 
         Assert.Contains("HTTPS to HTTP", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(server.Requests, r => r.Url.Scheme == "http");
+    }
+
+    [Fact]
+    public async Task ErrorsLeaveTheUserNameOut()
+    {
+        FakeDavServer server = new FakeDavServer().Redirect("PROPFIND", $"{Server}/.well-known/caldav", "/dav/principals/norn/");
+
+        CalDavException ex = await Assert.ThrowsAsync<CalDavException>(() => Discover(server, $"{Server}/dav/norn/"));
+
+        Assert.StartsWith("Couldn't find a CalDAV account at cloud.example.com/dav/~user/.", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("norn", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]

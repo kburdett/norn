@@ -83,6 +83,17 @@ public sealed class PimStoreAccountsTests : PimStoreTestBase
     }
 
     [Fact]
+    public void TheSyncHistoryKeepsOnlyTheNewest()
+    {
+        for (int i = 1; i <= PimStore.SyncLogKept + 3; i++) Store.LogSync(List.Id, Clock.GetUtcNow(), "ok", $"sync {i}");
+
+        IReadOnlyList<SyncLogEntry> log = Store.GetSyncLog(limit: int.MaxValue);
+
+        Assert.Equal(PimStore.SyncLogKept, log.Count);
+        Assert.Equal(($"sync {PimStore.SyncLogKept + 3}", "sync 4"), (log[0].Detail, log[^1].Detail));
+    }
+
+    [Fact]
     public void TheSyncHistoryIsNewestFirst()
     {
         Store.LogSync(List.Id, Clock.GetUtcNow(), "ok", "first");

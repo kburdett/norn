@@ -378,15 +378,18 @@ public sealed partial class PimStore : IDisposable
         if (command.ExecuteNonQuery() != 1) throw new InvalidOperationException($"No item {href} in collection {collectionId}.");
     }
 
+    /// <summary>Adds a sync of one list to the history, which keeps the last <see cref="SyncLogKept"/>.</summary>
     public void LogSync(long? collectionId, DateTimeOffset started, string result, string? detail)
     {
-        using SqliteCommand command = Command("""
+        using StoreTransaction transaction = BeginTransaction();
+        Execute(transaction, """
             INSERT INTO sync_log (collection_id, started, finished, result, detail)
             VALUES ($collection, $started, $finished, $result, $detail)
             """,
             ("$collection", collectionId), ("$started", Format(started)), ("$finished", Now()),
             ("$result", result), ("$detail", detail));
-        command.ExecuteNonQuery();
+        Execute(transaction, "DELETE FROM sync_log WHERE id <= (SELECT MAX(id) FROM sync_log) - $kept", ("$kept", SyncLogKept));
+        transaction.Commit();
     }
 
     /// <summary>Every list that holds tasks, grouped by account, with how many tasks are open.</summary>

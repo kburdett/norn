@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using Norn.Diagnostics;
 using Norn.Sync.CalDav.Dav;
 
 namespace Norn.Sync.CalDav;
@@ -10,8 +11,9 @@ namespace Norn.Sync.CalDav;
 /// <param name="Url">The URL that produced the final response (relative hrefs resolve against it).</param>
 /// <param name="Body">The response body.</param>
 /// <param name="SentCredentials">Whether credentials were sent with the final request.</param>
+/// <param name="Address"><paramref name="Url"/> as error messages show it (see <see cref="CalDavClient.Redacted"/>).</param>
 /// <param name="ETag">The response's ETag header, if any (e.g. after a PUT).</param>
-internal sealed record DavResult(HttpStatusCode StatusCode, Uri Url, string Body, bool SentCredentials, string? ETag = null)
+internal sealed record DavResult(HttpStatusCode StatusCode, Uri Url, string Body, bool SentCredentials, string Address, string? ETag = null)
 {
     /// <summary>Parses the body as a 207 Multi-Status document.</summary>
     /// <exception cref="CalDavException">The body isn't a multistatus document Norn can read.</exception>
@@ -23,7 +25,7 @@ internal sealed record DavResult(HttpStatusCode StatusCode, Uri Url, string Body
         }
         catch (FormatException ex)
         {
-            throw new CalDavException($"{Url.GetLeftPart(UriPartial.Authority)} sent a response Norn couldn't read ({Url}).", ex);
+            throw new CalDavException($"{CalDavClient.Origin(Url)} sent a response Norn couldn't read ({Address}).", ex);
         }
     }
 
@@ -31,7 +33,7 @@ internal sealed record DavResult(HttpStatusCode StatusCode, Uri Url, string Body
     /// <param name="action">What Norn was doing, e.g. "listing calendars".</param>
     /// <param name="hint">Optional advice appended to the message (start it with a space).</param>
     public CalDavException UnexpectedStatus(string action, string hint = "") =>
-        new($"The server returned {(int)StatusCode} {StatusCode} while {action} ({Url}).{hint}", StatusCode);
+        new($"The server returned {(int)StatusCode} {StatusCode} while {action} ({Address}).{hint}", StatusCode);
 }
 
 /// <summary>
@@ -125,11 +127,11 @@ public sealed class CalDavClient : IDisposable
             }
             catch (HttpRequestException ex)
             {
-                throw new CalDavException($"Couldn't reach {url.GetLeftPart(UriPartial.Authority)}: {ex.Message}", ex);
+                throw new CalDavException($"Couldn't reach {Origin(url)}: {ex.Message}", ex);
             }
             catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
             {
-                throw new CalDavException($"{url.GetLeftPart(UriPartial.Authority)} didn't respond within {_http.Timeout.TotalSeconds:0} seconds.", ex);
+                throw new CalDavException($"{Origin(url)} didn't respond within {_http.Timeout.TotalSeconds:0} seconds.", ex);
             }
 
             using (response)
@@ -143,12 +145,12 @@ public sealed class CalDavClient : IDisposable
                 if (IsRedirect(response.StatusCode) && response.Headers.Location is { } location)
                 {
                     if (redirects++ >= MaxRedirects)
-                        throw new CalDavException($"Too many redirects, last from {url}.");
+                        throw new CalDavException($"Too many redirects, last from {Redacted(url)}.");
                     Uri next = location.IsAbsoluteUri ? location : new Uri(url, location);
                     if (url.Scheme == Uri.UriSchemeHttps && next.Scheme != Uri.UriSchemeHttps)
-                        throw new CalDavException($"Refused a redirect from HTTPS to {next.Scheme.ToUpperInvariant()} ({url} to {next}).");
+                        throw new CalDavException($"Refused a redirect from HTTPS to {next.Scheme.ToUpperInvariant()} ({Redacted(url)} to {Redacted(next)}).");
                     if (!IsAllowedScheme(next))
-                        throw new CalDavException($"Refused a redirect to a non-HTTPS URL ({next}).");
+                        throw new CalDavException($"Refused a redirect to a non-HTTPS URL ({Redacted(next)}).");
                     Log?.Invoke($"  {(int)response.StatusCode} redirect to {next}");
                     url = next;
                     continue;
@@ -161,15 +163,15 @@ public sealed class CalDavClient : IDisposable
                 }
                 catch (Exception ex) when (ex is HttpRequestException or IOException)
                 {
-                    throw new CalDavException($"Couldn't reach {url.GetLeftPart(UriPartial.Authority)}: {ex.Message}", ex);
+                    throw new CalDavException($"Couldn't reach {Origin(url)}: {ex.Message}", ex);
                 }
                 catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
                 {
-                    throw new CalDavException($"{url.GetLeftPart(UriPartial.Authority)} didn't respond within {_http.Timeout.TotalSeconds:0} seconds.", ex);
+                    throw new CalDavException($"{Origin(url)} didn't respond within {_http.Timeout.TotalSeconds:0} seconds.", ex);
                 }
                 Log?.Invoke($"  {(int)response.StatusCode} {response.ReasonPhrase}");
                 string? etag = response.Headers.TryGetValues("ETag", out IEnumerable<string>? etags) ? etags.FirstOrDefault() : null;
-                return new DavResult(response.StatusCode, url, content, sendCredentials, etag);
+                return new DavResult(response.StatusCode, url, content, sendCredentials, Redacted(url), etag);
             }
         }
     }
@@ -185,6 +187,15 @@ public sealed class CalDavClient : IDisposable
         _digest = answer;
         return true;
     }
+
+    /// <summary>
+    /// An address for an error message, without the user name: messages are logged, kept in the
+    /// sync history and copied into bug reports.
+    /// </summary>
+    internal string Redacted(Uri url) => LogRedaction.Target(url, Credentials.UserName);
+
+    /// <summary>Only the scheme, host and port: not a user name before the host either (<c>https://me@host</c>).</summary>
+    internal static string Origin(Uri url) => url.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped);
 
     public void Dispose() => _http.Dispose();
 

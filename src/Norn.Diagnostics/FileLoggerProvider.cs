@@ -7,7 +7,7 @@ namespace Norn.Diagnostics;
 
 /// <summary>
 /// Writes log lines to <c>norn-YYYYMMDD.log</c> in a folder, rolling to <c>-1</c>, <c>-2</c> … past
-/// a size limit, and deletes files older than a week.
+/// a size limit, and deletes files older than a week: when it starts, and each new day.
 /// </summary>
 /// <remarks>
 /// Logging never waits on the disk and never fails the code that logs: a line is formatted and
@@ -143,6 +143,7 @@ public sealed class FileLoggerProvider : ILoggerProvider
         string day = _clock.GetLocalNow().ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         if (_writer is not null && _day == day && _bytes < _maxBytes) return _writer;
         Close();
+        if (_day is not null && _day != day) DeleteOldFiles();
         Directory.CreateDirectory(_folder);
         for (int n = 0; ; n++)
         {
@@ -170,7 +171,7 @@ public sealed class FileLoggerProvider : ILoggerProvider
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    // In use or protected: try again next start.
+                    // In use or protected: try again tomorrow, or next start.
                 }
             }
         }

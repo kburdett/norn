@@ -2,6 +2,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Norn.Sync\Norn.Sync.csproj" />
+    <!-- For LogRedaction: error messages are logged, so they leave the user name out of addresses. -->
+    <ProjectReference Include="..\Norn.Diagnostics\Norn.Diagnostics.csproj" />
   </ItemGroup>
 
   <ItemGroup>
