@@ -58,7 +58,10 @@ public sealed partial class MainViewModel
         return (fields, list ?? writable.FirstOrDefault(l => l.Id == _settings.DefaultListId) ?? writable.FirstOrDefault());
     }
 
-    /// <summary>Enter in the quick add box: adds the task, clears the box, and asks for a sync soon.</summary>
+    /// <summary>
+    /// Enter in the quick add box: adds the task, and asks for a sync soon. The box is cleared at
+    /// once, so a second Enter doesn't add it again and the next task can be typed while this one saves.
+    /// </summary>
     public async Task QuickAddAsync()
     {
         string text = QuickAddText;
@@ -71,10 +74,16 @@ public sealed partial class MainViewModel
         }
 
         string? uid = null;
-        if (await EditAsync(0, "Couldn't add the task", async _ => uid = await Accounts.AddTaskAsync(list.Id, fields, LocalTimes.IanaId(_clock.LocalTimeZone)), fromList: false))
+        QuickAddText = "";
+        try
         {
-            QuickAddText = ""; // only once it's saved, so a failure doesn't lose what was typed
-            if (uid is { } added) Record($"Added “{fields.Title}” to {list.Name}", null, () => Accounts.DeleteByUidAsync(added));
+            if (await EditAsync(0, "Couldn't add the task", async _ => uid = await Accounts.AddTaskAsync(list.Id, fields, LocalTimes.IanaId(_clock.LocalTimeZone)), fromList: false)
+                && uid is { } added) Record($"Added “{fields.Title}” to {list.Name}", null, () => Accounts.DeleteByUidAsync(added));
+        }
+        finally
+        {
+            // Not saved: what was typed comes back, unless something else has been typed since.
+            if (uid is null && !_detached && QuickAddText.Length == 0) QuickAddText = text;
         }
     }
 }

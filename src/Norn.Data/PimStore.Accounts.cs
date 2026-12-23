@@ -39,8 +39,8 @@ public sealed partial class PimStore
     /// </summary>
     public void RebuildAccount(long accountId)
     {
-        using SqliteTransaction transaction = _connection.BeginTransaction();
-        DeleteItemsOf(transaction, accountId);
+        using StoreTransaction transaction = BeginTransaction();
+        DeleteItemsIn(transaction, AccountLists, accountId);
         Execute(transaction, "UPDATE collections SET sync_token = NULL, ctag = NULL, last_synced_at = NULL WHERE account_id = $account",
             ("$account", accountId));
         transaction.Commit();
@@ -53,12 +53,49 @@ public sealed partial class PimStore
     public string? DeleteAccount(long accountId)
     {
         string? reference = GetAccounts().FirstOrDefault(a => a.Id == accountId)?.CredentialReference;
-        using SqliteTransaction transaction = _connection.BeginTransaction();
-        DeleteItemsOf(transaction, accountId);
+        using StoreTransaction transaction = BeginTransaction();
+        DeleteItemsIn(transaction, AccountLists, accountId);
         Execute(transaction, "DELETE FROM collections WHERE account_id = $account", ("$account", accountId));
         Execute(transaction, "DELETE FROM accounts WHERE id = $account", ("$account", accountId));
         transaction.Commit();
         return reference;
+    }
+
+    /// <summary>
+    /// Removes a list that's no longer on the server, with its tasks: unless some were added or
+    /// changed here and never sent, which would lose them. A delete has nothing left to delete, and
+    /// a move that never got there goes back to the list it came from.
+    /// </summary>
+    /// <returns>Whether it was removed.</returns>
+    public bool RemoveGoneList(long collectionId)
+    {
+        using StoreTransaction transaction = BeginTransaction();
+        UndoMove(UnsentMovesInto(collectionId));
+        using SqliteCommand unsent = Command("""
+            SELECT EXISTS (SELECT 1 FROM outbox o JOIN items i ON i.id = o.item_id WHERE i.collection_id = $id AND o.op <> 'delete')
+            """, ("$id", collectionId));
+        bool isRemoved = (long)unsent.ExecuteScalar()! == 0;
+        if (isRemoved)
+        {
+            DeleteItemsIn(transaction, "SELECT $id", collectionId);
+            Execute(transaction, "DELETE FROM collections WHERE id = $id", ("$id", collectionId));
+        }
+        transaction.Commit();
+        return isRemoved;
+    }
+
+    /// <summary>The tasks moved into a list here but not on the server yet, in the lists they came from.</summary>
+    private List<ItemSnapshot> UnsentMovesInto(long collectionId)
+    {
+        using SqliteCommand command = Command("""
+            SELECT i.id, o.source_collection_id, i.uid, i.raw_ics
+            FROM outbox o JOIN items i ON i.id = o.item_id
+            WHERE i.collection_id = $id AND o.op = 'move' AND o.uploaded = 0 AND o.source_collection_id IS NOT NULL
+            """, ("$id", collectionId));
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<ItemSnapshot> moves = new();
+        while (reader.Read()) moves.Add(new ItemSnapshot(reader.GetInt64(0), reader.GetInt64(1), NullableString(reader, 2), reader.GetString(3)));
+        return moves;
     }
 
     /// <summary>The account's principal (who the server says it is), from discovery; null if unknown.</summary>
@@ -94,15 +131,18 @@ public sealed partial class PimStore
     }
 
     /// <summary>
-    /// Deletes an account's items. Task rows go first, explicitly, so the full-text index's delete
-    /// trigger runs for each (cascades alone would leave that to SQLite's trigger rules).
+    /// Deletes the items of the lists that <paramref name="lists"/> selects, given
+    /// <paramref name="id"/> as $id. Task rows go explicitly, before the items, so the full-text index's
+    /// delete trigger runs for each (cascades alone would leave that to SQLite's trigger rules).
     /// </summary>
-    private void DeleteItemsOf(SqliteTransaction transaction, long accountId)
+    private void DeleteItemsIn(StoreTransaction transaction, string lists, long id)
     {
-        const string Items = "SELECT i.id FROM items i JOIN collections c ON c.id = i.collection_id WHERE c.account_id = $account";
-        Execute(transaction, $"DELETE FROM conflict_copies WHERE item_id IN ({Items})", ("$account", accountId));
-        Execute(transaction, $"DELETE FROM outbox WHERE item_id IN ({Items})", ("$account", accountId));
-        Execute(transaction, $"DELETE FROM tasks WHERE item_id IN ({Items})", ("$account", accountId));
-        Execute(transaction, $"DELETE FROM items WHERE id IN ({Items})", ("$account", accountId));
+        string items = $"SELECT id FROM items WHERE collection_id IN ({lists})";
+        Execute(transaction, $"DELETE FROM conflict_copies WHERE item_id IN ({items})", ("$id", id));
+        Execute(transaction, $"DELETE FROM outbox WHERE item_id IN ({items})", ("$id", id));
+        Execute(transaction, $"DELETE FROM tasks WHERE item_id IN ({items})", ("$id", id));
+        Execute(transaction, $"DELETE FROM items WHERE id IN ({items})", ("$id", id));
     }
+
+    private const string AccountLists = "SELECT id FROM collections WHERE account_id = $id";
 }

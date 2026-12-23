@@ -146,11 +146,27 @@ internal sealed class TestCredentials : ICredentialStore
 {
     public Dictionary<(string Reference, string UserName), string> Saved { get; } = [];
 
-    public void Save(string reference, string userName, string password) => Saved[(reference, userName)] = password;
+    /// <summary>Saving and deleting fail, as when Credential Manager is locked.</summary>
+    public bool Fails { get; set; }
+
+    public void Save(string reference, string userName, string password)
+    {
+        ThrowIfFailing();
+        Saved[(reference, userName)] = password;
+    }
 
     public string? GetPassword(string reference, string userName) => Saved.GetValueOrDefault((reference, userName));
 
-    public void Delete(string reference, string userName) => Saved.Remove((reference, userName));
+    public void Delete(string reference, string userName)
+    {
+        ThrowIfFailing();
+        Saved.Remove((reference, userName));
+    }
+
+    private void ThrowIfFailing()
+    {
+        if (Fails) throw new CredentialStoreException("Credential Manager is locked.");
+    }
 }
 
 internal sealed class TestStartup : IStartupRegistration

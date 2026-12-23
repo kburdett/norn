@@ -393,6 +393,13 @@ public sealed partial class TaskDetailViewModel : ObservableObject
 
     public bool HasProblem => Problem.Length > 0;
 
+    /// <summary>Whether <paramref name="text"/>, in the title's box, has yet to be saved.</summary>
+    public bool IsNewTitle(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return text.Trim() != _title.Trim();
+    }
+
     public async Task CommitTitleAsync(string text)
     {
         string title = text.Trim();

@@ -45,6 +45,13 @@ public static class TaskRecurrence
     public const string RepeatFromProperty = "X-NORN-REPEAT-FROM";
 
     /// <summary>
+    /// For expanding a rule. One can match nothing, such as every second of February 30, and Ical.Net
+    /// would try each second up to the year 9999. This is far more tries than a real rule needs, and
+    /// takes well under a second; giving up throws an <see cref="EvaluationException"/>.
+    /// </summary>
+    internal static EvaluationOptions Patience { get; } = new() { MaxUnmatchedIncrementsLimit = 100_000 };
+
+    /// <summary>
     /// The occurrence after the task's current one, or null if the rule has none left. For
     /// repeat-after-completion tasks, <paramref name="completedOn"/> is where counting starts:
     /// the day in <paramref name="zone"/>, the user's, which can be another day in the task's own.
@@ -75,12 +82,12 @@ public static class TaskRecurrence
         calendar.Todos.Add(probe);
         try
         {
-            CalDateTime? next = probe.GetOccurrences(from)
+            CalDateTime? next = probe.GetOccurrences(from, Patience)
                 .Select(o => o.Period.StartTime)
                 .FirstOrDefault(t => t.Value > anchor);
             return next is null ? null : Rebuild(current, next.Value);
         }
-        catch (EvaluationOutOfRangeException)
+        catch (EvaluationException)
         {
             return null; // it never comes round: every 12 months from February, on the 31st
         }

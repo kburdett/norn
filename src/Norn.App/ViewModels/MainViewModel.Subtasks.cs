@@ -55,6 +55,7 @@ public sealed partial class MainViewModel
 
     partial void OnDetailChanged(TaskDetailViewModel? oldValue, TaskDetailViewModel? newValue)
     {
+        _detailIsStale = false;
         if (oldValue?.ItemId != newValue?.ItemId && newValue is not null) SubtaskText = ""; // it was for another task
         ShowFamily();
     }
@@ -84,11 +85,12 @@ public sealed partial class MainViewModel
         ShowsSubtasks = rows.Count > 0 || Detail is { IsEditable: true };
     }
 
-    /// <summary>Enter in the subtask box: adds it under the pane's task, and clears the box for the next.</summary>
+    /// <summary>Enter in the subtask box: adds it under the pane's task. The box is cleared at once, as for <see cref="QuickAddAsync"/>.</summary>
     public async Task AddSubtaskAsync()
     {
-        if (Detail is not { IsEditable: true } pane || string.IsNullOrWhiteSpace(SubtaskText)) return;
-        QuickAddResult fields = ParseSubtask(SubtaskText);
+        string text = SubtaskText;
+        if (Detail is not { IsEditable: true } pane || string.IsNullOrWhiteSpace(text)) return;
+        QuickAddResult fields = ParseSubtask(text);
         if (fields.Title.Length == 0)
         {
             SubtaskPreview = "Add a title as well";
@@ -96,9 +98,16 @@ public sealed partial class MainViewModel
         }
         string? uid = null;
         string parent = pane.Title;
-        if (!await EditAsync(pane.ItemId, "Couldn't add the subtask",
-            async id => uid = await Accounts.AddSubtaskAsync(id, fields, LocalTimes.IanaId(_clock.LocalTimeZone)), fromList: false)) return;
-        if (Detail?.ItemId == pane.ItemId) SubtaskText = ""; // only once it's saved
-        if (uid is { } added) Record($"Added “{fields.Title}” to “{parent}”", null, () => Accounts.DeleteByUidAsync(added));
+        SubtaskText = "";
+        try
+        {
+            if (await EditAsync(pane.ItemId, "Couldn't add the subtask",
+                    async id => uid = await Accounts.AddSubtaskAsync(id, fields, LocalTimes.IanaId(_clock.LocalTimeZone)), fromList: false)
+                && uid is { } added) Record($"Added “{fields.Title}” to “{parent}”", null, () => Accounts.DeleteByUidAsync(added));
+        }
+        finally
+        {
+            if (uid is null && !_detached && Detail?.ItemId == pane.ItemId && SubtaskText.Length == 0) SubtaskText = text;
+        }
     }
 }

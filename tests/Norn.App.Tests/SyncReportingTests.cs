@@ -160,6 +160,58 @@ public sealed class SyncReportingTests : AppTestBase
     }
 
     [Fact]
+    public Task AChangeFromElsewhereWaitsForTheTypingToEnd()
+    {
+        long id = AddTask(Inbox, "Report");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Inbox.Id));
+            main.OpenDetail(id);
+            TaskDetailViewModel pane = main.Detail!;
+            bool typing = true;
+            main.IsTypingInDetail = () => typing;
+            main.ListsChanged += (_, _) => RefreshAsync(main).Forget(); // as the window does
+
+            Store.ApplyPull(Inbox.Id, [new ItemFromServer($"{Inbox.Href}Report.ics", "\"2\"", TestIcs.Todo("Report", "Report v2", "PRIORITY:1"))], [], new CollectionSyncState("t2", null));
+            main.OnAgentChanged();
+            await UntilAsync(() => Titles(main).Contains("Report v2"), "the list shows the new title");
+            await main.LoadAsync();
+            Assert.Same(pane, main.Detail);
+
+            // The box loses the focus: what was typed is saved, then the rest is shown.
+            typing = false;
+            await pane.CommitDescriptionAsync("Half a sentence");
+            Assert.NotSame(pane, main.Detail);
+            Assert.Equal(("Report v2", "Half a sentence", 4), (main.Detail!.Title, main.Detail.Description, main.Detail.PriorityLevel));
+        });
+    }
+
+    [Fact]
+    public Task AChangeFromElsewhereIsShownWhenNothingWasTypedAfterAll()
+    {
+        long id = AddTask(Inbox, "Report");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Inbox.Id));
+            main.OpenDetail(id);
+            bool typing = true;
+            main.IsTypingInDetail = () => typing;
+            main.ListsChanged += (_, _) => RefreshAsync(main).Forget(); // as the window does
+            main.SubtaskText = "Half a subta";
+            AddTask(Inbox, "Report", "PRIORITY:1");
+            main.OnAgentChanged();
+            await UntilAsync(() => Row(main, "Report").PriorityLevel == 4, "the list shows the priority");
+            await main.LoadAsync();
+            Assert.Equal(1, main.Detail!.PriorityLevel);
+
+            typing = false;
+            main.ShowStaleDetail();
+            Assert.Equal(4, main.Detail.PriorityLevel);
+            Assert.Equal("Half a subta", main.SubtaskText);
+        });
+    }
+
+    [Fact]
     public Task AfterTheWindowClosesASyncChangesNothing() => WithSyncAsync(async main =>
     {
         TaskCompletionSource<SyncSummary> result = new(TaskCreationOptions.RunContinuationsAsynchronously);

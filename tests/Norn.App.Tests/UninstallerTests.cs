@@ -79,6 +79,23 @@ public sealed class UninstallerTests : IDisposable
     }
 
     [Fact]
+    public void ADamagedDatabaseGoesTooWithTheRest()
+    {
+        File.WriteAllText(Database, new string('x', 5000));
+        Run(deleteData: true);
+        Assert.False(Directory.Exists(_folder));
+    }
+
+    [Fact]
+    public void PasswordsThatCantBeDeletedDontKeepTheFiles()
+    {
+        _credentials.Fails = true;
+        Run(deleteData: true);
+        Assert.False(Directory.Exists(_folder));
+        Assert.Equal(3, _credentials.Saved.Count);
+    }
+
+    [Fact]
     public void WithNoDatabaseThePasswordsArentOpened()
     {
         File.Delete(Database);

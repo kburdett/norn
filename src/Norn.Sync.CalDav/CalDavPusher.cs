@@ -106,6 +106,8 @@ public static class CalDavPusher
             return Outcome.Pushed;
         }
         if (IsTooBig(result)) return Outcome.Failed(TooBig);
+        // Nothing there yet is what a new task expects: not found means the list itself.
+        if (ifMatch is null && result.StatusCode == HttpStatusCode.NotFound) return Outcome.Failed("The list is no longer on the server.");
         if (result.StatusCode is HttpStatusCode.PreconditionFailed or HttpStatusCode.NotFound)
         {
             // If-Match fails with 412 both when the task changed and when it's gone (RFC 7232

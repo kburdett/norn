@@ -25,6 +25,9 @@ public sealed record ListSyncReport(string Name, PushReport? Push, PullReport? P
 /// <summary>What one sync of an account did.</summary>
 public sealed record AccountSyncReport(IReadOnlyList<ListSyncReport> Lists)
 {
+    /// <summary>Lists removed from Norn because they're no longer on the server.</summary>
+    public int ListsRemoved { get; init; }
+
     public int Failures => Lists.Count(l => l.Error is not null) + Lists.Sum(l => l.Push?.Failed ?? 0);
 
     public int Conflicts => Lists.Sum(l => l.Push?.Conflicts ?? 0);
@@ -37,6 +40,9 @@ public sealed record AccountSyncReport(IReadOnlyList<ListSyncReport> Lists)
 /// </summary>
 public static class CalDavAccounts
 {
+    private const string GoneWithChanges = "This list is no longer on the server, but it has changes that were never sent. "
+        + "Move those tasks to another list or delete them, and Norn removes this one.";
+
     /// <summary>
     /// A server address as typed: <c>cloud.example.com</c> means <c>https://cloud.example.com/</c>.
     /// </summary>
@@ -113,7 +119,7 @@ public static class CalDavAccounts
     /// <paramref name="store"/> (never run two syncs of one account at once): push (all lists first, so a moved
     /// task's new copy exists before its old list is pulled), then pull. One request finds which
     /// lists have changed, and only those are pulled. A list that fails is reported and the rest
-    /// carry on.
+    /// carry on. A list the server no longer has is removed, unless it holds changes never sent.
     /// </summary>
     /// <exception cref="CalDavException">The lists couldn't be refreshed (<see cref="SyncOptions.Rediscover"/>).</exception>
     public static async Task<AccountSyncReport> SyncAsync(
@@ -132,6 +138,7 @@ public static class CalDavAccounts
 
         List<StoredCalendar> lists = await GetTaskListsAsync(store, account, cancellationToken).ConfigureAwait(false);
         Dictionary<long, ListSyncReport> reports = lists.ToDictionary(l => l.Id, NewReport);
+        int removed = 0;
 
         if (options.Push)
         {
@@ -165,6 +172,19 @@ public static class CalDavAccounts
                     PullReport pull = await CalDavPuller.PullAsync(client, store, current, UrlOf(client, list), clock, states?.GetValueOrDefault(list.Href), cancellationToken).ConfigureAwait(false);
                     reports[list.Id] = reports[list.Id] with { Pull = pull };
                 }
+                // Missing from the home's listing, and not at its own address either.
+                catch (CalDavException ex) when (ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone && states?.ContainsKey(list.Href) == false)
+                {
+                    if (await store.RunAsync(s => s.RemoveGoneList(list.Id), cancellationToken).ConfigureAwait(false))
+                    {
+                        reports.Remove(list.Id);
+                        removed++;
+                    }
+                    else
+                    {
+                        reports[list.Id] = reports[list.Id] with { Error = GoneWithChanges };
+                    }
+                }
                 catch (CalDavException ex)
                 {
                     reports[list.Id] = reports[list.Id] with { Error = ex.Message, NeedsSignIn = ex.NeedsSignIn };
@@ -172,7 +192,7 @@ public static class CalDavAccounts
             }
         }
 
-        return new AccountSyncReport(lists.Select(l => reports[l.Id]).ToList());
+        return new AccountSyncReport(lists.Where(l => reports.ContainsKey(l.Id)).Select(l => reports[l.Id]).ToList()) { ListsRemoved = removed };
     }
 
     private static ListSyncReport NewReport(StoredCalendar list) => new(list.DisplayName ?? list.Href, null, null, null);

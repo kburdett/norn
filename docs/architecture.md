@@ -141,6 +141,8 @@ Norn signs in with Basic, or with Digest if that's all the server offers. A serv
 
 If the home can't be listed, or leaves out a token a list used to have, each list is asked for its own state instead. After a push the home is listed again, since pushing changes the tokens. `SyncRequestTests` holds the number of requests to a budget.
 
+**A list deleted on the server** is removed from Norn with its tasks, once it's missing from the home and not found at its own address either. If it has changes that were never sent, it stays, with an error that says so, until those tasks are moved or deleted (`PimStore.RemoveGoneList`).
+
 ### Push (outbox)
 
 | Change | Request |
@@ -278,6 +280,7 @@ A small, predictable grammar that works offline. A preview says what was underst
 
 Each field saves when it's committed, and only if it changed. The edit is applied to the task's **current** text, so it can't overwrite what a sync just changed.
 
+- **A change from elsewhere** (a sync, an agent) shows at once, unless the user is typing in the title or notes. Then it waits until they've finished.
 - **Times** are shown in the computer's zone and saved in the zone the property already had.
 - **Priority** is written as PRIORITY absent, 9, 5 or 1. Only a change of level is saved, so another app's `PRIORITY:2` isn't rewritten.
 - **Notes** are stored as typed and shown as Markdown. They're untrusted: only `http`, `https`, `mailto` and `tel` links work, and HTML is shown as text.
@@ -338,7 +341,7 @@ Files in `logs` beside the database: one a day, rolling at 10 MB, kept 7 days. W
 
 ### Errors
 
-Expected failures are handled where they happen and explained there. Anything else is logged, added to `crash.log` and shown as a toast, and Norn keeps running. Local writes are transactions, so nothing is left half-written.
+Expected failures are handled where they happen and explained there. Anything else is logged, added to `crash.log` and shown as a toast, and Norn keeps running. Each local change is one transaction, however many tasks it touches (`StoreWriter`), so nothing is left half-written.
 
 WinUI alone can't do this: under Native AOT, an exception in a `DispatcherQueue` callback, a timer tick or a resumed `async void` ends the process with no log. So Norn has rules:
 
@@ -365,7 +368,7 @@ An unsigned Inno Setup installer (`installer/Norn.iss`), per user, with no admin
 
 ### Updating
 
-An installed copy checks GitHub shortly after starting. It installs only when the user says so, and only if the download matches the size and SHA-256 GitHub lists. That catches damage; it isn't a signature. Development builds don't check at startup.
+An installed copy checks GitHub shortly after starting, then daily while it stays open, and shows a notification once for each new version. It installs only when the user says so, and only if the download matches the size and SHA-256 GitHub lists. That catches damage; it isn't a signature. Development builds only check when asked.
 
 ### Releasing
 

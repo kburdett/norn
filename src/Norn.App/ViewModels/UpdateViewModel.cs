@@ -30,8 +30,8 @@ public enum UpdateStage
 
 /// <summary>
 /// Settings' About section (design: "Updating"): this build, whether there's a newer one, and installing it.
-/// One lives as long as Norn, shared by the section and the check after startup, so a download carries
-/// on when Settings closes. Used on the UI thread only.
+/// One lives as long as Norn, shared by the section and the checks it makes itself, so a download
+/// carries on when Settings closes. Used on the UI thread only.
 /// </summary>
 public sealed partial class UpdateViewModel : ObservableObject, IDisposable
 {
@@ -39,6 +39,12 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
     // at sign-in, before the network is up.
     private static readonly TimeSpan[] s_startupChecks =
         [TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(10), TimeSpan.FromHours(1)];
+
+    /// <summary>How long Norn stays open before it checks again.</summary>
+    private static readonly TimeSpan s_checkEvery = TimeSpan.FromDays(1);
+
+    /// <summary>How often it looks whether that's due: one day-long wait would stand still while the PC sleeps.</summary>
+    private static readonly TimeSpan s_lookEvery = TimeSpan.FromHours(1);
 
     private readonly IUpdateInstaller _installer;
     private readonly GitHubUpdates _updates;
@@ -210,6 +216,34 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
             // Norn is quitting.
         }
         return null;
+    }
+
+    /// <summary>
+    /// The checks after that one, for a Norn that's left open: about a day after the last answer, and
+    /// hourly from then on if GitHub can't be reached.
+    /// </summary>
+    /// <returns>The next update the user hasn't heard of, once there is one; null when Norn quits.</returns>
+    public async Task<AvailableUpdate?> CheckDailyAsync()
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(s_lookEvery, _clock, _quitting);
+                TimeSpan since = _clock.GetUtcNow() - _checkedAt;
+                // Less than none: the PC's clock was put back.
+                if (IsBusy || (since >= TimeSpan.Zero && since < s_checkEvery)) continue;
+
+                AvailableUpdate? known = Update;
+                await CheckAsync();
+                if (Stage == UpdateStage.CheckFailed && known is not null) Stage = UpdateStage.Available; // it can still be installed
+                if (Update is { } found && found.Version != known?.Version) return found;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return null; // Norn is quitting.
+        }
     }
 
     private bool CanStartInstall => CanInstall && !IsBusy;

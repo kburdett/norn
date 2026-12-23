@@ -18,7 +18,7 @@ public sealed partial class PimStore
     {
         ArgumentNullException.ThrowIfNull(entry);
         PushedItem? current = FindPushed(entry);
-        using SqliteTransaction transaction = _connection.BeginTransaction();
+        using StoreTransaction transaction = BeginTransaction();
         if (current is null)
         {
             // A new task deleted during its upload: it was removed here as never sent, but the
@@ -72,7 +72,7 @@ public sealed partial class PimStore
         PushedItem? current = FindPushed(entry);
         if (current is not { Operation: "move" } || current.MovedFrom(entry)) return false;
 
-        using SqliteTransaction transaction = _connection.BeginTransaction();
+        using StoreTransaction transaction = BeginTransaction();
         // The base is now what was uploaded, so finishing the move can tell if the task was edited since.
         Execute(transaction, """
             UPDATE outbox SET uploaded = 1, base_ics = $sent, conflict_etag = NULL, attempts = 0, last_error = NULL, next_attempt_at = NULL WHERE item_id = $id
@@ -90,7 +90,7 @@ public sealed partial class PimStore
     {
         ArgumentNullException.ThrowIfNull(entry);
         if (FindPushed(entry) is not { } current) return;
-        using SqliteTransaction transaction = _connection.BeginTransaction();
+        using StoreTransaction transaction = BeginTransaction();
         if (current.LocalState == LocalStates.Deleted)
         {
             Execute(transaction, "DELETE FROM items WHERE id = $id", ("$id", current.Id));
@@ -122,7 +122,7 @@ public sealed partial class PimStore
         };
         if (!stands) return false;
 
-        using SqliteTransaction transaction = _connection.BeginTransaction();
+        using StoreTransaction transaction = BeginTransaction();
         bool goneOnBothSides = current.Operation == "delete" && serverIcs is null;
         if (goneOnBothSides)
         {
@@ -152,7 +152,7 @@ public sealed partial class PimStore
         ArgumentNullException.ThrowIfNull(merge);
         if (FindPushed(entry) is not { Operation: "update" } current || current.RawIcs != entry.RawIcs) return null;
 
-        using SqliteTransaction transaction = _connection.BeginTransaction();
+        using StoreTransaction transaction = BeginTransaction();
         SetText(transaction, current.Id, merge.Ics);
         Execute(transaction, "UPDATE items SET etag = $etag, local_state = 'dirty' WHERE id = $id", ("$etag", serverETag), ("$id", current.Id));
         SetPending(transaction, current, "update", serverETag, serverIcs);
@@ -202,7 +202,7 @@ public sealed partial class PimStore
     }
 
     /// <summary>Makes <paramref name="op"/>, based on the given server version, the item's pending change, to push at once.</summary>
-    private void SetPending(SqliteTransaction transaction, PushedItem item, string op, string? baseETag, string? baseIcs,
+    private void SetPending(StoreTransaction transaction, PushedItem item, string op, string? baseETag, string? baseIcs,
         long? sourceCalendarId = null, string? sourceHref = null) =>
         Execute(transaction, """
             UPDATE outbox SET op = $op, base_etag = $etag, base_ics = $ics, source_collection_id = $source, source_href = $sourceHref,
@@ -210,7 +210,7 @@ public sealed partial class PimStore
             WHERE item_id = $id
             """, ("$op", op), ("$etag", baseETag), ("$ics", baseIcs), ("$source", sourceCalendarId), ("$sourceHref", sourceHref), ("$id", item.Id));
 
-    private void SetText(SqliteTransaction transaction, long itemId, string ics)
+    private void SetText(StoreTransaction transaction, long itemId, string ics)
     {
         ParsedItem parsed = IcsItemParser.Parse(ics);
         Execute(transaction, "UPDATE items SET raw_ics = $raw, parse_error = NULL WHERE id = $id", ("$raw", ics), ("$id", itemId));
@@ -218,7 +218,7 @@ public sealed partial class PimStore
     }
 
     /// <summary>Keeps the local version as a conflict copy, if the merge gave the server any field both sides changed.</summary>
-    private void KeepAside(SqliteTransaction transaction, long itemId, string localIcs, MergeResult merge)
+    private void KeepAside(StoreTransaction transaction, long itemId, string localIcs, MergeResult merge)
     {
         if (merge.Conflicts.Count == 0) return;
         Execute(transaction, """
@@ -228,7 +228,7 @@ public sealed partial class PimStore
     }
 
     /// <summary>A task that is on the server but was deleted here: hidden, with its delete waiting to be pushed.</summary>
-    private void InsertSentDelete(SqliteTransaction transaction, OutboxEntry entry, string etag, string? serverIcs)
+    private void InsertSentDelete(StoreTransaction transaction, OutboxEntry entry, string etag, string? serverIcs)
     {
         string text = serverIcs ?? entry.RawIcs;
         ParsedItem parsed = IcsItemParser.Parse(text);
@@ -242,7 +242,7 @@ public sealed partial class PimStore
             """, ("$id", entry.ItemId), ("$collection", entry.CalendarId), ("$href", entry.Href), ("$etag", etag),
             ("$uid", parsed.Uid), ("$component", parsed.Component), ("$raw", text)))
         {
-            insert.Transaction = transaction;
+            insert.Transaction = transaction.Sqlite;
             itemId = (long)insert.ExecuteScalar()!;
         }
         WriteTask(transaction, itemId, parsed.Task);

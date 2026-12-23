@@ -39,13 +39,14 @@ public sealed partial class PimStore
     }
 
     /// <summary>
-    /// Undoes a delete, parents first. A delete that hasn't been pushed is cancelled: the task
-    /// becomes a pending edit again (or, if it was never on the server, it's simply re-added). One
-    /// already deleted on the server is re-created there from the snapshot.
+    /// Undoes a delete, parents first, in full or not at all. A delete that hasn't been pushed is
+    /// cancelled: the task becomes a pending edit again (or, if it was never on the server, it's
+    /// simply re-added). One already deleted on the server is re-created there from the snapshot.
     /// </summary>
     public void RestoreDeleted(IEnumerable<ItemSnapshot> snapshots, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(snapshots);
+        using StoreTransaction transaction = BeginTransaction();
         foreach (ItemSnapshot snapshot in snapshots)
         {
             StoredItem? deleted = FindDeleted(snapshot);
@@ -53,28 +54,29 @@ public sealed partial class PimStore
             {
                 // Still waiting to be pushed: turn the delete back into an edit of the old text.
                 string restored = TaskEdits.AsNewRevision(snapshot.RawIcs, deleted.RawIcs, now);
-                using SqliteTransaction transaction = _connection.BeginTransaction();
                 Execute(transaction, "UPDATE outbox SET op = 'update', last_error = NULL, attempts = 0, next_attempt_at = NULL WHERE item_id = $id",
                     ("$id", deleted.Id));
                 Execute(transaction, "UPDATE items SET raw_ics = $raw, local_state = 'dirty' WHERE id = $id",
                     ("$raw", restored), ("$id", deleted.Id));
                 WriteTask(transaction, deleted.Id, IcsItemParser.Parse(restored).Task);
-                transaction.Commit();
             }
             else if (snapshot.Uid is { } uid && FindItemsByUid(uid).Count == 0)
             {
                 RecordLocalCreate(snapshot.CalendarId, uid, snapshot.RawIcs);
             }
         }
+        transaction.Commit();
     }
 
     /// <summary>
-    /// Undoes a move: each item goes back to the list it was in. A move that hasn't been pushed is
-    /// cancelled outright (back to its old address, as a pending edit); otherwise it's moved back.
+    /// Undoes a move: each item goes back to the list it was in, or none does. A move that hasn't
+    /// been pushed is cancelled outright (back to its old address, as a pending edit); otherwise
+    /// it's moved back.
     /// </summary>
     public void UndoMove(IEnumerable<ItemSnapshot> before)
     {
         ArgumentNullException.ThrowIfNull(before);
+        using StoreTransaction transaction = BeginTransaction();
         foreach (ItemSnapshot snapshot in before)
         {
             if (!ItemExists(snapshot.ItemId)) continue;
@@ -92,7 +94,6 @@ public sealed partial class PimStore
 
             if (pending.source == snapshot.CalendarId && !pending.uploaded && pending.sourceHref is { } oldHref)
             {
-                using SqliteTransaction transaction = _connection.BeginTransaction();
                 // Nothing was uploaded, so any conflict was about the new address, which no longer matters.
                 Execute(transaction, """
                     UPDATE outbox SET op = 'update', source_collection_id = NULL, source_href = NULL, uploaded = 0,
@@ -100,13 +101,13 @@ public sealed partial class PimStore
                     """, ("$id", snapshot.ItemId));
                 Execute(transaction, "UPDATE items SET collection_id = $list, href = $href, local_state = 'dirty' WHERE id = $id",
                     ("$list", snapshot.CalendarId), ("$href", oldHref), ("$id", snapshot.ItemId));
-                transaction.Commit();
             }
             else
             {
                 RecordLocalMove(snapshot.ItemId, snapshot.CalendarId);
             }
         }
+        transaction.Commit();
     }
 
     /// <summary>

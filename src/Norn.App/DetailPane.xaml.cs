@@ -44,6 +44,15 @@ public sealed partial class DetailPane : UserControl
         ArgumentNullException.ThrowIfNull(viewModel);
         ViewModel = viewModel;
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        viewModel.IsTypingInDetail = IsTyping;
+    }
+
+    /// <summary>The title has been changed and not saved yet, or the notes' box has the focus.</summary>
+    private bool IsTyping()
+    {
+        if (ViewModel.Detail is not { IsEditable: true } detail || XamlRoot is not { } root) return false;
+        object? focused = FocusManager.GetFocusedElement(root);
+        return ReferenceEquals(focused, NotesBox) || (ReferenceEquals(focused, DetailTitle) && detail.IsNewTitle(DetailTitle.Text));
     }
 
     /// <summary>Over the task list, the pane hides what's behind it and has a shadow; beside it, neither.</summary>
@@ -94,7 +103,9 @@ public sealed partial class DetailPane : UserControl
 
     private async void OnDetailTitleLostFocus(object sender, RoutedEventArgs e)
     {
-        if (ViewModel.Detail is { } detail && sender is TextBox box) await detail.CommitTitleAsync(box.Text);
+        if (ViewModel.Detail is not { } detail || sender is not TextBox box) return;
+        await detail.CommitTitleAsync(box.Text);
+        ViewModel.ShowStaleDetail();
     }
 
     private async void OnDetailTitleKeyDown(object sender, KeyRoutedEventArgs e)
@@ -102,6 +113,7 @@ public sealed partial class DetailPane : UserControl
         if (e.Key != VirtualKey.Enter || ViewModel.Detail is not { } detail || sender is not TextBox box) return;
         e.Handled = true;
         await detail.CommitTitleAsync(box.Text);
+        ViewModel.ShowStaleDetail();
     }
 
     // ---- List ----
@@ -455,6 +467,7 @@ public sealed partial class DetailPane : UserControl
         // Norn: save, but stay in the box so editing carries on on return.
         bool stillFocused = ReferenceEquals(FocusManager.GetFocusedElement(box.XamlRoot), box);
         await detail.CommitDescriptionAsync(box.Text, keepEditing: stillFocused);
+        ViewModel.ShowStaleDetail();
     }
 
     private async void OnPriorityChecked(object sender, RoutedEventArgs e)

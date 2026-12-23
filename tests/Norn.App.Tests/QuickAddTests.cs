@@ -103,6 +103,63 @@ public sealed class QuickAddTests : AppTestBase
     });
 
     [Fact]
+    public Task EnterTwiceAddsTheTaskOnce() => WithMainAsync(async main =>
+    {
+        await main.ShowAsync(new TaskView.List(Work.Id));
+        main.QuickAddText = "Buy milk";
+        Task first = main.QuickAddAsync(), again = main.QuickAddAsync();
+        main.QuickAddText = "Call mom"; // the next one, typed while the first is saved
+        await Task.WhenAll(first, again);
+        Assert.Equal("Buy milk", Assert.Single(Store.GetTasks()).Summary);
+        Assert.Equal("Call mom", main.QuickAddText);
+        Assert.Single(main.History);
+    });
+
+    [Fact]
+    public Task WhatWasTypedNextIsKeptOverWhatCouldntBeSaved() => WithMainAsync(async main =>
+    {
+        await main.ShowAsync(new TaskView.List(Work.Id));
+        Store.UpsertCollection(AccountId, Work.Href, "Work", null, true, false, isReadOnly: true);
+        main.QuickAddText = "Write report";
+        Task adding = main.QuickAddAsync();
+        main.QuickAddText = "Call mom";
+        await adding;
+        Assert.Equal("Call mom", main.QuickAddText);
+    });
+
+    [Fact]
+    public Task EnterTwiceAddsTheSubtaskOnce()
+    {
+        long parent = AddTask(Work, "Trip");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Work.Id));
+            main.OpenDetail(parent);
+            main.SubtaskText = "Book hotel";
+            Task first = main.AddSubtaskAsync(), again = main.AddSubtaskAsync();
+            main.SubtaskText = "Pack";
+            await Task.WhenAll(first, again);
+            Assert.Equal(["Book hotel"], main.PaneSubtasks.Select(r => r.Title));
+            Assert.Equal("Pack", main.SubtaskText);
+        });
+    }
+
+    [Fact]
+    public Task ASubtaskThatCantBeSavedComesBack()
+    {
+        long parent = AddTask(Work, "Trip");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Work.Id));
+            main.OpenDetail(parent);
+            Store.UpsertCollection(AccountId, Work.Href, "Work", null, true, false, isReadOnly: true);
+            main.SubtaskText = "Book hotel";
+            await main.AddSubtaskAsync();
+            Assert.Equal("Book hotel", main.SubtaskText);
+        });
+    }
+
+    [Fact]
     public Task ASubtaskGoesUnderThePanesTask()
     {
         long parent = AddTask(Work, "Trip");

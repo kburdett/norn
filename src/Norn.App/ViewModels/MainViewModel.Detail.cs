@@ -18,7 +18,12 @@ public sealed partial class MainViewModel
     /// <summary>Opens the detail pane on a task (reading it fresh from the store).</summary>
     public void OpenDetail(long itemId)
     {
-        if (Detail?.ItemId == itemId) return;
+        if (Detail?.ItemId != itemId) ShowDetail(itemId);
+    }
+
+    /// <summary>Shows a task in the pane as it is now, or closes the pane if the task is gone.</summary>
+    private void ShowDetail(long itemId)
+    {
         if (_store.GetTaskDetail(itemId) is not { } detail)
         {
             Detail = null;
@@ -55,42 +60,74 @@ public sealed partial class MainViewModel
     {
         if (Detail is not { } pane) return;
         long itemId = pane.ItemId;
-        if (await EditAsync(itemId, "Couldn't resolve the conflict", resolve, fromList: false))
-        {
-            // The task changed (or is gone): show it as it is now.
-            Detail = null;
-            OpenDetail(itemId);
-        }
+        if (await EditAsync(itemId, "Couldn't resolve the conflict", resolve, fromList: false) && Detail?.ItemId == itemId) RenewDetail();
     }
 
     private async Task<bool> SaveFieldAsync(long itemId, Func<string, DateTimeOffset, string> edit)
     {
         IReadOnlyList<ItemSnapshot> before = _store.Snapshot(itemId, withSubtasks: false);
         string title = Detail?.ItemId == itemId ? Detail.Title : "a task";
-        bool saved = await EditAsync(itemId, "Couldn't save the change", async id =>
+        // Changed elsewhere, and not shown yet because of the typing: saving this doesn't make that seen.
+        if (_savingFields == 0 && Detail is { } typedIn && typedIn.ItemId == itemId && before is [var shown] && shown.RawIcs != typedIn.SourceIcs) _detailIsStale = true;
+        _savingFields++;
+        bool saved;
+        try
         {
-            await Accounts.EditTaskAsync(id, edit);
-            // The pane's own change isn't news: remember the text it now shows, before a refresh
-            // could take it for someone else's and rebuild the pane under the user.
-            if (!_detached && Detail is { } pane && pane.ItemId == id && _store.GetTaskDetail(id) is { } now) pane.SourceIcs = now.RawIcs;
-        }, fromList: false);
+            saved = await EditAsync(itemId, "Couldn't save the change", async id =>
+            {
+                await Accounts.EditTaskAsync(id, edit);
+                // The pane's own change isn't news: remember the text it now shows, before a refresh
+                // could take it for someone else's and rebuild the pane under the user.
+                if (!_detached && Detail is { } pane && pane.ItemId == id && _store.GetTaskDetail(id) is { } now) pane.SourceIcs = now.RawIcs;
+            }, fromList: false);
+        }
+        finally
+        {
+            _savingFields--;
+        }
         if (saved) RecordEdit($"Edited “{title}”", itemId, before);
+        if (!_detached) ShowStaleDetail();
         return saved;
     }
 
+    /// <summary>The pane's own saves under way. Until they're done, the stored text differing from the pane's may be their doing.</summary>
+    private int _savingFields;
+
+    /// <summary>The pane's task has changed since it was shown, and what's there now waits for the typing to end.</summary>
+    private bool _detailIsStale;
+
     /// <summary>
-    /// Rebuilds the pane if its task changed outside it (a sync's merge or conflict, another device's
+    /// Whether the user is typing in the pane's title or notes, which showing the task afresh would
+    /// wipe. Set by the window; <see cref="ShowStaleDetail"/> follows when the typing ends.
+    /// </summary>
+    public Func<bool> IsTypingInDetail { get; set; } = () => false;
+
+    /// <summary>Shows the pane's task as it is now: at once, or when the user stops typing in it.</summary>
+    private void RenewDetail()
+    {
+        _detailIsStale = true;
+        ShowStaleDetail();
+    }
+
+    /// <summary>The user may have stopped typing in the pane: shows what changed meanwhile, if anything did.</summary>
+    public void ShowStaleDetail()
+    {
+        if (_detailIsStale && Detail is { } pane && !IsTypingInDetail()) ShowDetail(pane.ItemId);
+    }
+
+    /// <summary>
+    /// Renews the pane if its task changed outside it (a sync's merge or conflict, another device's
     /// edit, a change made in the list), so it never shows a stale version.
     /// </summary>
     private void RefreshDetail()
     {
         if (Detail is not { } pane) return;
         TaskDetail? current = _store.GetTaskDetail(pane.ItemId);
-        if (current is null || current.RawIcs != pane.SourceIcs || current.LocalState == LocalStates.Conflict != pane.HasBlockedConflict
+        if (current is null) Detail = null;
+        else if (current.RawIcs != pane.SourceIcs || current.LocalState == LocalStates.Conflict != pane.HasBlockedConflict
             || (_store.GetConflictCopy(pane.ItemId) is not null) != pane.HasConflictCopy)
         {
-            Detail = null;
-            if (current is not null) OpenDetail(pane.ItemId);
+            RenewDetail();
         }
     }
 }

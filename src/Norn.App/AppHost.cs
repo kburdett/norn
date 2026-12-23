@@ -103,7 +103,7 @@ internal sealed class AppHost
         StartupRegistration startup = new();
         _viewModel = new MainViewModel(_store, new StoreReader(AppPaths.Database, clock), _accounts, _scheduler, settings, ui, clock,
             openSettings: () => new SettingsViewModel(_store, _scheduler, settings, _huginn, startup));
-        // Updates (design: "Updating"): Settings' About section, and a check a few seconds after starting.
+        // Updates (design: "Updating"): Settings' About section, a check a few seconds after starting, and one a day.
         _updates = new UpdateViewModel(new InstalledCopy(),
             new HttpLoggingHandler(AppLog.For("Norn.Http")) { InnerHandler = new SocketsHttpHandler() }, UpdateViewModel.CurrentVersion, clock);
         _window = new MainWindow(_viewModel, _updates, settings);
@@ -149,7 +149,7 @@ internal sealed class AppHost
         if (!Program.HasArgument(Environment.CommandLine, Program.Background) || _launchedBy is not null) _window.Activate();
         _scheduler.Start();
         if (_launchedBy is not null) HandleReminderAsync(_launchedBy).Forget();
-        if (_updates.IsInstalledCopy || AppPaths.AlwaysCheckForUpdates) NotifyOfUpdateAsync().Forget();
+        if (_updates.IsInstalledCopy || AppPaths.AlwaysCheckForUpdates) NotifyOfUpdatesAsync().Forget();
         if (Environment.GetEnvironmentVariable("NORN_SMOKE_TEST") == "1") QuitSoon();
     }
 
@@ -265,11 +265,15 @@ internal sealed class AppHost
         _reminders.Start();
     }
 
-    /// <summary>Checks for an update once Norn has settled, and shows a Windows notification if there is one.</summary>
-    private async Task NotifyOfUpdateAsync()
+    /// <summary>
+    /// Checks for an update once Norn has settled, then daily while it's open, and shows a Windows
+    /// notification for each one found.
+    /// </summary>
+    private async Task NotifyOfUpdatesAsync()
     {
         if (await _updates.CheckAfterStartupAsync() is { } update) _notifier.ShowUpdate(update.Version);
         else if (_updates.Stage == UpdateStage.UpToDate) await _notifier.RemoveUpdateAsync(); // one from before it was installed
+        while (await _updates.CheckDailyAsync() is { } later) _notifier.ShowUpdate(later.Version);
     }
 
     /// <summary>A notification's body or button was clicked.</summary>

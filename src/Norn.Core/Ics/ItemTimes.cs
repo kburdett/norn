@@ -1,6 +1,7 @@
 using Ical.Net;
 using Ical.Net.CalendarComponents;
 using Ical.Net.DataTypes;
+using Ical.Net.Evaluation;
 
 namespace Norn.Core.Ics;
 
@@ -109,7 +110,7 @@ internal static class ItemTimes
             // A time the clocks skip counts from the offset before the change (RFC 5545 3.3.5).
             return wall < change.At + (change.To - change.From) ? change.From : change.To;
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or FormatException or OverflowException)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or FormatException or OverflowException or EvaluationException)
         {
             return null;
         }
@@ -132,6 +133,6 @@ internal static class ItemTimes
         }
         Calendar calendar = new();
         calendar.Todos.Add(probe);
-        return probe.GetOccurrences(probe.DtStart).Take(MostChanges).Select(o => o.Period.StartTime.Value).Prepend(start);
+        return probe.GetOccurrences(probe.DtStart, TaskRecurrence.Patience).Take(MostChanges).Select(o => o.Period.StartTime.Value).Prepend(start);
     }
 }

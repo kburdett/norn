@@ -39,6 +39,9 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
     /// <summary>The task lists in the calendar home, by path, with their names.</summary>
     public Dictionary<string, string> Lists { get; } = new(StringComparer.Ordinal) { [Path] = "Tasks", [OtherPath] = "Other" };
 
+    /// <summary>Lists the calendar home's listing leaves out, though they're there.</summary>
+    public HashSet<string> Unlisted { get; } = [];
+
     /// <summary>What the calendar home answers instead of its listing, if anything.</summary>
     public HttpStatusCode? HomeFailure { get; set; }
 
@@ -127,6 +130,13 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
         _log.Add((_version, Href(name, collection)));
     }
 
+    /// <summary>Another client deletes a whole list.</summary>
+    public void DeleteList(string collection)
+    {
+        Lists.Remove(collection);
+        foreach (string href in _items.Keys.Where(h => h.StartsWith(collection, StringComparison.Ordinal)).ToList()) _items.Remove(href);
+    }
+
     private string Store(string href, string data)
     {
         _version++;
@@ -148,6 +158,13 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
         string kind = collection is null ? $"{request.Method.Method} {path[(path.LastIndexOf('/') + 1)..]}"
             : body.Contains("multiget", StringComparison.Ordinal) ? prefix + "multiget" : prefix + request.Method.Method;
         if (_during.Remove(kind, out Func<Task>? during)) await during();
+
+        if (!Lists.Keys.Any(l => path.StartsWith(l, StringComparison.Ordinal)))
+        {
+            // The list isn't there. As SabreDAV does, If-Match is checked first.
+            Requests.Add("missing " + kind);
+            return new HttpResponseMessage(Header(request, "If-Match") is null ? HttpStatusCode.NotFound : HttpStatusCode.PreconditionFailed);
+        }
 
         if (collection is not null && Garbled.Contains(collection))
         {
@@ -223,7 +240,7 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
 
     private HttpResponseMessage Home() => MultiStatus([
         Response(HomePath, new XElement(s_d + "prop", new XElement(s_d + "resourcetype", new XElement(s_d + "collection")))),
-        .. Lists.Select(list =>
+        .. Lists.Where(l => !Unlisted.Contains(l.Key)).Select(list =>
         {
             XElement prop = StateOf(list.Key, withToken: !HomeHidesTokens);
             prop.Add(

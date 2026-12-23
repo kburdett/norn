@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Norn.Core.Ics;
 
 namespace Norn.Core.Tests.Ics;
@@ -25,6 +26,30 @@ public class TaskRecurrenceTests
     private static bool IsFlagged(string ics) => IcsItemParser.Parse(ics).Task!.SeriesCompletedEarly;
 
     private static TaskCompletion Complete(string ics, DateTimeOffset? when = null) => TaskEdits.Complete(ics, when ?? s_roundOne, s_newYork);
+
+    /// <summary>Another app's rule can match nothing; trying every second until the year 9999 would hang the sync that read it.</summary>
+    [Theory]
+    [InlineData("SECONDLY")]
+    [InlineData("MINUTELY")]
+    [InlineData("HOURLY")]
+    [InlineData("DAILY")]
+    public void ARuleThatMatchesNothingIsGivenUpOn(string frequency)
+    {
+        string rule = $"RRULE:FREQ={frequency};BYMONTH=2;BYMONTHDAY=30";
+        long started = Stopwatch.GetTimestamp();
+
+        Assert.False(IsFlagged(TestIcs.Todo("t@norn.invalid", "Test", "STATUS:COMPLETED", "DUE:20261130T090000Z", rule)));
+        Assert.Equal(CompletionOutcome.SeriesCompleted, Complete(Task("DUE:20261130T090000Z", rule)).Outcome);
+
+        Assert.InRange(Stopwatch.GetElapsedTime(started), TimeSpan.Zero, TimeSpan.FromSeconds(20)); // a fraction of one, really
+    }
+
+    [Theory]
+    [InlineData("YEARLY", "20320229T230000Z")]
+    [InlineData("DAILY", "20320229T230000Z")]
+    [InlineData("HOURLY", "20320229T000000Z")]
+    public void ARuleThatSkipsYearsIsNotGivenUpOn(string frequency, string next) =>
+        Assert.Equal("DUE:" + next, Line(Complete(Task("DUE:20280229T230000Z", $"RRULE:FREQ={frequency};BYMONTH=2;BYMONTHDAY=29")).Ics, "DUE"));
 
     [Fact]
     public void CaseAWeeklyAdvancesOneWeekAndStaysOpen()
