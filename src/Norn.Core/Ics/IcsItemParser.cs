@@ -49,6 +49,9 @@ public sealed record TaskFields(
     /// </summary>
     public bool SeriesCompletedEarly { get; init; }
 
+    /// <summary>It repeats from the day it's completed, not its due date (<see cref="TaskRecurrence.RepeatFromProperty"/>).</summary>
+    public bool RepeatsFromCompletion { get; init; }
+
     /// <summary>The task's coordinates (GEO), if it has them: Tasks.org syncs a location this way.</summary>
     public GeoPoint? Geo { get; init; }
 
@@ -105,6 +108,7 @@ public static class IcsItemParser
             SortOrder: long.TryParse(sortOrderText, NumberStyles.Integer, CultureInfo.InvariantCulture, out long order) ? order : null)
         {
             SeriesCompletedEarly = IsSeriesCompletedEarly(todo),
+            RepeatsFromCompletion = TaskRecurrence.RepeatsFromCompletion(todo),
             Geo = todo.GeographicLocation is { } geo && GeoPoint.IsValid(geo.Latitude, geo.Longitude)
                 ? new GeoPoint(geo.Latitude, geo.Longitude)
                 : null,

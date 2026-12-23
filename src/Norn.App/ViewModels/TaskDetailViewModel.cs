@@ -27,6 +27,8 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     private int _priorityLevel;
     private TaskDate? _due;
     private TaskDate? _start;
+    private RepeatRule? _repeat;
+    private bool _afterCompletion;
 
     public TaskDetailViewModel(TaskDetail detail, SaveField save, CultureInfo culture, TimeProvider clock, MapProvider maps)
     {
@@ -58,7 +60,10 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         PriorityLevel = _priorityLevel;
         (DueDate, DueTime) = ToPickers(_due);
         (StartDate, StartTime) = ToPickers(_start);
-        RepeatText = RecurrenceText.Describe(task?.RecurrenceRule, culture);
+        _repeat = RepeatRule.Parse(task?.RecurrenceRule, Zone);
+        _afterCompletion = task?.RepeatsFromCompletion == true;
+        RepeatText = RecurrenceText.Describe(task?.RecurrenceRule, culture, Zone, _afterCompletion);
+        CanEditRepeat = IsEditable && task?.IsOpen == true;
         Geo = task?.Geo;
         PlaceName = task?.Location ?? "";
         Reminders = task?.Alarms ?? [];
@@ -277,10 +282,58 @@ public sealed partial class TaskDetailViewModel : ObservableObject
 
     public string ListName { get; }
 
+    // ---- Repeat (design: "Repeat") ----
+
     /// <summary>"Every week on Mon"; empty for a one-off task.</summary>
-    public string RepeatText { get; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRepeat), nameof(RepeatLabel))]
+    public partial string RepeatText { get; private set; }
 
     public bool HasRepeat => RepeatText.Length > 0;
+
+    /// <summary>"Every week on Mon", or "None": the row's label.</summary>
+    public string RepeatLabel => HasRepeat ? RepeatText : "None";
+
+    /// <summary>Not for a completed task: a new rule would make it look like a series another app ended early.</summary>
+    public bool CanEditRepeat { get; }
+
+    /// <summary>The repeat editor, showing the task's rule, or a weekly one to start from.</summary>
+    /// <param name="weekStartsOn">The first day of the week, as Windows is set.</param>
+    public RepeatEditorViewModel EditRepeat(DayOfWeek weekStartsOn) =>
+        new(_repeat, _afterCompletion, unreadable: HasRepeat && _repeat is null, (_due ?? _start)?.Day, Today, weekStartsOn, _culture);
+
+    /// <summary>Saves what the repeat editor shows, if it's a whole rule and changes anything.</summary>
+    public Task SaveRepeatAsync(RepeatEditorViewModel editor)
+    {
+        ArgumentNullException.ThrowIfNull(editor);
+        if (editor.Rule is not { } rule || (rule.ToRuleText() == _repeat?.ToRuleText() && editor.AfterCompletion == _afterCompletion)) return Task.CompletedTask;
+        return SetRepeatAsync(rule, editor.AfterCompletion);
+    }
+
+    /// <summary>"Don't repeat": the task stays, on its current date.</summary>
+    public Task StopRepeatingAsync() => HasRepeat ? SetRepeatAsync(null, false) : Task.CompletedTask;
+
+    private async Task SetRepeatAsync(RepeatRule? rule, bool afterCompletion)
+    {
+        if (!CanEditRepeat) return;
+        DateOnly today = Today;
+        _repeat = rule;
+        _afterCompletion = afterCompletion;
+        RepeatText = RecurrenceText.Describe(rule?.ToRuleText(), _culture, Zone, afterCompletion);
+        if (rule is not null)
+        {
+            // The dates the edit fills in (TaskEdits.SetRepeat).
+            if (_due is null && _start is null) _due = new TaskDate(rule.FirstDay(today));
+            _start ??= _due;
+            Apply(() =>
+            {
+                (DueDate, DueTime) = ToPickers(_due);
+                (StartDate, StartTime) = ToPickers(_start);
+            });
+        }
+        string zone = LocalTimes.IanaId(Zone);
+        await _save(ItemId, (raw, now) => TaskEdits.SetRepeat(raw, rule, afterCompletion, today, zone, now));
+    }
 
     [ObservableProperty]
     public partial string Title { get; set; }
@@ -454,10 +507,19 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     public Task PickStartTimeAsync(TimeSpan? time) =>
         _applying || StartDate is null ? Task.CompletedTask : CommitStartAsync(StartDate, time);
 
+    private const string NeedsDate = "A repeating task needs a date. Set Repeat to “Don't repeat” first.";
+
     private async Task CommitDueAsync(DateTimeOffset? date, TimeSpan? time)
     {
         TaskDate? due = FromPickers(date, time);
-        if (due != _due && Reschedule.StartsAfter(_start, due))
+        // A repeating task has a start date because it must (RFC 5545): while it's the due date, it stays the due date.
+        TaskDate? start = HasRepeat && due is not null && _start == _due ? due : _start;
+        if (due is null && start is null && HasRepeat)
+        {
+            Problem = NeedsDate;
+            due = _due;
+        }
+        else if (due != _due && Reschedule.StartsAfter(start, due))
         {
             Problem = "The due date can't be before the start date.";
             due = _due;
@@ -466,17 +528,32 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         {
             Problem = "";
         }
-        Apply(() => (DueDate, DueTime) = ToPickers(due));
+        if (due == _due) start = _start;
+        Apply(() =>
+        {
+            (DueDate, DueTime) = ToPickers(due);
+            (StartDate, StartTime) = ToPickers(start);
+        });
         if (due == _due) return;
-        _due = due;
+        bool startMoves = start != _start;
+        (_due, _start) = (due, start);
         string zone = LocalTimes.IanaId(Zone);
-        await _save(ItemId, (raw, now) => TaskEdits.SetDue(raw, due, zone, now));
+        await _save(ItemId, (raw, now) =>
+        {
+            string edited = TaskEdits.SetDue(raw, due, zone, now);
+            return startMoves ? TaskEdits.SetStart(edited, start, zone, now) : edited;
+        });
     }
 
     private async Task CommitStartAsync(DateTimeOffset? date, TimeSpan? time)
     {
         TaskDate? start = FromPickers(date, time);
-        if (start != _start && Reschedule.StartsAfter(start, _due))
+        if (start is null && _due is null && HasRepeat)
+        {
+            Problem = NeedsDate;
+            start = _start;
+        }
+        else if (start != _start && Reschedule.StartsAfter(start, _due))
         {
             Problem = "The start date can't be after the due date.";
             start = _start;

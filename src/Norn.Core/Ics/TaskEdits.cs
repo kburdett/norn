@@ -311,12 +311,44 @@ public static class TaskEdits
             if (value is null)
             {
                 RemoveAll(todo, name);
+            }
+            else
+            {
+                CalDateTime written = Written(calendar, value, localTimeZone, name == "DUE" ? todo.Due : todo.DtStart);
+                if (name == "DUE") todo.Due = written;
+                else todo.DtStart = written;
+            }
+            TaskRecurrence.MatchUntil(todo, localTimeZone);
+        });
+    }
+
+    /// <summary>
+    /// Makes the task repeat by <paramref name="rule"/>, or not at all (null). A task with no date
+    /// becomes due on the rule's first day from <paramref name="today"/>; one with only a due date
+    /// starts then too, as RFC 5545 requires a start date. Dates it already has stay, and so do
+    /// skipped ones (EXDATE), unless it stops repeating.
+    /// </summary>
+    /// <param name="localTimeZone">The user's zone (an IANA ID), in which the rule's last day ends.</param>
+    public static string SetRepeat(string rawIcs, RepeatRule? rule, bool afterCompletion, DateOnly today, string localTimeZone, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(localTimeZone);
+        return Edit(rawIcs, now, todo =>
+        {
+            RemoveAll(todo, TaskRecurrence.RepeatFromProperty);
+            if (rule is null)
+            {
+                RemoveAll(todo, "RRULE");
+                RemoveAll(todo, "RDATE");
+                RemoveAll(todo, "EXDATE");
                 return;
             }
 
-            CalDateTime written = Written(calendar, value, localTimeZone, name == "DUE" ? todo.Due : todo.DtStart);
-            if (name == "DUE") todo.Due = written;
-            else todo.DtStart = written;
+            if (todo.Due is null && todo.DtStart is null) todo.Due = new CalDateTime(rule.FirstDay(today));
+            todo.DtStart ??= todo.Due;
+            RecurrenceRule written = new(rule.ToRuleText());
+            if (rule.Until is { } until) written.Until = TaskRecurrence.UntilFor(until, (todo.Due ?? todo.DtStart)!, localTimeZone);
+            todo.RecurrenceRule = written; // in place: Ical.Net loses a rule that's removed first
+            if (afterCompletion) todo.Properties.Add(new CalendarProperty(TaskRecurrence.RepeatFromProperty, "COMPLETION"));
         });
     }
 

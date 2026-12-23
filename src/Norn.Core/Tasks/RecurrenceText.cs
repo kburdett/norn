@@ -11,8 +11,13 @@ public static class RecurrenceText
     /// <summary>The rule parts <see cref="Describe"/> can put in words.</summary>
     private static readonly HashSet<string> s_known = new(["FREQ", "INTERVAL", "BYDAY", "BYMONTHDAY", "BYMONTH", "COUNT", "UNTIL", "WKST"], StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>RFC 5545's weekdays, indexed by <see cref="DayOfWeek"/>.</summary>
+    internal static string[] DayCodes { get; } = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+
     /// <summary>The rule in words, or the rule itself if it uses parts this doesn't describe.</summary>
-    public static string Describe(string? rrule, CultureInfo culture)
+    /// <param name="zone">The user's zone: an end written as a UTC time can fall on another day there. Null: the day as written.</param>
+    /// <param name="afterCompletion">It counts from the day the task is completed.</param>
+    public static string Describe(string? rrule, CultureInfo culture, TimeZoneInfo? zone = null, bool afterCompletion = false)
     {
         ArgumentNullException.ThrowIfNull(culture);
         if (string.IsNullOrWhiteSpace(rrule)) return "";
@@ -65,15 +70,26 @@ public static class RecurrenceText
             text += " on the " + string.Join(", ", described);
         }
 
+        if (afterCompletion) text += " after completion";
+
         // Tasks.org counts COUNT from the current occurrence (it's decremented on each completion).
         if (parts.TryGetValue("COUNT", out string? c) && int.TryParse(c, CultureInfo.InvariantCulture, out int count))
             text += count == 1 ? " · last time" : $" · {count} times left";
 
-        if (parts.TryGetValue("UNTIL", out string? until) && until.Length >= 8
-            && DateOnly.TryParseExact(until[..8], "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly end))
+        if (parts.TryGetValue("UNTIL", out string? until) && UntilDay(until, zone ?? TimeZoneInfo.Utc) is { } end)
             text += " · until " + end.ToString(culture.DateTimeFormat.ShortDatePattern, culture);
 
         return text;
+    }
+
+    /// <summary>The day an UNTIL value (a date, a floating time or a UTC one) falls on in <paramref name="zone"/>.</summary>
+    internal static DateOnly? UntilDay(string value, TimeZoneInfo zone)
+    {
+        if (DateTime.TryParseExact(value, "yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTime utc))
+            return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, zone));
+        return value.Length >= 8 && DateOnly.TryParseExact(value[..8], "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly day)
+            ? day : null;
     }
 
     /// <summary>"Mon", or "2nd Tue" / "last Fri" for an ordinal BYDAY.</summary>
@@ -81,7 +97,7 @@ public static class RecurrenceText
     {
         if (value.Length < 2) return null;
         string code = value[^2..].ToUpperInvariant();
-        int index = Array.IndexOf(["SU", "MO", "TU", "WE", "TH", "FR", "SA"], code);
+        int index = Array.IndexOf(DayCodes, code);
         if (index < 0) return null;
         string name = culture.DateTimeFormat.AbbreviatedDayNames[index];
         string prefix = value[..^2];
@@ -90,7 +106,8 @@ public static class RecurrenceText
         return ordinal == -1 ? $"last {name}" : ordinal < 0 ? $"{Ordinal(-ordinal)} to last {name}" : $"{Ordinal(ordinal)} {name}";
     }
 
-    private static string Ordinal(int n) => (n % 100) switch
+    /// <summary>"1st", "22nd".</summary>
+    public static string Ordinal(int n) => (n % 100) switch
     {
         11 or 12 or 13 => $"{n}th",
         _ => (n % 10) switch { 1 => $"{n}st", 2 => $"{n}nd", 3 => $"{n}rd", _ => $"{n}th" },

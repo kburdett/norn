@@ -92,6 +92,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
           </Grid.RowDefinitions>
 
           <!-- The list: choosing another moves the task (and its subtasks) within the account. -->
@@ -111,9 +112,8 @@
             </ComboBox.ItemTemplate>
           </ComboBox>
 
-          <TextBlock Grid.Row="1" Text="Due" Margin="0,6,0,0" />
-          <StackPanel Grid.Row="1" Grid.Column="1" Spacing="6">
-          <DropDownButton x:Name="DueButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+          <TextBlock Grid.Row="1" Text="Due" VerticalAlignment="Center" />
+          <DropDownButton x:Name="DueButton" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                           Content="{x:Bind ViewModel.Detail.DueText, Mode=OneWay}"
                           AutomationProperties.Name="{x:Bind local:Bind.Prefix('Due date: ', ViewModel.Detail.DueText), Mode=OneWay}"
                           IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
@@ -134,22 +134,22 @@
               </Flyout>
             </DropDownButton.Flyout>
           </DropDownButton>
-          <StackPanel Orientation="Horizontal" Spacing="8" Margin="12,0,0,2"
-                      Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasRepeat), Mode=OneWay, FallbackValue=Collapsed}">
-            <FontIcon Glyph="&#xE8EE;" FontSize="14" VerticalAlignment="Top" Margin="0,3,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            <StackPanel>
-              <TextBlock Text="{x:Bind ViewModel.Detail.RepeatText, Mode=OneWay}" TextWrapping="Wrap"
-                         AutomationProperties.Name="{x:Bind local:Bind.Prefix('Repeats: ', ViewModel.Detail.RepeatText), Mode=OneWay}" />
-              <TextBlock Text="Can't be changed in Norn yet" Style="{StaticResource CaptionTextBlockStyle}"
-                         Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
-          </StackPanel>
-          </StackPanel>
+
+          <!-- Repeat (design: "Repeat"): the rule in words; its editor is made on opening. -->
+          <TextBlock Grid.Row="2" Text="Repeat" VerticalAlignment="Center" />
+          <DropDownButton x:Name="RepeatButton" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                          AutomationProperties.Name="{x:Bind local:Bind.Prefix('Repeat: ', ViewModel.Detail.RepeatLabel), Mode=OneWay}"
+                          IsEnabled="{x:Bind ViewModel.Detail.CanEditRepeat, Mode=OneWay, FallbackValue=False}">
+            <TextBlock Text="{x:Bind ViewModel.Detail.RepeatLabel, Mode=OneWay}" TextWrapping="Wrap" />
+            <DropDownButton.Flyout>
+              <Flyout x:Name="RepeatFlyout" Placement="BottomEdgeAlignedLeft" Opening="OnRepeatOpening" />
+            </DropDownButton.Flyout>
+          </DropDownButton>
 
           <!-- Reminders (design: "Reminders"): the list, each with a remove button, then quick
                choices relative to the due (or start) date and a set time. Built on opening. -->
-          <TextBlock Grid.Row="2" Text="Reminders" VerticalAlignment="Center" />
-          <DropDownButton x:Name="RemindersButton" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+          <TextBlock Grid.Row="3" Text="Reminders" VerticalAlignment="Center" />
+          <DropDownButton x:Name="RemindersButton" Grid.Row="3" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                           AutomationProperties.Name="{x:Bind local:Bind.Prefix('Reminders: ', ViewModel.Detail.RemindersText), Mode=OneWay}"
                           IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
             <TextBlock Text="{x:Bind ViewModel.Detail.RemindersText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
@@ -180,8 +180,8 @@
           </DropDownButton>
 
           <!-- Priority: (1) none (2) low (3) medium (4) high, named, in their colors. -->
-          <TextBlock Grid.Row="3" Text="Priority" VerticalAlignment="Center" />
-          <ContentControl Grid.Row="3" Grid.Column="1" IsTabStop="False"
+          <TextBlock Grid.Row="4" Text="Priority" VerticalAlignment="Center" />
+          <ContentControl Grid.Row="4" Grid.Column="1" IsTabStop="False"
                           IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
           <StackPanel Orientation="Horizontal" Spacing="4">
             <RadioButton GroupName="Priority" Content="None" Tag="1" Style="{StaticResource PriorityRadioStyle}" BorderBrush="{ThemeResource PriorityNoneBrush}"
@@ -200,8 +200,8 @@
           </ContentControl>
 
           <!-- Categories: one line; the flyout checks off categories already in use, or adds new ones. -->
-          <TextBlock Grid.Row="4" Text="Categories" VerticalAlignment="Center" />
-          <DropDownButton x:Name="CategoriesButton" Grid.Row="4" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+          <TextBlock Grid.Row="5" Text="Categories" VerticalAlignment="Center" />
+          <DropDownButton x:Name="CategoriesButton" Grid.Row="5" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                           AutomationProperties.Name="{x:Bind local:Bind.Prefix('Categories: ', ViewModel.Detail.CategoriesText), Mode=OneWay}"
                           IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
             <TextBlock Text="{x:Bind ViewModel.Detail.CategoriesText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
