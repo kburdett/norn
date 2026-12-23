@@ -46,7 +46,8 @@ public sealed class CalDavClient : IDisposable
     private static readonly HttpMethod s_reportMethod = new("REPORT");
 
     private readonly HttpClient _http;
-    private readonly AuthenticationHeaderValue _authorization;
+    private readonly AuthenticationHeaderValue _basic;
+    private DigestAuthentication? _digest;
 
     /// <param name="serverUrl">The server URL the user entered.</param>
     /// <param name="credentials">The account login.</param>
@@ -63,7 +64,7 @@ public sealed class CalDavClient : IDisposable
 
         ServerUrl = serverUrl;
         Credentials = credentials;
-        _authorization = new AuthenticationHeaderValue(
+        _basic = new AuthenticationHeaderValue(
             "Basic",
             Convert.ToBase64String(Encoding.UTF8.GetBytes($"{credentials.UserName}:{credentials.Password}")));
         _http = new HttpClient(handler ?? CreateDefaultHandler(), disposeHandler: true)
@@ -103,7 +104,8 @@ public sealed class CalDavClient : IDisposable
         HttpMethod method, Uri url, string? body, int? depth, CancellationToken cancellationToken,
         string contentType = "application/xml", (string Name, string Value)? condition = null)
     {
-        for (int redirects = 0; ; redirects++)
+        int redirects = 0;
+        while (true)
         {
             bool sendCredentials = IsSameOrigin(url, ServerUrl);
             using HttpRequestMessage request = new(method, url);
@@ -111,7 +113,8 @@ public sealed class CalDavClient : IDisposable
             if (depth is { } d) request.Headers.Add("Depth", d.ToString(System.Globalization.CultureInfo.InvariantCulture));
             // ETags are sent back exactly as the server gave them (they're opaque quoted strings).
             if (condition is { } c) request.Headers.TryAddWithoutValidation(c.Name, c.Value);
-            if (sendCredentials) request.Headers.Authorization = _authorization;
+            DigestAuthentication? digest = _digest;
+            if (sendCredentials) request.Headers.Authorization = digest?.Authorize(method, url) ?? _basic;
 
             Log?.Invoke($"{method} {url}{(depth is null ? "" : $" (Depth {depth})")}{(sendCredentials ? "" : " [no credentials: other origin]")}");
 
@@ -131,9 +134,15 @@ public sealed class CalDavClient : IDisposable
 
             using (response)
             {
+                if (response.StatusCode == HttpStatusCode.Unauthorized && sendCredentials && IsNewChallenge(response, digest))
+                {
+                    Log?.Invoke("  401, signing in with Digest");
+                    continue;
+                }
+
                 if (IsRedirect(response.StatusCode) && response.Headers.Location is { } location)
                 {
-                    if (redirects >= MaxRedirects)
+                    if (redirects++ >= MaxRedirects)
                         throw new CalDavException($"Too many redirects, last from {url}.");
                     Uri next = location.IsAbsoluteUri ? location : new Uri(url, location);
                     if (url.Scheme == Uri.UriSchemeHttps && next.Scheme != Uri.UriSchemeHttps)
@@ -165,16 +174,22 @@ public sealed class CalDavClient : IDisposable
         }
     }
 
+    /// <summary>
+    /// Whether a refused request is worth repeating: the server wants Digest, and this request had
+    /// Basic or answered an earlier challenge, which may have expired (RFC 7616 3.3, <c>stale</c>).
+    /// </summary>
+    private bool IsNewChallenge(HttpResponseMessage response, DigestAuthentication? used)
+    {
+        if (DigestAuthentication.Answer(response.Headers.WwwAuthenticate, Credentials) is not { } answer) return false;
+        if (used is { IsFirstUse: true }) return false; // a fresh challenge, answered: the password is wrong
+        _digest = answer;
+        return true;
+    }
+
     public void Dispose() => _http.Dispose();
 
-    /// <summary>The handler Norn uses for CalDAV: no automatic redirects (each is checked), decompression, HTTP/2. Public so a caller can wrap it (e.g. to log requests).</summary>
-    public static SocketsHttpHandler CreateDefaultHandler() => new()
-    {
-        AllowAutoRedirect = false,
-        AutomaticDecompression = DecompressionMethods.All,
-        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-        UseCookies = false,
-    };
+    /// <summary>The handler Norn uses for CalDAV. Public so a caller can wrap it (e.g. to log requests).</summary>
+    public static HttpMessageHandler CreateDefaultHandler() => new CalDavHttpHandler();
 
     private static bool IsRedirect(HttpStatusCode status) => status is
         HttpStatusCode.MovedPermanently or HttpStatusCode.Found or

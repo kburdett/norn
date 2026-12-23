@@ -20,7 +20,7 @@ Add a task by typing it the way you'd say it. Norn shows what it understood befo
 
 ![Quick add, reading "Pick up seedlings sat 10am #Garden %Errands p3 !1h" as a date, category, priority, reminder and list](docs/images/quick-add.png)
 
-> **Status:** early, but usable every day. Norn is developed and used with Nextcloud. Other CalDAV servers should work but haven't been tested, and [reports are welcome](CONTRIBUTING.md#report-a-problem).
+> **Status:** early, but usable every day. Norn is developed and used with Nextcloud, and [tested with Baïkal, Radicale and Stalwart](docs/compatibility.md). Other CalDAV servers should work but haven't been tested, and [reports are welcome](CONTRIBUTING.md#report-a-problem).
 
 ## Install
 

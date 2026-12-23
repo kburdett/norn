@@ -48,6 +48,15 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
     /// <summary>Tokens the server no longer recognises (RFC 6578 valid-sync-token).</summary>
     public HashSet<string> ExpiredTokens { get; } = [];
 
+    /// <summary>
+    /// Answers a token it hasn't reached yet with "nothing changed" and the same token, as SabreDAV
+    /// and Stalwart do after being restored from a backup, instead of refusing it.
+    /// </summary>
+    public bool TrustsTokensAhead { get; set; }
+
+    /// <summary>The largest upload it takes. For more it sends 412, as Stalwart does, not 403 or 413.</summary>
+    public int? MaxBytes { get; set; }
+
     /// <summary>Most members per sync-collection response; more means a 507 and a follow-up.</summary>
     public int? TruncateAfter { get; set; }
 
@@ -174,6 +183,14 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
         if ((ifMatch is not null && (!exists || ifMatch != current.ETag)) || (ifNoneMatch == "*" && exists))
             return new HttpResponseMessage(HttpStatusCode.PreconditionFailed);
 
+        if (request.Method.Method == "PUT" && Encoding.UTF8.GetByteCount(body) > MaxBytes)
+        {
+            return new HttpResponseMessage(HttpStatusCode.PreconditionFailed)
+            {
+                Content = new StringContent($"""<D:error xmlns:D="DAV:" xmlns:A="urn:ietf:params:xml:ns:caldav"><A:max-resource-size>{MaxBytes}</A:max-resource-size></D:error>""", Encoding.UTF8, "application/xml"),
+            };
+        }
+
         switch (request.Method.Method)
         {
             case "PUT":
@@ -232,6 +249,8 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
         if (!SupportsSyncCollection) return new HttpResponseMessage(HttpStatusCode.Forbidden);
 
         string token = SyncTokenElement().Match(body).Groups["token"].Value;
+        if (TrustsTokensAhead && token.StartsWith("http://sabre.io/ns/sync/", StringComparison.Ordinal) && !TryParseToken(token, out _))
+            return MultiStatus(new XElement(s_d + "sync-token", token));
         int since = 0;
         if (token.Length > 0 && (ExpiredTokens.Contains(token) || !TryParseToken(token, out since)))
         {

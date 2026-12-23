@@ -6,3 +6,6 @@
 
 *.png binary
 *.jpg binary
+
+# Run inside Linux containers, where a CRLF breaks them.
+tests/compat/** text eol=lf

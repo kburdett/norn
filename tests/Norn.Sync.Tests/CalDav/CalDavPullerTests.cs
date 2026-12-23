@@ -128,6 +128,24 @@ public sealed class CalDavPullerTests : IDisposable
     }
 
     [Fact]
+    public async Task AServerRestoredFromABackupIsListedInFull()
+    {
+        _server.TrustsTokensAhead = true;
+        _server.Put("a", "Before");
+        _server.Put("b", "B");
+        await Pull();
+        _store.ApplyPull(List.Id, [], [], new CollectionSyncState(FakeCalendar.Token(99), null)); // from before the restore
+
+        _server.Put("a", "After");
+        _server.Delete("b");
+        PullReport report = await Pull();
+
+        Assert.Equal(PullMethod.FullSync, report.Method);
+        Assert.Equal(["After"], Summaries);
+        Assert.Equal(_server.CurrentToken, List.SyncToken); // so the next pull is an ordinary one
+    }
+
+    [Fact]
     public async Task FollowsTruncatedChangeLists()
     {
         foreach (string? name in new[] { "a", "b", "c", "d", "e" }) _server.Put(name, name.ToUpperInvariant());
