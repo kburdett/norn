@@ -195,6 +195,9 @@ file_header_template = unset
 #### Analyzer severities ####
 # Rules lowered from their default go here, each with a one-line reason.
 
+# IDE1006 (naming rules, e.g. s_ on static fields): the build ignores the severities of the naming rules above without this.
+dotnet_diagnostic.IDE1006.severity = warning
+
 # MA0006 (use string.Equals): C#'s == on strings is already ordinal, so this only adds noise (120+ sites).
 dotnet_diagnostic.MA0006.severity = suggestion
 # MA0048 (file name must match type name): Norn keeps small records and enums beside the type that uses them.
