@@ -97,6 +97,54 @@ public sealed class PimStoreUndoTests : IDisposable
     }
 
     [Fact]
+    public void UndoingAMoveAlreadyOnTheServerMovesTheTaskBack()
+    {
+        IReadOnlyList<ItemSnapshot> before = _store.Snapshot(Get("parent").Id, withSubtasks: true);
+        _store.MoveTask(Get("parent").Id, _other.Id);
+        foreach (OutboxEntry change in _store.GetPendingChanges(_other.Id, s_now))
+        {
+            Assert.True(_store.CompleteMoveUpload(change, "\"2\""));
+            _store.CompletePush(change, "\"2\"", serverIcs: null);
+        }
+        Assert.Empty(_store.GetOutbox()); // the move is done
+
+        _store.UndoMove(before);
+
+        Assert.All(["parent", "child"], uid => Assert.Equal((_list.Id, $"/cal/tasks/{uid}.ics"), (Get(uid).CalendarId, Get(uid).Href)));
+        Assert.All(_store.GetPendingChanges(_list.Id, s_now), change =>
+        {
+            OutboxOperation.Move move = Assert.IsType<OutboxOperation.Move>(change.Operation);
+            Assert.StartsWith("/cal/other/", move.SourceHref, StringComparison.Ordinal);
+            Assert.Equal("\"2\"", move.BaseETag);
+        });
+    }
+
+    [Fact]
+    public void AMoveHalfwayToTheServerCantBeUndoneUntilItsFinished()
+    {
+        IReadOnlyList<ItemSnapshot> before = _store.Snapshot(Get("child").Id, withSubtasks: false);
+        _store.MoveTask(Get("child").Id, _other.Id);
+        _store.CompleteMoveUpload(_store.GetPendingChanges(_other.Id, s_now).Single(), "\"2\"");
+
+        Assert.Throws<StoreRefusalException>(() => _store.UndoMove(before));
+        Assert.Equal(_other.Id, Get("child").CalendarId);
+    }
+
+    [Fact]
+    public void UndoingSkipsTasksThatAreGone()
+    {
+        IReadOnlyList<ItemSnapshot> before = _store.Snapshot(Get("child").Id, withSubtasks: false);
+        _store.DeleteTask(Get("child").Id);
+        _store.CompleteDelete(_store.GetPendingChanges(_list.Id, s_now).Single());
+
+        _store.RestoreEdits(before, s_now);
+        _store.UndoMove(before);
+
+        Assert.Empty(_store.FindItemsByUid("child"));
+        Assert.Empty(_store.GetOutbox());
+    }
+
+    [Fact]
     public void RestoringTheSameTextAgainDoesNothing()
     {
         IReadOnlyList<ItemSnapshot> before = _store.Snapshot(Get("parent").Id, withSubtasks: false);

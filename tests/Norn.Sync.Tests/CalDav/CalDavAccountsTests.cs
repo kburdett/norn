@@ -96,6 +96,80 @@ public sealed class CalDavAccountsTests : IDisposable
     }
 
     [Fact]
+    public async Task TestingAConnectionFindsTheListsAndStoresNothing()
+    {
+        CalDavDiscoveryResult found = await CalDavAccounts.TestAsync(new Uri(Server), "norn", Password, Nextcloud(), Token);
+
+        Assert.Equal(["Personal", "Tasks"], found.Calendars.Select(c => c.DisplayName).Order());
+        Assert.Empty(_store.GetAccounts());
+        Assert.Empty(_credentials.Saved);
+    }
+
+    [Fact]
+    public async Task TestingWithAWrongPasswordFails()
+    {
+        FakeDavServer server = new FakeDavServer().Status("PROPFIND", $"{Server}/.well-known/caldav", HttpStatusCode.Unauthorized);
+
+        CalDavException ex = await Assert.ThrowsAsync<CalDavException>(() => CalDavAccounts.TestAsync(new Uri(Server), "norn", Password, server, Token));
+
+        Assert.DoesNotContain(Password, ex.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ConnectingUsesTheSavedPassword()
+    {
+        StoredAccount account = await CalDavAccounts.AddAsync(new StoreWriter(_store), _credentials, new Uri(Server), "norn", Password, Nextcloud(), Token);
+
+        string? sent = null;
+        FakeDavServer server = new FakeDavServer().On("PROPFIND", Server + "/", request =>
+        {
+            sent = request.Headers.Authorization?.Parameter;
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+        using CalDavClient client = CalDavAccounts.Connect(account, _credentials, server);
+        await Assert.ThrowsAsync<CalDavException>(() => CalDavCalendarSync.GetStateAsync(client, new Uri(Server), Token)); // the 404
+
+        Assert.Equal($"norn:{Password}", Encoding.UTF8.GetString(Convert.FromBase64String(sent!)));
+    }
+
+    [Fact]
+    public async Task RediscoveringPicksUpNewListsAndNewNames()
+    {
+        StoredAccount account = _store.UpsertAccount(new Uri(Server), "norn", null, null);
+        _store.UpsertCollection(account.Id, "/remote.php/dav/calendars/norn/tasks/", "Old name", null, true, false, false);
+        using CalDavClient client = new(new Uri(Server), new CalDavCredentials("norn", "pw"), Nextcloud());
+
+        await CalDavAccounts.SyncAsync(client, new StoreWriter(_store), account, new SyncOptions(Push: false, Pull: false, Rediscover: true), cancellationToken: Token);
+
+        Assert.Equal(["Personal", "Tasks"], _store.GetCalendars(account.Id).Select(c => c.DisplayName).Order());
+    }
+
+    [Fact]
+    public async Task AFullSyncListsEverythingAgainAndRetriesWhatFailed()
+    {
+        FakeCalendar server = new();
+        server.Put("a", "A");
+        StoredAccount account = _store.UpsertAccount(new Uri(FakeCalendar.Origin), "norn", null, null);
+        StoredCalendar tasks = _store.UpsertCollection(account.Id, FakeCalendar.Path, "Tasks", null, true, false, false);
+        using CalDavClient client = new(new Uri(FakeCalendar.Origin), new CalDavCredentials("norn", "pw"), server);
+        StoreWriter writer = new(_store);
+        ManualClock clock = new(new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero));
+        _store.RecordLocalCreate(tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", clock.GetUtcNow()));
+        server.FailNext("PUT", HttpStatusCode.ServiceUnavailable);
+        AccountSyncReport first = await CalDavAccounts.SyncAsync(client, writer, account, new SyncOptions(), clock, Token);
+        Assert.Equal(1, first.Lists.Single().Push!.Failed);
+
+        // Moments later: an ordinary sync still waits, and only asks what changed.
+        AccountSyncReport waiting = await CalDavAccounts.SyncAsync(client, writer, account, new SyncOptions(), clock, Token);
+        Assert.Equal((0, 0), (waiting.Lists.Single().Push!.Pushed, waiting.Lists.Single().Pull!.Listed));
+
+        AccountSyncReport full = await CalDavAccounts.SyncAsync(client, writer, account, new SyncOptions { Full = true, RetryFailedNow = true }, clock, Token);
+        Assert.Equal((1, 2), (full.Lists.Single().Push!.Pushed, full.Lists.Single().Pull!.Listed));
+        Assert.True(server.Has("new"));
+        Assert.Equal(["A", "Pay water bill"], _store.GetTasks().Select(t => t.Summary).Order());
+    }
+
+    [Fact]
     public void ConnectingWithoutASavedPasswordSaysSo()
     {
         StoredAccount account = _store.UpsertAccount(new Uri(Server), "norn", null, null);

@@ -252,6 +252,43 @@ public sealed class WriteToolsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task WontUndoAChangeToATaskDeletedSince()
+    {
+        await _session.ResultAsync("update_task", """{"uid":"milk","title":"Buy oat milk"}""");
+        Store.DeleteTask(Store.FindItemsByUid("milk").Single().Id);
+        Assert.Equal("“Buy oat milk” has been deleted since, so this can't be undone.",
+            Assert.Throws<StoreRefusalException>(() => Store.UndoAgentActivity(Latest().Id, s_later)).Message);
+        Assert.Null(Latest().UndoneAt);
+    }
+
+    [Fact]
+    public async Task UndoingAnAddedTaskThatIsAlreadyGoneIsFine()
+    {
+        string uid = (await _session.ResultAsync("create_task", """{"title":"Book dentist"}""")).GetProperty("task").GetProperty("uid").GetString()!;
+        Store.DeleteTask(Store.FindItemsByUid(uid).Single().Id);
+        Store.UndoAgentActivity(Latest().Id, s_later);
+        Assert.NotNull(Latest().UndoneAt);
+    }
+
+    [Fact]
+    public void KeepsTheLatest500Changes()
+    {
+        long first = Record();
+        for (int i = 1; i < PimStore.AgentActivityKept; i++) Record();
+        Assert.Equal(PimStore.AgentActivityKept, Store.GetAgentActivity(int.MaxValue).Count);
+
+        long last = Record();
+
+        IReadOnlyList<AgentActivity> kept = Store.GetAgentActivity(int.MaxValue);
+        Assert.Equal((500, last), (kept.Count, kept[0].Id));
+        Assert.DoesNotContain(kept, a => a.Id == first);
+        Assert.Equal("That change is no longer in the activity list.",
+            Assert.Throws<StoreRefusalException>(() => Store.UndoAgentActivity(first, s_later)).Message);
+
+        long Record() => Store.RecordAgentActivity("Test Agent", "update_task", "{}", "Changed", AgentUndo.RestoreEdits, [], [], HuginnSession.Now);
+    }
+
+    [Fact]
     public async Task UndoesOnlyOnce()
     {
         await _session.ResultAsync("update_task", """{"uid":"milk","title":"Buy oat milk"}""");

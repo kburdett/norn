@@ -166,6 +166,32 @@ public class TaskRecurrenceTests
     }
 
     [Fact]
+    public void TheLastWeekdayOfTheMonthAdvancesToTheNextMonths()
+    {
+        string task = Task("DUE;VALUE=DATE:20261130", "RRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1");
+        string december = Complete(task).Ics;
+        Assert.Equal("DUE;VALUE=DATE:20261231", Line(december, "DUE")); // a Thursday
+        Assert.Equal("DUE;VALUE=DATE:20270129", Line(Complete(december).Ics, "DUE")); // a Friday; the 31st is a Sunday
+    }
+
+    [Fact]
+    public void CompletingASeriesLeavesItsChangedOccurrencesAlone()
+    {
+        string task = Task("DTSTART;VALUE=DATE:20261130", "DUE;VALUE=DATE:20261130", "RRULE:FREQ=WEEKLY")
+            .Replace("END:VCALENDAR", string.Join("\r\n", "BEGIN:VTODO", "UID:t@norn.invalid", "DTSTAMP:20261127T200000Z",
+                "RECURRENCE-ID;VALUE=DATE:20261214", "SUMMARY:Moved one", "DUE;VALUE=DATE:20261215", "END:VTODO", "END:VCALENDAR"), StringComparison.Ordinal);
+
+        TaskCompletion done = Complete(task);
+
+        Assert.Equal(CompletionOutcome.Advanced, done.Outcome);
+        Assert.Equal("2026-12-07", IcsItemParser.Parse(done.Ics).Task!.Due!.Value);
+        Assert.Contains("RECURRENCE-ID;VALUE=DATE:20261214", done.Ics, StringComparison.Ordinal);
+        Assert.Contains("SUMMARY:Moved one", done.Ics, StringComparison.Ordinal);
+        Assert.Contains("DUE;VALUE=DATE:20261215", done.Ics, StringComparison.Ordinal);
+        Assert.DoesNotContain("COMPLETED:", done.Ics, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void WithoutADueDateTheStartDateIsTheAnchor()
     {
         TaskCompletion done = Complete(Task("DTSTART;VALUE=DATE:20261130", "RRULE:FREQ=WEEKLY"));

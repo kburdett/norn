@@ -58,6 +58,32 @@ public sealed class CalDavClientErrorTests
     }
 
     [Fact]
+    public async Task AServerThatCantBeReachedIsNamedWithTheReason()
+    {
+        HttpRequestException cause = new("No such host is known.");
+        FakeDavServer server = new FakeDavServer().On("PROPFIND", ListUrl, _ => throw cause);
+        using CalDavClient client = new(new Uri(Server), new CalDavCredentials("norn", "a-secret"), server);
+
+        CalDavException ex = await Assert.ThrowsAsync<CalDavException>(
+            () => CalDavCalendarSync.GetStateAsync(client, new Uri(ListUrl), TestContext.Current.CancellationToken));
+
+        Assert.Equal($"Couldn't reach {Server}: No such host is known.", ex.Message); // not the path, which names the user
+        Assert.Same(cause, ex.InnerException);
+    }
+
+    [Fact]
+    public async Task AServerThatNeverAnswersTimesOut()
+    {
+        FakeDavServer server = new FakeDavServer().On("PROPFIND", ListUrl, _ => throw new TaskCanceledException("Timed out."));
+        using CalDavClient client = new(new Uri(Server), new CalDavCredentials("norn", "a-secret"), server);
+
+        CalDavException ex = await Assert.ThrowsAsync<CalDavException>(
+            () => CalDavCalendarSync.GetStateAsync(client, new Uri(ListUrl), TestContext.Current.CancellationToken));
+
+        Assert.Equal($"{Server} didn't respond within 60 seconds.", ex.Message);
+    }
+
+    [Fact]
     public async Task CancellingWhileReadingTheBodyStillCancels()
     {
         using CancellationTokenSource cancel = new();

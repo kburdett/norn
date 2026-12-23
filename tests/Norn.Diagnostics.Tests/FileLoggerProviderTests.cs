@@ -139,6 +139,35 @@ public sealed class FileLoggerProviderTests : IDisposable
     }
 
     [Fact]
+    public void AFileInUseLosesItsLinesAndIsWrittenAgainOnceFree()
+    {
+        Directory.CreateDirectory(_folder);
+        string path = Path.Combine(_folder, "norn-20261220.log");
+        using (FileStream held = new(path, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+        {
+            using FileLoggerProvider locked = NewProvider();
+            locked.CreateLogger("Norn").LogInformation("while locked");
+        }
+
+        using (FileLoggerProvider free = NewProvider()) free.CreateLogger("Norn").LogInformation("once free");
+
+        string text = Read("norn-20261220.log");
+        Assert.Contains("once free", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("while locked", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(LogLevel.Trace, "TRC")]
+    [InlineData(LogLevel.Debug, "DBG")]
+    [InlineData(LogLevel.Warning, "WRN")]
+    [InlineData(LogLevel.Critical, "CRT")]
+    public void EachLevelHasItsOwnMark(LogLevel level, string mark)
+    {
+        using (FileLoggerProvider provider = NewProvider()) provider.CreateLogger("Norn").Log(level, "x");
+        Assert.Contains($" {mark} Norn: x", Read("norn-20261220.log"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void WritesEverythingQueuedBeforeDispose()
     {
         using (FileLoggerProvider provider = NewProvider())

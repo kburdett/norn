@@ -111,6 +111,32 @@ public sealed class HuginnLoggingTests
     }
 
     [Fact]
+    public void AFailedSessionOrStopIsLoggedWithoutItsMessage()
+    {
+        CapturingLogger log = new();
+        log.SessionFailed(3, new FormatException("Bad line in “Buy milk”", new InvalidDataException("uid milk")));
+        log.StopFailed(new InvalidOperationException("“Zanzibar dentist” is open"));
+
+        Assert.Equal(2, log.Messages.Count);
+        Assert.StartsWith("Agent session 3 failed: System.FormatException -> System.IO.InvalidDataException (0x", log.Messages[0], StringComparison.Ordinal);
+        Assert.StartsWith("Huginn had an error while stopping: System.InvalidOperationException (0x", log.Messages[1], StringComparison.Ordinal);
+        AssertNoContent(log);
+    }
+
+    [Fact]
+    public async Task ADeclinedChangeIsLoggedWithoutWhatItWas()
+    {
+        CapturingLogger log = new();
+        FakeConfirmer confirmer = new() { Answer = (_, _) => Task.FromResult(false) };
+        await using HuginnSession session = await HuginnSession.StartAsync(writable: true, confirmer, log);
+
+        await session.ErrorAsync("delete_tasks", """{"uids":["milk"]}""");
+
+        Assert.Contains("Agent call to delete_tasks not allowed by the user", log.Messages);
+        AssertNoContent(log);
+    }
+
+    [Fact]
     public void ReadsTellRefusalsFromFailuresToo()
     {
         CapturingLogger refusals = new();
