@@ -86,7 +86,7 @@ public sealed record StoredTask(
     public string? CompletedUtc { get; init; }
 
     /// <summary>Not completed or cancelled.</summary>
-    public bool IsOpen => Status is not ("COMPLETED" or "CANCELLED");
+    public bool IsOpen => Norn.Core.Tasks.TodoStatus.IsOpen(Status);
 
     /// <summary>
     /// Open, or completed early by another app: smart lists, categories and counts show both, so

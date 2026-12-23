@@ -35,6 +35,12 @@ public sealed record TaskFields(
     IReadOnlyList<string> Categories,
     long? SortOrder)
 {
+    /// <summary>Not completed or cancelled.</summary>
+    public bool IsOpen => Tasks.TodoStatus.IsOpen(Status);
+
+    /// <summary>Open, or ended early by another app (see <see cref="SeriesCompletedEarly"/>): still something to do.</summary>
+    public bool NeedsDoing => IsOpen || SeriesCompletedEarly;
+
     /// <summary>
     /// A repeating task marked completed while its rule still has dates left: what another app
     /// (usually Thunderbird) leaves when it ends the whole series (see <see cref="TaskEdits.IsSeriesCompletedEarly"/>).
