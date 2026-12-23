@@ -6,7 +6,7 @@ namespace Norn.App.Services;
 
 /// <summary>
 /// Account passwords in Windows Credential Manager (Control Panel > Credential Manager > Web
-/// Credentials), per user. Works without package identity (ADR 0005).
+/// Credentials), per user. Works without package identity.
 /// </summary>
 internal sealed class WindowsCredentialStore : ICredentialStore
 {

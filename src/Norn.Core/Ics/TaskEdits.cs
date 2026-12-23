@@ -7,7 +7,7 @@ using TodoStatus = Norn.Core.Tasks.TodoStatus;
 namespace Norn.Core.Ics;
 
 /// <summary>
-/// The edits Norn makes to a task's iCalendar text (ADR 0003: through Ical.Net's model). Each
+/// The edits Norn makes to a task's iCalendar text (design: "Ical.Net": through its model). Each
 /// takes the item's current text and returns the new text. Every edit bumps SEQUENCE and sets
 /// DTSTAMP and LAST-MODIFIED; nothing else changes unless the edit says so.
 /// </summary>

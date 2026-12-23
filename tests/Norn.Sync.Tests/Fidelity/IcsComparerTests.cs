@@ -1,7 +1,7 @@
 namespace Norn.Sync.Tests.Fidelity;
 
 /// <summary>
-/// The comparer is the safety net for ADR 0003, so it gets its own tests: it must ignore what
+/// The comparer is the safety net for using Ical.Net to write edits, so it gets its own tests: it must ignore what
 /// RFC 5545 treats as equivalent, and catch everything else.
 /// </summary>
 public class IcsComparerTests

@@ -96,8 +96,8 @@ public sealed partial class Sidebar : UserControl
     // ---- Entries ----
 
     /// <summary>
-    /// The sidebar (design: "smart lists, then the CalDAV task lists grouped by account, then
-    /// categories"). Built in code rather than bound, because NavigationView mixes headers and
+    /// The sidebar (design: "UI and UX"): smart lists, then task lists by account, then
+    /// categories. Built in code rather than bound, because NavigationView mixes headers and
     /// items. The window then selects the view it shows.
     /// </summary>
     public void Rebuild()

@@ -24,14 +24,14 @@ updates:
       minor-and-patch:
         patterns:
           - "*"
-        # Always its own PR: pinned, and an upgrade is a deliberate decision (ADR 0003).
+        # Always its own PR: pinned, and an upgrade is a deliberate decision (design: "Ical.Net").
         exclude-patterns:
           - Ical.Net
         update-types:
           - minor
           - patch
 
-  # global.json only: for a new .NET version, update the target frameworks on its branch (ADR 0004).
+  # global.json only: for a new .NET version, update the target frameworks on its branch (docs/architecture.md, ".NET version").
   - package-ecosystem: dotnet-sdk
     directory: /
     schedule:

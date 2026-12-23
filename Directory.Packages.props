@@ -4,7 +4,7 @@
   </PropertyGroup>
 
   <ItemGroup Label="iCalendar">
-    <!-- Pinned (ADR 0003). An upgrade must pass the fidelity tests, including the Native AOT
+    <!-- Pinned (design: "Ical.Net"). An upgrade must pass the fidelity tests, including the Native AOT
          run (tests/Norn.Tests.Aot), before it merges. -->
     <PackageVersion Include="Ical.Net" Version="5.2.4" />
   </ItemGroup>
@@ -35,7 +35,7 @@
   </ItemGroup>
 
   <ItemGroup Label="Huginn">
-    <!-- Core only: no generic host or DI. Native AOT-clean; see spikes/McpAot. -->
+    <!-- Core only: no generic host or DI. Works under Native AOT as is. -->
     <PackageVersion Include="ModelContextProtocol.Core" Version="2.5.0" />
   </ItemGroup>
 

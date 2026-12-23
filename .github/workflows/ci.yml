@@ -65,8 +65,8 @@ jobs:
 
   tests-aot:
     # Every test, compiled and run as Native AOT: how Norn ships, and where trimming breaks
-    # things (ADR 0003: Ical.Net; also SQLite, XML, HTTP). Then the app itself: a WinUI app can
-    # build cleanly and still crash at startup under AOT (spikes/WinUiAotCheck), so launch it.
+    # things (design: "Ical.Net"; also SQLite, XML, HTTP). Then the app itself: a WinUI app can
+    # build cleanly and still crash at startup under AOT (design: "Native AOT and WinUI 3"), so launch it.
     name: Native AOT (tests and app)
     runs-on: windows-latest
     steps:
