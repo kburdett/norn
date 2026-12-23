@@ -176,18 +176,24 @@ public sealed class HuginnTests
         await pipe.ConnectAsync(TestContext.Current.CancellationToken);
         await session.Huginn.StopAsync().WaitAsync(s_failAfter, TestContext.Current.CancellationToken);
 
-        // Huginn closed its side: the end of the stream, or on Linux (where a pipe is a socket) perhaps a reset.
-        int read;
-        try
-        {
-            read = await pipe.ReadAsync(new byte[1], TestContext.Current.CancellationToken).AsTask().WaitAsync(s_failAfter, TestContext.Current.CancellationToken);
-        }
-        catch (IOException) when (!OperatingSystem.IsWindows())
-        {
-            read = 0;
-        }
-        Assert.Equal(0, read);
+        await AssertDisconnectedAsync(pipe);
         await session.Client.Completion.WaitAsync(s_failAfter, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task AClientThatConnectsAsItStopsIsDisconnected()
+    {
+        await using HuginnSession session = await HuginnSession.StartAsync();
+        await session.Huginn.StopAsync().WaitAsync(s_failAfter, TestContext.Current.CancellationToken);
+        for (int i = 0; i < 100; i++)
+        {
+            session.Huginn.Start();
+            await using NamedPipeClientStream pipe = new(".", session.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            await pipe.ConnectAsync(TestContext.Current.CancellationToken);
+            Thread.SpinWait(i); // a little later each time, so the stop meets the connection at every stage
+            await session.Huginn.StopAsync().WaitAsync(s_failAfter, TestContext.Current.CancellationToken);
+            await AssertDisconnectedAsync(pipe);
+        }
     }
 
     [Fact]
@@ -252,5 +258,20 @@ public sealed class HuginnTests
         Assert.NotEqual(a, HuginnPipe.NameFor(Path.Combine(Path.GetTempPath(), "b", "pim.db")));
         Assert.StartsWith("Norn-Huginn-", a, StringComparison.Ordinal);
         Assert.Equal("Norn-Huginn-".Length + 32, a.Length);
+    }
+
+    /// <summary>Huginn closed its side: the end of the stream, or on Linux (where a pipe is a socket) perhaps a reset.</summary>
+    private static async Task AssertDisconnectedAsync(NamedPipeClientStream pipe)
+    {
+        int read;
+        try
+        {
+            read = await pipe.ReadAsync(new byte[1], TestContext.Current.CancellationToken).AsTask().WaitAsync(s_failAfter, TestContext.Current.CancellationToken);
+        }
+        catch (IOException) when (!OperatingSystem.IsWindows())
+        {
+            read = 0;
+        }
+        Assert.Equal(0, read);
     }
 }

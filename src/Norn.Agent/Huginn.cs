@@ -200,7 +200,13 @@ public sealed class Huginn : IAsyncDisposable
                         _logger.AcceptFailed(e);
                         continue;
                     }
-                    StartSession(pipe);
+                    if (!StartSession(pipe))
+                    {
+                        // The stop closed it, but perhaps while the client was being accepted: on Linux,
+                        // .NET then leaves the client's socket open unless the pipe is closed again.
+                        await pipe.DisposeAsync().ConfigureAwait(false);
+                        return;
+                    }
                 }
             }
             catch (Exception e)
@@ -273,14 +279,15 @@ public sealed class Huginn : IAsyncDisposable
             }
         }
 
-        /// <summary>Serves a connected client, unless a stop got in first (which closed the pipe).</summary>
-        private void StartSession(NamedPipeServerStream pipe)
+        /// <summary>Serves a connected client, unless a stop got in first.</summary>
+        /// <returns>False if it did: the pipe is then the caller's to close.</returns>
+        private bool StartSession(NamedPipeServerStream pipe)
         {
             Task run;
             lock (_gate)
             {
                 // Checked with the lock held, so a stop sees every session there will ever be.
-                if (_stopping.IsCancellationRequested) return;
+                if (_stopping.IsCancellationRequested) return false;
                 _waiting = null;
                 int session = Interlocked.Increment(ref owner._sessionCount);
                 run = Task.Run(() => RunSessionAsync(pipe, session, _stopping.Token), CancellationToken.None);
@@ -290,6 +297,7 @@ public sealed class Huginn : IAsyncDisposable
             {
                 lock (_gate) _sessions.Remove(t);
             }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            return true;
         }
 
         /// <summary>Serves one client until it leaves or the run stops. Never fails.</summary>
