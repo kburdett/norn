@@ -33,8 +33,19 @@ public sealed record ItemState(long Id, string Href, string? ETag, string LocalS
     public bool HasLocalChanges => LocalState != LocalStates.Clean;
 }
 
-/// <summary>A server copy of an item to store.</summary>
-public sealed record ItemFromServer(string Href, string ETag, string RawIcs);
+/// <summary>
+/// A server copy of an item to store. It's parsed when it's made: make it before taking a turn at
+/// the store (see <see cref="StoreWriter"/>), so that edits don't wait for the parsing.
+/// </summary>
+public sealed record ItemFromServer(string Href, string ETag, string RawIcs)
+{
+    private readonly (ParsedItem? Item, string? Error) _read = PimStore.TryParse(RawIcs);
+
+    internal ParsedItem? Parsed => _read.Item;
+
+    /// <summary>Why it can't be read, if it can't.</summary>
+    internal string? ParseError => _read.Error;
+}
 
 /// <summary>A collection's sync state after a pull.</summary>
 public sealed record CollectionSyncState(string? SyncToken, string? CTag);
@@ -302,6 +313,17 @@ public sealed partial class PimStore : IDisposable
         string now = Now();
 
         using StoreTransaction transaction = BeginTransaction();
+        using TaskWriter tasks = new(_connection, transaction.Sqlite);
+        using SqliteCommand upsert = Command("""
+            INSERT INTO items (collection_id, href, etag, uid, component, raw_ics, local_state, parse_error, server_modified)
+            VALUES ($collection, $href, $etag, $uid, $component, $raw, 'clean', $error, $now)
+            ON CONFLICT (collection_id, href) DO UPDATE SET
+                etag = excluded.etag, uid = excluded.uid, component = excluded.component,
+                raw_ics = excluded.raw_ics, parse_error = excluded.parse_error,
+                server_modified = excluded.server_modified
+            RETURNING id
+            """);
+        upsert.Transaction = transaction.Sqlite;
         foreach (ItemFromServer item in changed)
         {
             existing.TryGetValue(item.Href, out ItemState? current);
@@ -311,32 +333,20 @@ public sealed partial class PimStore : IDisposable
                 continue;
             }
 
-            (ParsedItem? parsed, string? parseError) = TryParse(item.RawIcs);
-            if (parseError is not null) parseErrors++;
-
-            long itemId;
-            using (SqliteCommand upsert = Command("""
-                INSERT INTO items (collection_id, href, etag, uid, component, raw_ics, local_state, parse_error, server_modified)
-                VALUES ($collection, $href, $etag, $uid, $component, $raw, 'clean', $error, $now)
-                ON CONFLICT (collection_id, href) DO UPDATE SET
-                    etag = excluded.etag, uid = excluded.uid, component = excluded.component,
-                    raw_ics = excluded.raw_ics, parse_error = excluded.parse_error,
-                    server_modified = excluded.server_modified
-                RETURNING id
-                """,
+            if (item.ParseError is not null) parseErrors++;
+            SetParameters(upsert,
                 ("$collection", collectionId), ("$href", item.Href), ("$etag", item.ETag),
-                ("$uid", parsed?.Uid), ("$component", parsed?.Component), ("$raw", item.RawIcs),
-                ("$error", parseError), ("$now", now)))
-            {
-                upsert.Transaction = transaction.Sqlite;
-                itemId = (long)upsert.ExecuteScalar()!;
-            }
+                ("$uid", item.Parsed?.Uid), ("$component", item.Parsed?.Component), ("$raw", item.RawIcs),
+                ("$error", item.ParseError), ("$now", now));
+            long itemId = (long)upsert.ExecuteScalar()!;
 
-            WriteTask(transaction, itemId, parsed?.Task);
+            tasks.Write(itemId, item.Parsed?.Task);
             if (current is null) added++;
             else updated++;
         }
 
+        using SqliteCommand delete = Command("DELETE FROM items WHERE id = $id");
+        delete.Transaction = transaction.Sqlite;
         foreach (string href in deletedHrefs)
         {
             if (!existing.TryGetValue(href, out ItemState? current)) continue;
@@ -345,8 +355,7 @@ public sealed partial class PimStore : IDisposable
                 skipped++;
                 continue;
             }
-            using SqliteCommand delete = Command("DELETE FROM items WHERE id = $id", ("$id", current.Id));
-            delete.Transaction = transaction.Sqlite;
+            SetParameters(delete, ("$id", current.Id));
             deleted += delete.ExecuteNonQuery();
         }
 
@@ -522,7 +531,7 @@ public sealed partial class PimStore : IDisposable
     public void Dispose() => _connection.Dispose();
 
     /// <summary>The server's text, parsed, or why it can't be read.</summary>
-    private static (ParsedItem? Parsed, string? Error) TryParse(string rawIcs)
+    internal static (ParsedItem? Parsed, string? Error) TryParse(string rawIcs)
     {
         try
         {
@@ -534,49 +543,11 @@ public sealed partial class PimStore : IDisposable
         }
     }
 
+    /// <summary>Stores what one item says of its task (null: it isn't one Norn can read). For many, use one <see cref="TaskWriter"/>.</summary>
     private void WriteTask(StoreTransaction transaction, long itemId, TaskFields? task)
     {
-        if (task is null)
-        {
-            using SqliteCommand delete = Command("DELETE FROM tasks WHERE item_id = $id", ("$id", itemId));
-            delete.Transaction = transaction.Sqlite;
-            delete.ExecuteNonQuery();
-            WriteAlarms(_connection, transaction.Sqlite, itemId, []);
-            return;
-        }
-        WriteAlarms(_connection, transaction.Sqlite, itemId, task.Alarms);
-
-        // An upsert, not INSERT OR REPLACE: REPLACE deletes without firing DELETE triggers, which
-        // would leave stale entries in the full-text index (tasks_fts).
-        using SqliteCommand command = Command("""
-            INSERT INTO tasks (item_id, summary, description, status, priority,
-                due, due_tzid, due_utc, dtstart, dtstart_tzid, dtstart_utc,
-                completed_utc, percent_complete, parent_uid, rrule, categories, sort_order, completed_early,
-                geo_lat, geo_lon, location)
-            VALUES ($id, $summary, $description, $status, $priority,
-                $due, $dueTz, $dueUtc, $start, $startTz, $startUtc,
-                $completed, $percent, $parent, $rrule, $categories, $sort, $early,
-                $lat, $lon, $location)
-            ON CONFLICT (item_id) DO UPDATE SET
-                summary = excluded.summary, description = excluded.description, status = excluded.status,
-                priority = excluded.priority, due = excluded.due, due_tzid = excluded.due_tzid, due_utc = excluded.due_utc,
-                dtstart = excluded.dtstart, dtstart_tzid = excluded.dtstart_tzid, dtstart_utc = excluded.dtstart_utc,
-                completed_utc = excluded.completed_utc, percent_complete = excluded.percent_complete,
-                parent_uid = excluded.parent_uid, rrule = excluded.rrule, categories = excluded.categories,
-                sort_order = excluded.sort_order, completed_early = excluded.completed_early,
-                geo_lat = excluded.geo_lat, geo_lon = excluded.geo_lon, location = excluded.location
-            """,
-            ("$id", itemId), ("$summary", task.Summary), ("$description", task.Description),
-            ("$status", task.Status), ("$priority", task.Priority),
-            ("$due", task.Due?.Value), ("$dueTz", task.Due?.TzId), ("$dueUtc", task.Due?.Utc),
-            ("$start", task.Start?.Value), ("$startTz", task.Start?.TzId), ("$startUtc", task.Start?.Utc),
-            ("$completed", task.CompletedUtc), ("$percent", task.PercentComplete), ("$parent", task.ParentUid),
-            ("$rrule", task.RecurrenceRule),
-            ("$categories", task.Categories.Count == 0 ? null : string.Join('\n', task.Categories)),
-            ("$sort", task.SortOrder), ("$early", task.SeriesCompletedEarly ? 1 : 0),
-            ("$lat", task.Geo?.Latitude), ("$lon", task.Geo?.Longitude), ("$location", task.Location));
-        command.Transaction = transaction.Sqlite;
-        command.ExecuteNonQuery();
+        using TaskWriter writer = new(_connection, transaction.Sqlite);
+        writer.Write(itemId, task);
     }
 
     /// <returns>The version it started from, or null if there was nothing to do.</returns>
@@ -608,47 +579,13 @@ public sealed partial class PimStore : IDisposable
         return version < Migrations.All.Count ? version : null;
     }
 
-    /// <summary>Replaces an item's stored reminders.</summary>
-    private static void WriteAlarms(SqliteConnection connection, SqliteTransaction transaction, long itemId, IReadOnlyList<TaskAlarm> alarms)
-    {
-        using (SqliteCommand delete = connection.CreateCommand())
-        {
-            delete.Transaction = transaction;
-            delete.CommandText = "DELETE FROM alarms WHERE item_id = $id";
-            delete.Parameters.AddWithValue("$id", itemId);
-            delete.ExecuteNonQuery();
-        }
-        if (alarms.Count == 0) return;
-
-        using SqliteCommand insert = connection.CreateCommand();
-        insert.Transaction = transaction;
-        insert.CommandText = """
-            INSERT INTO alarms (item_id, position, related, offset_seconds, absolute_utc, action)
-            VALUES ($id, $position, $related, $offset, $absolute, $action)
-            """;
-        insert.Parameters.AddWithValue("$id", itemId);
-        SqliteParameter position = insert.Parameters.Add("$position", SqliteType.Integer);
-        SqliteParameter related = insert.Parameters.Add("$related", SqliteType.Text);
-        SqliteParameter offset = insert.Parameters.Add("$offset", SqliteType.Integer);
-        SqliteParameter absolute = insert.Parameters.Add("$absolute", SqliteType.Text);
-        SqliteParameter action = insert.Parameters.Add("$action", SqliteType.Text);
-        for (int i = 0; i < alarms.Count; i++)
-        {
-            position.Value = i;
-            related.Value = (object?)alarms[i].Related ?? DBNull.Value;
-            offset.Value = (object?)alarms[i].OffsetSeconds ?? DBNull.Value;
-            absolute.Value = (object?)alarms[i].AbsoluteUtc ?? DBNull.Value;
-            action.Value = alarms[i].Action;
-            insert.ExecuteNonQuery();
-        }
-    }
-
     /// <summary>Fills in the alarms table for tasks stored before migration 7.</summary>
     private static void BackfillAlarms(SqliteConnection connection, SqliteTransaction transaction)
     {
+        using TaskWriter writer = new(connection, transaction);
         // Only items with a VALARM can have one: no need to parse the rest.
         foreach ((long itemId, TaskFields task) in ParseStored(connection, transaction, "i.raw_ics LIKE '%BEGIN:VALARM%'"))
-            if (task.Alarms.Count > 0) WriteAlarms(connection, transaction, itemId, task.Alarms);
+            if (task.Alarms.Count > 0) writer.WriteAlarms(itemId, task.Alarms);
     }
 
     /// <summary>
@@ -752,6 +689,17 @@ public sealed partial class PimStore : IDisposable
         command.CommandText = sql;
         foreach ((string name, object? value) in parameters) command.Parameters.AddWithValue(name, value ?? DBNull.Value);
         return command;
+    }
+
+    /// <summary>Sets a command's parameters: always the same ones, in the same order, however often it's run.</summary>
+    private static void SetParameters(SqliteCommand command, params ReadOnlySpan<(string Name, object? Value)> parameters)
+    {
+        for (int i = 0; i < parameters.Length; i++)
+        {
+            object value = parameters[i].Value ?? DBNull.Value;
+            if (i < command.Parameters.Count) command.Parameters[i].Value = value;
+            else command.Parameters.AddWithValue(parameters[i].Name, value);
+        }
     }
 
     private object? Scalar(string sql)

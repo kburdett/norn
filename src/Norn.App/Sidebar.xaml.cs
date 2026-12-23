@@ -121,55 +121,42 @@ public sealed partial class Sidebar : UserControl
 
     // ---- Entries ----
 
+    /// <summary>What the entries show now, in the same order as the menu's items.</summary>
+    private IReadOnlyList<SidebarEntry> _entries = [];
+
     /// <summary>
     /// The sidebar (design: "UI and UX"): smart lists, then task lists by account, then
     /// categories. Built in code rather than bound, because NavigationView mixes headers and
-    /// items. The window then selects the view it shows.
+    /// items. Only what changed since last time is touched, so a sync doesn't make it redraw. The
+    /// window then selects the view it shows.
     /// </summary>
     public void Rebuild()
     {
-        List<object> items = new();
-        if (ViewModel.HasAccounts)
+        IReadOnlyList<SidebarEntry> before = _entries;
+        IReadOnlyList<SidebarEntry> after = SidebarEntry.All(ViewModel, _settings.HiddenSmartLists);
+        if (after.SequenceEqual(before))
         {
-            foreach ((SmartList kind, int count) in ViewModel.SmartListCounts.Where(l => !_settings.HiddenSmartLists.Contains(l.Kind)))
-                items.Add(Item(new TaskView.Smart(kind), kind.ToString(), Glyph(kind), count,
-                    critical: kind == SmartList.Overdue && count > 0));
-        }
-
-        string? account = null;
-        foreach (TaskListViewModel list in ViewModel.Lists)
-        {
-            if (list.AccountName != account)
-            {
-                account = list.AccountName;
-                items.Add(new NavigationViewItemHeader { Content = account });
-            }
-            items.Add(ListItem(list));
-        }
-
-        if (ViewModel.Categories.Count > 0)
-        {
-            if (_categoriesEntry is null)
-            {
-                _categoriesEntry = CategoriesEntry();
-                _categoriesEntry.Loaded += (_, _) => ShowCategorySelected(); // it has no template to change before
-            }
-            items.Add(_categoriesEntry);
-            items.Add(new NavigationViewItemHeader { Content = "Categories" });
-            foreach ((string name, int count) in ViewModel.Categories)
-                items.Add(Item(new TaskView.Category(name), name, "", count, critical: false));
+            UpdateDots();
+            return;
         }
 
         _building = true;
         try
         {
-            // The same entries as before (the usual case after a sync): update them in place, so
-            // the sidebar doesn't redraw. Lists or categories came or went: rebuild it.
-            if (!UpdateSidebarInPlace(items))
+            IList<object> items = Navigation.MenuItems;
+            _entries = []; // if this fails halfway, the next refresh starts again
+            if (SidebarEntry.AreSameEntries(before, after))
             {
-                Navigation.MenuItems.Clear();
-                foreach (object item in items) Navigation.MenuItems.Add(item);
+                for (int i = 0; i < after.Count; i++)
+                    if (after[i] is SidebarEntry.View view && !view.Equals(before[i])) Show(view, (NavigationViewItem)items[i]);
             }
+            else
+            {
+                items.Clear();
+                foreach (SidebarEntry entry in after) items.Add(NewItem(entry));
+            }
+            _entries = after;
+            UpdateDots();
             ArrangeEntries();
         }
         finally
@@ -178,81 +165,79 @@ public sealed partial class Sidebar : UserControl
         }
     }
 
-    /// <summary>What identifies a sidebar entry across rebuilds: its view, or a header's text.</summary>
-    private static object? SidebarKey(object item) => item switch
+    private object NewItem(SidebarEntry entry) => entry switch
     {
-        NavigationViewItem { Tag: TaskView view } => view,
-        NavigationViewItemHeader header => "header:" + header.Content,
-        NavigationViewItem { Tag: string name } => name,
-        _ => null,
+        SidebarEntry.Header header => new NavigationViewItemHeader { Content = header.Text },
+        SidebarEntry.View view => NewViewItem(view),
+        SidebarEntry.AllCategories => CategoriesItem(),
     };
 
-    /// <summary>
-    /// Copies what can change (name, count, badge style, tooltip, accessible name, a list's color)
-    /// from freshly built entries onto the shown ones, if both have the same entries in the same
-    /// order; false otherwise. Each property is set only when it differs, so nothing redraws needlessly.
-    /// </summary>
-    private bool UpdateSidebarInPlace(List<object> items)
+    private NavigationViewItem NewViewItem(SidebarEntry.View view)
     {
-        IList<object> shown = Navigation.MenuItems;
-        if (shown.Count != items.Count) return false;
-        for (int i = 0; i < items.Count; i++)
-            if (!Equals(SidebarKey(shown[i]), SidebarKey(items[i]))) return false;
-
-        for (int i = 0; i < items.Count; i++)
-        {
-            if (shown[i] is not NavigationViewItem old || items[i] is not NavigationViewItem fresh) continue;
-            if (old.Content is EntryContent oldEntry && fresh.Content is EntryContent newEntry)
-            {
-                if (oldEntry.Text != newEntry.Text) oldEntry.Text = newEntry.Text;
-                if (oldEntry.IsLocked != newEntry.IsLocked) oldEntry.IsLocked = newEntry.IsLocked;
-            }
-            string name = AutomationProperties.GetName(fresh);
-            if (AutomationProperties.GetName(old) != name)
-                AutomationProperties.SetName(old, name);
-            object tip = ToolTipService.GetToolTip(fresh);
-            if (!Equals(ToolTipService.GetToolTip(old), tip)) ToolTipService.SetToolTip(old, tip);
-
-            // The count badge: none, a plain one, or (Overdue) a critical one.
-            switch (old.InfoBadge, fresh.InfoBadge)
-            {
-                case (null, null):
-                    break;
-                case ({ } badge, { } wanted):
-                    if (badge.Value != wanted.Value) badge.Value = wanted.Value;
-                    if (badge.Style != wanted.Style) badge.Style = wanted.Style;
-                    break;
-                default:
-                    old.InfoBadge = fresh.InfoBadge;
-                    break;
-            }
-
-            // A list's dot takes the list's color, which another app can change.
-            if (old.Icon is FontIcon { Foreground: SolidColorBrush oldColor } dot
-                && fresh.Icon is FontIcon { Foreground: SolidColorBrush newColor } && oldColor.Color != newColor.Color)
-                dot.Foreground = newColor;
-        }
-        return true;
-    }
-
-    private static NavigationViewItem Item(TaskView view, string name, string glyph, int count, bool critical)
-    {
-        NavigationViewItem item = new() { Content = new EntryContent { Text = name }, Tag = view, Icon = new FontIcon { Glyph = glyph } };
-        if (count > 0)
-        {
-            item.InfoBadge = CountBadge(count, critical);
-        }
-        ToolTipService.SetToolTip(item, OpenTasksName(name, count));
-        AutomationProperties.SetName(item, OpenTasksName(name, count));
+        NavigationViewItem item = new() { Tag = view.Target, Content = new EntryContent(), Icon = NewIcon(view.Target) };
+        Show(view, item);
+        if (view.Target is TaskView.List) item.Loaded += (_, _) => ArrangeDot(item); // it has no template to add the letter to before
         return item;
     }
 
-    /// <summary>A plain number, or (Overdue) a red badge.</summary>
-    private static InfoBadge CountBadge(int count, bool critical) => new()
+    private NavigationViewItem CategoriesItem()
     {
-        Value = count,
-        Style = (Style)Application.Current.Resources[critical ? "CriticalValueInfoBadgeStyle" : "CountInfoBadgeStyle"],
+        if (_categoriesEntry is null)
+        {
+            _categoriesEntry = CategoriesEntry();
+            _categoriesEntry.Loaded += (_, _) => ShowCategorySelected(); // it has no template to change before
+        }
+        return _categoriesEntry;
+    }
+
+    private static FontIcon NewIcon(TaskView view) => view switch
+    {
+        TaskView.Smart(var kind) => new FontIcon { Glyph = Glyph(kind) },
+        TaskView.List => new FontIcon { Glyph = "", FontSize = 10 }, // CircleFill: a dot in the list's color, as in Tasks.org
+        _ => new FontIcon { Glyph = "" },
     };
+
+    /// <summary>Puts what can change (name, count, whether it's read-only) on an entry's item.</summary>
+    private static void Show(SidebarEntry.View view, NavigationViewItem item)
+    {
+        EntryContent content = (EntryContent)item.Content;
+        content.Text = view.Name;
+        content.IsLocked = view.IsReadOnly;
+
+        // The count: none, a plain number, or (Overdue) a red badge.
+        if (view.Count == 0)
+        {
+            item.InfoBadge = null;
+        }
+        else
+        {
+            item.InfoBadge ??= new InfoBadge();
+            item.InfoBadge.Value = view.Count;
+            item.InfoBadge.Style = (Style)Application.Current.Resources[
+                view.Target is TaskView.Smart(SmartList.Overdue) ? "CriticalValueInfoBadgeStyle" : "CountInfoBadgeStyle"];
+        }
+
+        string name = OpenTasksName(view.Name, view.Count) + (view.IsReadOnly ? ", read-only" : "");
+        ToolTipService.SetToolTip(item, name);
+        AutomationProperties.SetName(item, name);
+    }
+
+    /// <summary>
+    /// Gives each list's dot its color. Checked on every refresh, as a list without its own takes
+    /// Windows' accent color, which changes with the theme.
+    /// </summary>
+    private void UpdateDots()
+    {
+        for (int i = 0; i < _entries.Count; i++)
+        {
+            if (_entries[i] is not SidebarEntry.View { Target: TaskView.List } list) continue;
+            NavigationViewItem item = (NavigationViewItem)Navigation.MenuItems[i];
+            Brush wanted = Bind.ListDot(list.Color);
+            if (item.Icon.Foreground is SolidColorBrush shown && wanted is SolidColorBrush { Color: var color } && shown.Color == color) continue;
+            item.Icon.Foreground = wanted;
+            ArrangeDot(item); // its letter's color goes with it
+        }
+    }
 
     /// <summary>
     /// The narrow sidebar's one entry for every category: they'd all have the same icon there, with
@@ -334,23 +319,6 @@ public sealed partial class Sidebar : UserControl
             Rgba text = ListColor.TextOn(new Rgba(c.R, c.G, c.B, c.A));
             letter.Foreground = new SolidColorBrush(ColorHelper.FromArgb(text.A, text.R, text.G, text.B));
         }
-    }
-
-    private NavigationViewItem ListItem(TaskListViewModel list)
-    {
-        // The list's color as a dot for its icon, as in Tasks.org.
-        NavigationViewItem item = new()
-        {
-            Tag = new TaskView.List(list.Id),
-            Content = new EntryContent { Text = list.Name, IsLocked = list.IsReadOnly },
-            Icon = new FontIcon { Glyph = "", FontSize = 10, Foreground = Bind.ListDot(list.Color) }, // CircleFill
-        };
-        item.Loaded += (_, _) => ArrangeDot(item); // it has no template to add the letter to before
-        if (list.OpenTasks > 0) item.InfoBadge = CountBadge(list.OpenTasks, critical: false);
-        string name = OpenTasksName(list.Name, list.OpenTasks) + (list.IsReadOnly ? ", read-only" : "");
-        ToolTipService.SetToolTip(item, name);
-        AutomationProperties.SetName(item, name);
-        return item;
     }
 
     /// <summary>The accessible name of a sidebar item: "Today, 1 open task".</summary>

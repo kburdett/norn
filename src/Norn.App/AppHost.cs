@@ -195,6 +195,7 @@ internal sealed class AppHost
     /// </summary>
     private async Task ShutdownAsync()
     {
+        await UiErrors.GuardAsync(_settings.WhenSavedAsync).ConfigureAwait(false); // the window's place, saved in StopUi
         await UiErrors.GuardAsync(() => _huginn.DisposeAsync().AsTask()).ConfigureAwait(false);
         await UiErrors.GuardAsync(StopSyncingAsync).ConfigureAwait(false);
         await UiErrors.GuardAsync(() => _accounts.DisposeAsync().AsTask()).ConfigureAwait(false);

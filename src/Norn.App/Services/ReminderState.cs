@@ -23,34 +23,25 @@ public sealed class ReminderState
 
     public List<SnoozedReminder> Snoozes { get; set; } = [];
 
-    private string _file = "";
+    /// <summary>Set by <see cref="Load"/>.</summary>
+    private JsonFileSaver? _file;
 
     public static ReminderState Load(string file)
     {
         (ReminderState state, string? problem) = JsonFile.Load(file, ReminderStateJson.Default.ReminderState);
         if (problem is not null) AppLog.For("Norn.Reminders").FileUnreadable(Path.GetFileName(file), problem);
-        state._file = file;
+        state._file = new JsonFileSaver(file, "Norn.Reminders");
         return state;
     }
 
-    private Task _saving = Task.CompletedTask;
-
     /// <summary>
-    /// Saves the state as it is now, on the thread pool. Saves are written one after another in the
-    /// order asked for, so the file ends up with the latest. Called from the UI thread, like
-    /// everything that changes the state.
+    /// Saves the state as it is now, without waiting for the disk. If that fails (logged), the
+    /// worst case is a reminder showing twice after a restart.
     /// </summary>
-    public Task SaveAsync()
-    {
-        string json = JsonSerializer.Serialize(this, ReminderStateJson.Default.ReminderState);
-        return _saving = _saving.ContinueWith(_ => Write(_file, json), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
-    }
+    public Task SaveAsync() => _file?.SaveAsync(JsonSerializer.Serialize(this, ReminderStateJson.Default.ReminderState)) ?? Task.CompletedTask;
 
     /// <summary>When every save asked for so far has been written.</summary>
-    public Task WhenSavedAsync() => _saving;
-
-    /// <summary>If it fails (logged), the worst case is a reminder showing twice after a restart.</summary>
-    private static void Write(string file, string json) => JsonFile.Save(file, json, AppLog.For("Norn.Reminders"));
+    public Task WhenSavedAsync() => _file?.WhenSavedAsync() ?? Task.CompletedTask;
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true)]

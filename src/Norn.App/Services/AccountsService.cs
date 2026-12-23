@@ -55,21 +55,24 @@ public sealed partial class AccountsService : IAsyncDisposable
     private readonly StoreWriter _writer;
     private readonly ICredentialStore _credentials;
     private readonly TimeProvider _clock;
+    private readonly Func<HttpMessageHandler> _connect;
     // Held for a whole sync or account change, requests included. Edits never take it. Not
     // disposed: a sync that outlives the shutdown's patience still releases it.
     private readonly SemaphoreSlim _accountTurn = new(1, 1);
     private readonly ILogger _log = AppLog.For("Norn.Sync");
     private readonly ILogger _httpLog = AppLog.For("Norn.Http");
 
-    public AccountsService(string databasePath, ICredentialStore credentials, TimeProvider clock)
+    /// <param name="connect">Makes what sends an account's requests; Norn's own handler if not given (tests give one).</param>
+    public AccountsService(string databasePath, ICredentialStore credentials, TimeProvider clock, Func<HttpMessageHandler>? connect = null)
     {
         _writer = new StoreWriter(PimStore.Open(databasePath, clock));
         _credentials = credentials;
         _clock = clock;
+        _connect = connect ?? CalDavClient.CreateDefaultHandler;
     }
 
     /// <summary>The CalDAV HTTP handler, wrapped so requests are logged (verbose only; the user name is left out of paths).</summary>
-    private HttpLoggingHandler Handler(string userName) => new(_httpLog, userName) { InnerHandler = CalDavClient.CreateDefaultHandler() };
+    private HttpLoggingHandler Handler(string userName) => new(_httpLog, userName) { InnerHandler = _connect() };
 
     /// <summary>Connects, discovers and stores a new account, then runs its first sync.</summary>
     /// <exception cref="CalDavException">The server couldn't be reached, or the login failed.</exception>
@@ -313,35 +316,17 @@ public sealed partial class AccountsService : IAsyncDisposable
     /// </summary>
     public ValueTask DisposeAsync() => _writer.DisposeAsync();
 
+    /// <summary>
+    /// Syncs accounts side by side, so a slow server holds up only its own. They take turns at the
+    /// store a step at a time, as edits do. What's reported is in the accounts' order.
+    /// </summary>
     private async Task<SyncSummary> SyncCoreAsync(IReadOnlyList<StoredAccount> accounts, SyncOptions options, CancellationToken cancellationToken)
     {
-        List<AccountSyncReport> reports = new();
-        List<string> errors = new();
-        List<SignInProblem> signIn = new();
-        foreach (StoredAccount account in accounts)
-        {
-            try
-            {
-                using CalDavClient client = CalDavAccounts.Connect(account, _credentials, Handler(account.UserName));
-                AccountSyncReport report = await CalDavAccounts.SyncAsync(client, _writer, account, options, _clock, cancellationToken).ConfigureAwait(false);
-                reports.Add(report);
-                if (report.ListsRemoved > 0) _log.ListsRemoved(account.Id, report.ListsRemoved);
-                if (report.NeedsSignIn) signIn.Add(new SignInProblem(account.Id, account.DisplayName, MissingPassword: false));
-            }
-            catch (Exception ex) when (ex is CalDavException or CredentialStoreException)
-            {
-                errors.Add($"{account.DisplayName}: {ex.Message}");
-                if (ex is CalDavException { NeedsSignIn: true } refused) signIn.Add(new SignInProblem(account.Id, account.DisplayName, refused.MissingPassword));
-                _log.AccountSyncFailed(account.Id, ex.Message);
-            }
-#pragma warning disable CA1031 // One account's unexpected failure mustn't stop the others; it's logged with its stack and reported.
-            catch (Exception ex) when (ex is not OperationCanceledException)
-#pragma warning restore CA1031
-            {
-                errors.Add($"{account.DisplayName}: something went wrong while syncing ({ex.Message}). The details are in the log.");
-                _log.AccountSyncFailedUnexpectedly(account.Id, ex);
-            }
-        }
+        AccountOutcome[] outcomes = await Task.WhenAll(accounts.Select(a => SyncAccountAsync(a, options, cancellationToken))).ConfigureAwait(false);
+
+        List<AccountSyncReport> reports = outcomes.Select(o => o.Report).OfType<AccountSyncReport>().ToList();
+        List<string> errors = outcomes.Select(o => o.Error).OfType<string>().ToList();
+        List<SignInProblem> signIn = outcomes.Select(o => o.SignIn).OfType<SignInProblem>().ToList();
         foreach (ListSyncReport failed in reports.SelectMany(r => r.Lists.Where(l => l.Error is not null)))
         {
             errors.Add($"{failed.Name}: {failed.Error}");
@@ -350,6 +335,34 @@ public sealed partial class AccountsService : IAsyncDisposable
         SyncSummary summary = new(reports, errors) { AccountIds = accounts.Select(a => a.Id).ToList(), SignIn = signIn };
         _log.Synced(reports.Count, summary.Changes, summary.Conflicts, summary.KeptAside, errors.Count);
         return summary;
+    }
+
+    /// <summary>One account's part of a sync: a report, or an error if it failed as a whole.</summary>
+    private sealed record AccountOutcome(AccountSyncReport? Report, string? Error, SignInProblem? SignIn);
+
+    /// <summary>Fails only if cancelled: anything else is the account's own, and mustn't stop the others.</summary>
+    private async Task<AccountOutcome> SyncAccountAsync(StoredAccount account, SyncOptions options, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using CalDavClient client = CalDavAccounts.Connect(account, _credentials, Handler(account.UserName));
+            AccountSyncReport report = await CalDavAccounts.SyncAsync(client, _writer, account, options, _clock, cancellationToken).ConfigureAwait(false);
+            if (report.ListsRemoved > 0) _log.ListsRemoved(account.Id, report.ListsRemoved);
+            return new AccountOutcome(report, null, report.NeedsSignIn ? new SignInProblem(account.Id, account.DisplayName, MissingPassword: false) : null);
+        }
+        catch (Exception ex) when (ex is CalDavException or CredentialStoreException)
+        {
+            _log.AccountSyncFailed(account.Id, ex.Message);
+            return new AccountOutcome(null, $"{account.DisplayName}: {ex.Message}",
+                ex is CalDavException { NeedsSignIn: true } refused ? new SignInProblem(account.Id, account.DisplayName, refused.MissingPassword) : null);
+        }
+#pragma warning disable CA1031 // Logged with its stack, and reported (see the summary).
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            _log.AccountSyncFailedUnexpectedly(account.Id, ex);
+            return new AccountOutcome(null, $"{account.DisplayName}: something went wrong while syncing ({ex.Message}). The details are in the log.", null);
+        }
     }
 
     /// <summary>One sync or account change at a time, on the thread pool so the UI stays responsive.</summary>

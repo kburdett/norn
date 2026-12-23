@@ -50,7 +50,8 @@ Norn.Agent and both sync projects also build on Norn.Data and Norn.Core.
 - The UI and Huginn each read through their own database connections, so neither blocks the other.
 - All writes go through `AccountsService` and its single `StoreWriter`, which is held for one database step at a time and **never during a request**. An edit therefore never waits for a sync.
 - So a task can change while it's being uploaded. Recording a push (`PimStore.PushResults.cs`) compares the task with what was sent, and keeps anything newer as a pending change.
-- Syncs and account changes run one at a time.
+- Syncs and account changes run one at a time. A sync covers its accounts side by side, so a slow server holds up only its own.
+- What a sync downloads is parsed before its turn at the store, and stored with one set of prepared statements (`TaskWriter`): 5,000 new tasks hold up an edit for about a third of a second.
 
 ## Key decisions
 
@@ -327,7 +328,7 @@ A session-only history of 50 changes. Undoing writes the earlier version back as
 
 ## Settings and diagnostics
 
-Settings apply at once and are saved in `settings.json` beside the database. The database is `%LOCALAPPDATA%\Norn\pim.db`, or the file `NORN_DB` names; everything else Norn stores goes beside it, so a test database is fully separate.
+Settings apply at once and are saved in the background, in `settings.json` beside the database. The database is `%LOCALAPPDATA%\Norn\pim.db`, or the file `NORN_DB` names; everything else Norn stores goes beside it, so a test database is fully separate.
 
 - **Edit account** can't change the server, and accepts a new user name only if the server says it's the same principal.
 - **Rebuild from server** discards Norn's copy, unsynced changes included, and downloads everything again.

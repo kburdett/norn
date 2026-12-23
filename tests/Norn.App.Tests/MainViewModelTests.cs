@@ -264,7 +264,7 @@ public sealed class MainViewModelTests : AppTestBase
     }
 
     [Fact]
-    public void SettingsAreSavedWhereTheyWereLoadedFrom()
+    public async Task SettingsAreSavedWhereTheyWereLoadedFrom()
     {
         string file = Path.Combine(Path.GetDirectoryName(Database)!, "settings.json");
         (AppSettings settings, string? problem) = AppSettings.Load(file);
@@ -272,8 +272,14 @@ public sealed class MainViewModelTests : AppTestBase
         settings.SyncIntervalMinutes = 30;
         settings.HiddenSmartLists.Add(SmartList.Started);
         settings.Save();
+        for (int minutes = 31; minutes <= 60; minutes++)
+        {
+            settings.SyncIntervalMinutes = minutes;
+            settings.Save(); // written in the background, in this order
+        }
+        await settings.WhenSavedAsync();
         (AppSettings again, _) = AppSettings.Load(file);
-        Assert.Equal(30, again.SyncIntervalMinutes);
+        Assert.Equal(60, again.SyncIntervalMinutes);
         Assert.Equal([SmartList.Started], again.HiddenSmartLists);
 
         File.WriteAllText(file, "{ not json");
