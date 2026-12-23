@@ -64,6 +64,21 @@ public sealed class WriteToolsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ATaskInAnotherZoneIsReadAndChangedInLocalTime()
+    {
+        const string raw = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\nBEGIN:VTODO\r\nUID:call\r\nDTSTAMP:20261127T200000Z\r\n"
+            + "SUMMARY:Call New York\r\nDUE;TZID=America/New_York:20270701T090000\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+        Store.RecordLocalCreate(_session.WorkId, "call", raw);
+
+        // Summer in Paris, though it's winter now.
+        Assert.Equal("2027-07-01T15:00", (await GetAsync("call")).GetProperty("due").GetString());
+
+        await _session.ResultAsync("update_task", """{"uid":"call","due":"2027-07-02T16:00"}""");
+        Assert.Contains("DUE;TZID=America/New_York:20270702T100000", Store.FindItemsByUid("call").Single().RawIcs, StringComparison.Ordinal);
+        Assert.Equal("2027-07-02T16:00", (await GetAsync("call")).GetProperty("due").GetString());
+    }
+
+    [Fact]
     public async Task AddsToTheFirstWritableListByDefault()
     {
         JsonElement result = await _session.ResultAsync("create_task", """{"title":"Plain"}""");

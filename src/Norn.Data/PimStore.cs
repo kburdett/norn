@@ -94,10 +94,10 @@ public sealed record StoredTask(
     public bool NeedsDoing => IsOpen || SeriesCompletedEarly;
 
     /// <summary>When it's due, in local time (see <see cref="TaskMoment.Parse"/>).</summary>
-    public TaskMoment? DueAt(TimeSpan localOffset) => TaskMoment.Parse(Due, DueUtc, localOffset);
+    public TaskMoment? DueAt(TimeZoneInfo zone) => TaskMoment.Parse(Due, DueUtc, zone);
 
     /// <summary>When it starts, in local time (see <see cref="TaskMoment.Parse"/>).</summary>
-    public TaskMoment? StartAt(TimeSpan localOffset) => TaskMoment.Parse(Start, StartUtc, localOffset);
+    public TaskMoment? StartAt(TimeZoneInfo zone) => TaskMoment.Parse(Start, StartUtc, zone);
 }
 
 /// <summary>A task list for the sidebar: its account, name, color and open-task count.</summary>
@@ -133,7 +133,7 @@ public sealed partial class PimStore : IDisposable
     public int? UpgradedFrom { get; }
 
     /// <summary>Opens (creating if needed) the database at <paramref name="path"/> and migrates it.</summary>
-    /// <param name="clock">For the times it records; the system clock if not given.</param>
+    /// <param name="clock">For the times it records, and the user's time zone; the system clock if not given.</param>
     public static PimStore Open(string path, TimeProvider? clock = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -421,7 +421,8 @@ public sealed partial class PimStore : IDisposable
 
     /// <summary>
     /// Stored tasks with their list name, ordered for display: open before completed, then by
-    /// due date (undated last), then title. All lists, or only <paramref name="calendarId"/>.
+    /// due date as the user sees it (<see cref="TaskMoment.SortKey"/>; undated last), then title.
+    /// All lists, or only <paramref name="calendarId"/>.
     /// </summary>
     public IReadOnlyList<StoredTask> GetTasks(long? calendarId = null)
     {
@@ -432,9 +433,25 @@ public sealed partial class PimStore : IDisposable
             LEFT JOIN tasks t ON t.item_id = i.id
             WHERE (i.component = 'VTODO' OR i.parse_error IS NOT NULL) AND i.local_state <> 'deleted'
               AND ($calendar IS NULL OR i.collection_id = $calendar)
-            ORDER BY 1, t.status = 'COMPLETED', t.due IS NULL, COALESCE(t.due_utc, t.due), t.summary
+            ORDER BY 1, t.status = 'COMPLETED', t.summary
             """, ("$calendar", calendarId));
-        return ReadTasks(command);
+
+        // SQL can't compare a date, a floating time and an instant: only the zone says which comes
+        // first. Consecutive tasks of one list and state are sorted, keeping the order by title.
+        TimeZoneInfo zone = _clock.LocalTimeZone;
+        List<StoredTask> sorted = new();
+        List<StoredTask> run = new();
+        foreach (StoredTask task in ReadTasks(command))
+        {
+            if (run.Count > 0 && (run[0].ListName != task.ListName || run[0].Status == TodoStatus.Completed != (task.Status == TodoStatus.Completed)))
+            {
+                sorted.AddRange(run.OrderBy(t => t.DueAt(zone)?.SortKey ?? DateTime.MaxValue));
+                run.Clear();
+            }
+            run.Add(task);
+        }
+        sorted.AddRange(run.OrderBy(t => t.DueAt(zone)?.SortKey ?? DateTime.MaxValue));
+        return sorted;
     }
 
     /// <summary>
@@ -578,6 +595,7 @@ public sealed partial class PimStore : IDisposable
             if (next == Migrations.CompletedEarly) BackfillCompletedEarly(connection, transaction);
             if (next == Migrations.Location) BackfillLocation(connection, transaction);
             if (next == Migrations.Alarms) BackfillAlarms(connection, transaction);
+            if (next == Migrations.Dates) BackfillDates(connection, transaction);
             transaction.Commit();
         }
         return version < Migrations.All.Count ? version : null;
@@ -624,6 +642,36 @@ public sealed partial class PimStore : IDisposable
         // Only items with a VALARM can have one: no need to parse the rest.
         foreach ((long itemId, TaskFields task) in ParseStored(connection, transaction, "i.raw_ics LIKE '%BEGIN:VALARM%'"))
             if (task.Alarms.Count > 0) WriteAlarms(connection, transaction, itemId, task.Alarms);
+    }
+
+    /// <summary>
+    /// Works out the dates Norn couldn't read before migration 9: a due date given as a DURATION,
+    /// and times in a zone only the item defines.
+    /// </summary>
+    private static void BackfillDates(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        List<(long Id, TaskFields Task)> found = ParseStored(connection, transaction, """
+            (t.due IS NULL AND i.raw_ics LIKE '%DURATION%')
+            OR (t.due_tzid IS NOT NULL AND t.due_utc IS NULL) OR (t.dtstart_tzid IS NOT NULL AND t.dtstart_utc IS NULL)
+            """);
+
+        using SqliteCommand update = connection.CreateCommand();
+        update.Transaction = transaction;
+        update.CommandText = "UPDATE tasks SET due = $due, due_tzid = $dueTz, due_utc = $dueUtc, dtstart_utc = $startUtc WHERE item_id = $id";
+        SqliteParameter id = update.Parameters.Add("$id", SqliteType.Integer);
+        SqliteParameter due = update.Parameters.Add("$due", SqliteType.Text);
+        SqliteParameter dueTz = update.Parameters.Add("$dueTz", SqliteType.Text);
+        SqliteParameter dueUtc = update.Parameters.Add("$dueUtc", SqliteType.Text);
+        SqliteParameter startUtc = update.Parameters.Add("$startUtc", SqliteType.Text);
+        foreach ((long itemId, TaskFields task) in found)
+        {
+            id.Value = itemId;
+            due.Value = (object?)task.Due?.Value ?? DBNull.Value;
+            dueTz.Value = (object?)task.Due?.TzId ?? DBNull.Value;
+            dueUtc.Value = (object?)task.Due?.Utc ?? DBNull.Value;
+            startUtc.Value = (object?)task.Start?.Utc ?? DBNull.Value;
+            update.ExecuteNonQuery();
+        }
     }
 
     /// <summary>Fills in the location columns for tasks stored before migration 6.</summary>

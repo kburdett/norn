@@ -136,7 +136,7 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
             CompletionOutcome outcome = s.CompleteTask(item.Id, now);
             string description = $"Completed {Quoted(item.RawIcs)}";
             if (outcome == CompletionOutcome.Advanced && s.GetTaskDetail(item.Id)?.Task?.Due is { } next
-                && DueText.Describe(next.Value, next.Utc, now, CultureInfo.CurrentCulture) is { } text)
+                && DueText.Describe(next.Value, next.Utc, now, clock.LocalTimeZone, CultureInfo.CurrentCulture) is { } text)
             {
                 description += $" (next due {text.Text})";
             }
@@ -180,13 +180,13 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         ToolGuard.RunAsync(logger, tool, ToolGuard.WriteFailed, () => writer.WriteAsync(prepare()));
 
     /// <summary>Records the change in the activity feed and describes the task as it is now.</summary>
-    private static ChangeResult Record(
+    private ChangeResult Record(
         PimStore s, McpServer server, string tool, string arguments, string description, AgentUndo undo,
         IReadOnlyList<ItemSnapshot> before, IReadOnlyList<ItemSnapshot> after, long itemId, DateTimeOffset now)
     {
         s.RecordAgentActivity(ClientName(server), tool, arguments, description, undo, before, after, now);
         StoredTask task = s.GetTasks(after[0].CalendarId).First(t => t.ItemId == itemId);
-        return new ChangeResult(description, TaskTools.Summary(task, now));
+        return new ChangeResult(description, TaskTools.Summary(task, now, clock.LocalTimeZone));
     }
 
     /// <summary>The agent as it named itself ("Claude Code"), for the activity feed and confirmations.</summary>
@@ -198,12 +198,7 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         ?? throw new McpException("There's no list Norn can add tasks to.");
 
     /// <summary>The IANA zone new times are written in, like the app's (CalDAV clients expect IANA IDs).</summary>
-    private string ZoneId => ZoneIdOf(clock);
-
-    internal static string ZoneIdOf(TimeProvider clock) =>
-        clock.LocalTimeZone.HasIanaId ? clock.LocalTimeZone.Id
-        : TimeZoneInfo.TryConvertWindowsIdToIanaId(clock.LocalTimeZone.Id, out string? iana) ? iana
-        : "UTC";
+    private string ZoneId => LocalTimes.IanaId(clock.LocalTimeZone);
 
     /// <summary><c>2026-12-24</c> or <c>2026-12-24T15:00</c> (local time); <c>none</c> clears, where allowed.</summary>
     internal static TaskDate? ParseDate(string? text, string name, bool allowClear)

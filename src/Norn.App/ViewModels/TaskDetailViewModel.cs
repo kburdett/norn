@@ -18,7 +18,6 @@ public delegate Task SaveField(long itemId, Func<string, DateTimeOffset, string>
 public sealed partial class TaskDetailViewModel : ObservableObject
 {
     private readonly SaveField _save;
-    private readonly string _timeZone;
     private readonly CultureInfo _culture;
     private readonly TimeProvider _clock;
     private string _title;
@@ -28,11 +27,10 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     private TaskDate? _due;
     private TaskDate? _start;
 
-    public TaskDetailViewModel(TaskDetail detail, SaveField save, string localTimeZone, CultureInfo culture, TimeProvider clock)
+    public TaskDetailViewModel(TaskDetail detail, SaveField save, CultureInfo culture, TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(detail);
         _save = save;
-        _timeZone = localTimeZone;
         _culture = culture;
         _clock = clock;
         ItemId = detail.ItemId;
@@ -47,8 +45,8 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         _description = (task?.Description ?? "").Replace("\r\n", "\n", StringComparison.Ordinal);
         _categories = task is null ? "" : string.Join(", ", task.Categories);
         _priorityLevel = Priority.Level(task?.Priority);
-        _due = ToTaskDate(task?.Due);
-        _start = ToTaskDate(task?.Start);
+        _due = ToTaskDate(task?.Due, Zone);
+        _start = ToTaskDate(task?.Start, Zone);
 
         Title = _title;
         Description = _description;
@@ -71,7 +69,10 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     public partial IReadOnlyList<TaskAlarm> Reminders { get; private set; }
 
     /// <summary>"None", "15 minutes before due", or "15 minutes before due and 1 more": the row's label.</summary>
-    public string RemindersText => ReminderText.Summary(Reminders, TimeZoneInfo.Local, Today, _culture);
+    public string RemindersText => ReminderText.Summary(Reminders, Zone, Today, _culture);
+
+    /// <summary>The user's time zone: the pane shows and takes every time in it, whatever zone the task is written in.</summary>
+    private TimeZoneInfo Zone => _clock.LocalTimeZone;
 
     private DateOnly Today => DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
 
@@ -79,7 +80,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     public string DescribeReminder(TaskAlarm reminder)
     {
         ArgumentNullException.ThrowIfNull(reminder);
-        string text = ReminderText.Describe(reminder, TimeZoneInfo.Local, Today, _culture);
+        string text = ReminderText.Describe(reminder, Zone, Today, _culture);
         return reminder.Related switch
         {
             "END" when _due is null => text + " (no due date)",
@@ -102,9 +103,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     /// <summary>A reminder at a set time: <paramref name="day"/> and <paramref name="time"/> on this computer's clock.</summary>
     public Task AddReminderAtAsync(DateOnly day, TimeOnly time)
     {
-        DateTime wall = day.ToDateTime(time);
-        if (TimeZoneInfo.Local.IsInvalidTime(wall)) wall = wall.AddHours(1); // skipped by a daylight saving change
-        DateTime utc = TimeZoneInfo.ConvertTimeToUtc(wall, TimeZoneInfo.Local);
+        DateTime utc = LocalTimes.AtWall(day.ToDateTime(time), Zone).UtcDateTime;
         return AddReminderAsync(new TaskAlarm(null, null, utc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture), "DISPLAY"));
     }
 
@@ -245,7 +244,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         {
             HasConflictCopy = true;
             ConflictCopyText = string.Join("\n", copy.Fields.Select(field =>
-                $"{field}: yours “{TaskMerge.DescribeField(copy.LocalIcs, field, culture)}” · server “{TaskMerge.DescribeField(currentIcs, field, culture)}”"));
+                $"{field}: yours “{TaskMerge.DescribeField(copy.LocalIcs, field, Zone, culture)}” · server “{TaskMerge.DescribeField(currentIcs, field, Zone, culture)}”"));
         }
 
         if (blocked is null) return;
@@ -457,7 +456,8 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         Apply(() => (DueDate, DueTime) = ToPickers(due));
         if (due == _due) return;
         _due = due;
-        await _save(ItemId, (raw, now) => TaskEdits.SetDue(raw, due, _timeZone, now));
+        string zone = LocalTimes.IanaId(Zone);
+        await _save(ItemId, (raw, now) => TaskEdits.SetDue(raw, due, zone, now));
     }
 
     private async Task CommitStartAsync(DateTimeOffset? date, TimeSpan? time)
@@ -475,7 +475,8 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         Apply(() => (StartDate, StartTime) = ToPickers(start));
         if (start == _start) return;
         _start = start;
-        await _save(ItemId, (raw, now) => TaskEdits.SetStart(raw, start, _timeZone, now));
+        string zone = LocalTimes.IanaId(Zone);
+        await _save(ItemId, (raw, now) => TaskEdits.SetStart(raw, start, zone, now));
     }
 
     /// <summary>Start after due: compared by day, and by time too when both have one.</summary>
@@ -493,21 +494,8 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         value is null ? (null, null)
             : (new DateTimeOffset(value.Day.ToDateTime(TimeOnly.MinValue)), value.Time?.ToTimeSpan());
 
-    /// <summary>The date as written: its wall-clock day and time (in its own zone, or floating).</summary>
-    private static TaskDate? ToTaskDate(IcsDateValue? value)
-    {
-        if (value is null || value.Value.Length < 10) return null;
-        if (!DateOnly.TryParseExact(value.Value[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly day)) return null;
-        if (value.IsDateOnly) return new TaskDate(day);
-        if (value.Value.Length < 16 || !TimeOnly.TryParseExact(value.Value[11..16], "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out TimeOnly time))
-            return new TaskDate(day);
-
-        // A UTC time ("...Z") is shown in local time.
-        if (value.Value.EndsWith('Z') && DateTimeOffset.TryParse(value.Value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset utc))
-        {
-            DateTimeOffset local = utc.ToLocalTime();
-            return new TaskDate(DateOnly.FromDateTime(local.DateTime), new TimeOnly(local.Hour, local.Minute));
-        }
-        return new TaskDate(day, time);
-    }
+    /// <summary>The date in the user's time zone, as the lists show it.</summary>
+    private static TaskDate? ToTaskDate(IcsDateValue? value, TimeZoneInfo zone) =>
+        TaskMoment.Parse(value?.Value, value?.Utc, zone) is not { } moment ? null
+            : new TaskDate(moment.Day, moment.LocalTime is { } time ? new TimeOnly(time.Hour, time.Minute) : null);
 }

@@ -16,7 +16,7 @@ namespace Norn.Core.Ics;
 /// or <c>2026-12-08T18:00:00Z</c> for UTC.
 /// </param>
 /// <param name="TzId">The TZID, if the value had one.</param>
-/// <param name="Utc">The UTC instant (<c>...Z</c>); null for dates, floating times, or a TZID that can't be resolved.</param>
+/// <param name="Utc">The UTC instant (<c>...Z</c>); null for dates, floating times, or a TZID that's neither known nor defined in the item.</param>
 public sealed record IcsDateValue(string Value, string? TzId, string? Utc)
 {
     public bool IsDateOnly => Value.Length == 10;
@@ -95,9 +95,9 @@ public static class IcsItemParser
             Description: todo.Description,
             Status: todo.Status,
             Priority: todo.Priority == 0 ? null : todo.Priority,
-            Due: ToDateValue(todo.Due),
-            Start: ToDateValue(todo.DtStart),
-            CompletedUtc: todo.Completed is { } completed ? ToUtc(completed) : null,
+            Due: ToDateValue(ItemTimes.Due(todo), todo.Calendar),
+            Start: ToDateValue(todo.DtStart, todo.Calendar),
+            CompletedUtc: todo.Completed is { } completed ? ToUtc(completed, todo.Calendar) : null,
             PercentComplete: todo.PercentComplete == 0 && !todo.Properties.ContainsKey("PERCENT-COMPLETE") ? null : todo.PercentComplete,
             ParentUid: parent?.Value?.ToString(),
             RecurrenceRule: todo.RecurrenceRule?.ToString(),
@@ -138,7 +138,7 @@ public static class IcsItemParser
                 string related = string.Equals(trigger.Related, "END", StringComparison.OrdinalIgnoreCase) ? "END" : "START";
                 return new TaskAlarm(related, (long)duration.ToTimeSpanUnspecified().TotalSeconds, null, action);
             }
-            if (trigger.DateTime is { } at && ToUtc(at) is { } utc && at.Value.Year >= 1980)
+            if (trigger.DateTime is { } at && ToUtc(at, alarm.Calendar) is { } utc && at.Value.Year >= 1980)
                 return new TaskAlarm(null, null, utc, action);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or FormatException or OverflowException)
@@ -162,7 +162,7 @@ public static class IcsItemParser
         }
     }
 
-    private static IcsDateValue? ToDateValue(CalDateTime? value)
+    private static IcsDateValue? ToDateValue(CalDateTime? value, Ical.Net.Calendar? calendar)
     {
         if (value is null) return null;
         if (!value.HasTime)
@@ -171,20 +171,10 @@ public static class IcsItemParser
         bool isUtc = value.IsUtc;
         string local = StoredDate.WallTime(value.Value) + (isUtc ? "Z" : "");
         string? tzId = isUtc ? null : value.TzId;
-        string? utc = isUtc || tzId is not null ? ToUtc(value) : null;
+        string? utc = isUtc || tzId is not null ? ToUtc(value, calendar) : null;
         return new IcsDateValue(local, tzId, utc);
     }
 
-    /// <summary>The UTC instant, or null if the TZID can't be resolved.</summary>
-    private static string? ToUtc(CalDateTime value)
-    {
-        try
-        {
-            return StoredDate.Instant(value.AsUtc);
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or KeyNotFoundException)
-        {
-            return null;
-        }
-    }
+    private static string? ToUtc(CalDateTime value, Ical.Net.Calendar? calendar) =>
+        ItemTimes.ToUtc(value, calendar) is { } utc ? StoredDate.Instant(utc) : null;
 }

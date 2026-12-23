@@ -9,7 +9,9 @@ public class DueTextTests
     private static readonly DateTimeOffset s_now = new(2026, 11, 27, 15, 0, 0, TimeSpan.FromHours(-5));
     private static readonly CultureInfo s_us = CultureInfo.GetCultureInfo("en-US");
 
-    private static DueDisplay Describe(string value, string? utc = null) => DueText.Describe(value, utc, s_now, s_us)!;
+    private static readonly TimeZoneInfo s_newYork = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+
+    private static DueDisplay Describe(string value, string? utc = null) => DueText.Describe(value, utc, s_now, s_newYork, s_us)!;
 
     // The culture's own clock format: ICU versions differ in the space before AM/PM (Linux uses
     // U+202F NARROW NO-BREAK SPACE, Windows an ordinary space).
@@ -63,6 +65,6 @@ public class DueTextTests
     [Fact]
     public void NoDueDateIsNull()
     {
-        Assert.Null(DueText.Describe(null, null, s_now, s_us));
+        Assert.Null(DueText.Describe(null, null, s_now, s_newYork, s_us));
     }
 }

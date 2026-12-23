@@ -82,6 +82,7 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
         long? listId = list is null ? (long?)null : ResolveList(s, list);
         category = string.IsNullOrWhiteSpace(category) ? null : category.Trim();
         DateTimeOffset now = clock.GetLocalNow();
+        TimeZoneInfo zone = clock.LocalTimeZone;
 
         IEnumerable<StoredTask> tasks;
         if (!string.IsNullOrWhiteSpace(query))
@@ -91,8 +92,8 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
         else
         {
             IReadOnlyList<StoredTask> all = s.GetTasks(listId);
-            tasks = all.Where(t => t.NeedsDoing).OrderBy(t => t.DueAt(now.Offset) is null)
-                .ThenBy(t => t.DueAt(now.Offset)?.SortKey ?? DateTime.MaxValue)
+            tasks = all.Where(t => t.NeedsDoing).OrderBy(t => t.DueAt(zone) is null)
+                .ThenBy(t => t.DueAt(zone)?.SortKey ?? DateTime.MaxValue)
                 .ThenBy(t => t.Summary, StringComparer.CurrentCultureIgnoreCase)
                 .Concat(all.Where(t => !t.NeedsDoing).OrderByDescending(t => t.CompletedUtc, StringComparer.Ordinal));
         }
@@ -100,11 +101,11 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
         List<StoredTask> matches = tasks
             .Where(t => t.Uid is not null)
             .Where(t => kind is { } k
-                ? SmartLists.Includes(k, t.NeedsDoing, t.DueAt(now.Offset), t.StartAt(now.Offset), now)
+                ? SmartLists.Includes(k, t.NeedsDoing, t.DueAt(zone), t.StartAt(zone), now)
                 : includeCompleted || t.NeedsDoing)
             .Where(t => category is null || SplitCategories(t.Categories).Contains(category, StringComparer.OrdinalIgnoreCase))
             .ToList();
-        List<TaskSummary> shown = matches.Take(limit).Select(t => Summary(t, now)).ToList();
+        List<TaskSummary> shown = matches.Take(limit).Select(t => Summary(t, now, zone)).ToList();
         return new TaskResults(Iso(DateOnly.FromDateTime(now.DateTime)), shown.Count, matches.Count > shown.Count, shown);
     }
 
@@ -117,7 +118,8 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
 
         DateTimeOffset now = clock.GetLocalNow();
         DateOnly today = DateOnly.FromDateTime(now.DateTime);
-        TaskMoment? due = TaskMoment.Parse(task.Due?.Value, task.Due?.Utc, now.Offset);
+        TimeZoneInfo zone = clock.LocalTimeZone;
+        TaskMoment? due = TaskMoment.Parse(task.Due?.Value, task.Due?.Utc, zone);
         bool open = task.NeedsDoing;
 
         TaskLink? parent = null;
@@ -137,14 +139,14 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
             detail.ListName,
             detail.CalendarId,
             Moment(due),
-            Moment(TaskMoment.Parse(task.Start?.Value, task.Start?.Utc, now.Offset)),
+            Moment(TaskMoment.Parse(task.Start?.Value, task.Start?.Utc, zone)),
             PriorityName(task.Priority),
             StatusName(task.Status),
             open && due is not null && due.IsOverdue(now),
             string.IsNullOrEmpty(task.RecurrenceRule) ? null : RecurrenceText.Describe(task.RecurrenceRule, CultureInfo.CurrentCulture),
             task.Categories,
             string.IsNullOrEmpty(task.Description) ? null : task.Description,
-            [.. task.Alarms.Select(a => Reminder(a, clock.LocalTimeZone))],
+            [.. task.Alarms.Select(a => Reminder(a, zone))],
             task.Location,
             task.Geo is { } geo ? string.Create(CultureInfo.InvariantCulture, $"{geo.Latitude},{geo.Longitude}") : null,
             task.PercentComplete,
@@ -155,15 +157,15 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
             detail.IsReadOnly);
     }
 
-    internal static TaskSummary Summary(StoredTask t, DateTimeOffset now)
+    internal static TaskSummary Summary(StoredTask t, DateTimeOffset now, TimeZoneInfo zone)
     {
-        TaskMoment? due = t.DueAt(now.Offset);
+        TaskMoment? due = t.DueAt(zone);
         return new TaskSummary(
             t.Uid!,
             Title(t.Summary),
             t.ListName,
             Moment(due),
-            Moment(t.StartAt(now.Offset)),
+            Moment(t.StartAt(zone)),
             PriorityName(t.Priority),
             StatusName(t.Status),
             t.NeedsDoing && due is not null && due.IsOverdue(now),

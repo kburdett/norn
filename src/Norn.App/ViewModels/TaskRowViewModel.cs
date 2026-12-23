@@ -11,8 +11,9 @@ public sealed partial class TaskRowViewModel : TaskListRow
 {
     private const double IndentPerLevel = 28;
 
+    /// <param name="zone">The user's time zone, which <paramref name="now"/> is in.</param>
     /// <param name="showList">Show which list the task is in (views that mix lists).</param>
-    public TaskRowViewModel(StoredTask task, int depth, DateTimeOffset now, CultureInfo culture, bool showList = false)
+    public TaskRowViewModel(StoredTask task, int depth, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture, bool showList = false)
     {
         ArgumentNullException.ThrowIfNull(task);
         ListName = showList ? task.ListName : "";
@@ -22,7 +23,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
         IsCompleted = !task.IsOpen;
         Indent = new Thickness(depth * IndentPerLevel, 0, 0, 0);
 
-        DueDisplay? due = Norn.Core.Tasks.DueText.Describe(task.Due, task.DueUtc, now, culture);
+        DueDisplay? due = Norn.Core.Tasks.DueText.Describe(task.Due, task.DueUtc, now, zone, culture);
         DueText = due?.Text ?? "";
         HasDue = due is not null;
         string dueBrush = due is { IsOverdue: true } && !IsCompleted ? "SystemFillColorCriticalBrush" : "TextFillColorSecondaryBrush";
@@ -30,9 +31,9 @@ public sealed partial class TaskRowViewModel : TaskListRow
 
         // Not started yet (start date in the future): dimmed, with "Starts …" saying when. The
         // caption is what a screen reader announces; dimming alone wouldn't be.
-        TaskMoment? start = TaskMoment.Parse(task.Start, task.StartUtc, now.Offset);
+        TaskMoment? start = TaskMoment.Parse(task.Start, task.StartUtc, zone);
         IsNotStarted = !IsCompleted && !SmartLists.HasStarted(start, now);
-        StartText = IsNotStarted ? "Starts " + Norn.Core.Tasks.DueText.Describe(task.Start, task.StartUtc, now, culture)!.Text : "";
+        StartText = IsNotStarted ? "Starts " + Norn.Core.Tasks.DueText.Describe(task.Start, task.StartUtc, now, zone, culture)!.Text : "";
 
         IsRecurring = task.RecurrenceRule is not null;
         Categories = task.Categories.Length == 0 ? "" : "#" + task.Categories.Replace("\n", "  #", StringComparison.Ordinal);

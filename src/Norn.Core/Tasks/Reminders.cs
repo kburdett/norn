@@ -33,27 +33,27 @@ public static class Reminders
             return StoredDate.TryInstant(absolute, out DateTimeOffset at) ? at : null;
 
         DateTimeOffset? anchor = alarm.Related == "END" ? Instant(due, dueUtc, zone) : Instant(start, startUtc, zone);
-        return anchor?.AddSeconds(alarm.OffsetSeconds ?? 0);
+        if (anchor is not { } from) return null;
+
+        // Whole days are days on the calendar, whatever the clocks do in between: "1 day before" 9:00 is 9:00.
+        long seconds = alarm.OffsetSeconds ?? 0;
+        long days = seconds / TimeSpan.SecondsPerDay;
+        try
+        {
+            if (days != 0) from = LocalTimes.AtWall(TimeZoneInfo.ConvertTime(from, zone).DateTime.AddDays(days), zone);
+            return from.AddSeconds(seconds % TimeSpan.SecondsPerDay);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null; // before the first year there is, or after the last
+        }
     }
 
-    /// <summary>A stored start or due value as an instant: its UTC time, or a wall time in <paramref name="zone"/>.</summary>
+    /// <summary>A stored start or due value as an instant: the same moment as shown, with a date-only value at <see cref="DateOnlyTime"/> in <paramref name="zone"/>.</summary>
     internal static DateTimeOffset? Instant(string? value, string? utc, TimeZoneInfo zone)
     {
-        if (string.IsNullOrEmpty(value)) return null;
-        if (utc is not null && StoredDate.TryInstant(utc, out DateTimeOffset instant))
-            return instant;
-
-        DateTime wall;
-        if (StoredDate.TryDay(value, out DateOnly day))
-            wall = day.ToDateTime(DateOnlyTime);
-        else if (value.EndsWith('Z') && StoredDate.TryInstant(value, out DateTimeOffset z))
-            return z;
-        else if (!StoredDate.TryWallTime(value, out wall))
-            return null;
-
-        // A wall time skipped by a daylight saving change moves on by the gap.
-        if (zone.IsInvalidTime(wall)) wall = wall.AddHours(1);
-        return new DateTimeOffset(wall, zone.GetUtcOffset(wall));
+        if (TaskMoment.Parse(value, utc, zone) is not { } moment) return null;
+        return moment.At ?? LocalTimes.AtWall(moment.Day.ToDateTime(DateOnlyTime), zone);
     }
 
     /// <summary>

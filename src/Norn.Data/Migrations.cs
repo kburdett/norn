@@ -209,6 +209,10 @@ internal static class Migrations
             PRIMARY KEY (activity_id, position)
         );
         """,
+
+        // 9: no new columns. PimStore re-parses the tasks whose dates it couldn't fully read before:
+        // due dates given as a DURATION, and times in a zone only the item defines.
+        "",
     ];
 
     /// <summary>The migration that added <c>tasks.completed_early</c>, which needs existing rows re-parsed.</summary>
@@ -219,4 +223,7 @@ internal static class Migrations
 
     /// <summary>The migration that added the alarms table, which needs existing rows re-parsed.</summary>
     public const int Alarms = 7;
+
+    /// <summary>The migration that re-parses tasks with dates Norn couldn't read before.</summary>
+    public const int Dates = 9;
 }

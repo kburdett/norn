@@ -66,6 +66,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         scheduler.Completed += _onCompleted;
         scheduler.WaitingForNetwork += _onWaitingForNetwork;
         UiErrors.Reported += _onError;
+
+        _lastMinute = _clock.GetLocalNow();
+        _lastZone = _clock.LocalTimeZone;
+        _minute = _ui.CreateTimer();
+        _minute.IsRepeating = false;
+        _minute.OnTick(OnMinute);
+        WaitForNextMinute();
     }
 
     /// <summary>
@@ -77,6 +84,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     {
         if (_detached) return;
         _detached = true;
+        _minute.Stop();
         _closing = _reader.DisposeAsync().AsTask();
         _scheduler.Started -= _onStarted;
         _scheduler.Completed -= _onCompleted;
@@ -91,6 +99,45 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     {
         Detach();
         await _closing.ConfigureAwait(false);
+    }
+
+    // ---- Time passing: what's shown depends on the time, not only on the tasks ----
+
+    private readonly DispatcherQueueTimer _minute;
+    private DateTimeOffset _lastMinute;
+    private TimeZoneInfo _lastZone;
+
+    private void WaitForNextMinute()
+    {
+        _minute.Interval = TimeSpan.FromSeconds(60 - _clock.GetLocalNow().Second);
+        _minute.Start();
+    }
+
+    /// <summary>
+    /// As each minute begins (or on waking from sleep): shows the tasks again if that changes
+    /// anything. It's another day, a task's due or start time has come, or Windows' time zone changed.
+    /// </summary>
+    private void OnMinute()
+    {
+        if (_detached) return;
+        WaitForNextMinute();
+        TimeZoneInfo.ClearCachedData(); // .NET keeps the zone it first saw
+        DateTimeOffset before = _lastMinute;
+        DateTimeOffset now = _clock.GetLocalNow();
+        TimeZoneInfo zone = _clock.LocalTimeZone;
+        bool moved = !zone.Equals(_lastZone);
+        (_lastMinute, _lastZone) = (now, zone);
+        if (!moved && before.Date == now.Date
+            && !_shown.Tasks.Any(t => t.NeedsDoing && (Changed(Due(t)) || Changed(Start(t))))) return;
+
+        LoadAsync().Forget();
+        if (moved && Detail is { } pane)
+        {
+            Detail = null; // its times are in the old zone
+            OpenDetail(pane.ItemId);
+        }
+
+        bool Changed(TaskMoment? moment) => moment?.ChangedBetween(before, now) == true;
     }
 
     private void OnUi(Action action) => _ui.Run(() =>
@@ -183,6 +230,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             bool reload = _reloadWanted;
             string? query = (CurrentView as TaskView.Search)?.Query;
             DateTimeOffset now = _clock.GetLocalNow();
+            TimeZoneInfo zone = _clock.LocalTimeZone;
             StringComparer byName = StringComparer.CurrentCultureIgnoreCase;
             bool withSettings = IsSettingsOpen;
             StoreSnapshot? fresh;
@@ -190,7 +238,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             try
             {
                 (fresh, found) = await _reader.ReadAsync(store => (
-                    reload ? StoreSnapshot.Read(store, now, byName, withSettings) : null,
+                    reload ? StoreSnapshot.Read(store, now, zone, byName, withSettings) : null,
                     query is null ? null : store.SearchTasks(query)));
             }
 #pragma warning disable CA1031 // Reported, and the newer request still gets its read; without one, it goes to the callers.
@@ -282,14 +330,14 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 TaskListViewModel? list = Lists.FirstOrDefault(l => l.Id == listId);
                 List<StoredTask> tasks = _shown.Tasks.Where(t => t.CalendarId == listId).ToList();
                 CompletedSplit<StoredTask> split = CompletedSection.Split(tasks, t => t.Uid, t => t.ParentUid, t => !t.NeedsDoing, t => t.CompletedUtc);
-                foreach ((StoredTask task, int depth) in split.Open) rows.Add(new TaskRowViewModel(task, depth, now, culture));
+                foreach ((StoredTask task, int depth) in split.Open) rows.Add(new TaskRowViewModel(task, depth, now, _clock.LocalTimeZone, culture));
                 if (split.Completed.Count > 0 || split.Deletable.Count > 0)
                 {
                     bool expanded = AppSettings.Current.ExpandedCompletedLists.Contains(listId);
                     _deletableCompleted = split.Deletable;
                     int removed = split.Deletable.Sum(t => 1 + _shown.SubtaskCounts.GetValueOrDefault(t.ItemId));
                     rows.Add(new CompletedHeaderRow(split.Completed.Count(r => r.Depth == 0), removed, expanded, list is { IsReadOnly: false }));
-                    if (expanded) foreach ((StoredTask task, int depth) in split.Completed) rows.Add(new TaskRowViewModel(task, depth, now, culture));
+                    if (expanded) foreach ((StoredTask task, int depth) in split.Completed) rows.Add(new TaskRowViewModel(task, depth, now, _clock.LocalTimeZone, culture));
                 }
                 int openCount = tasks.Count(t => t.IsOpen);
                 Heading = list?.Name ?? "Tasks";
@@ -301,9 +349,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             case TaskView.Smart(var kind):
             {
                 IEnumerable<StoredTask> tasks = SmartLists.Order(
-                    _shown.Tasks.Where(t => SmartLists.Includes(kind, t.NeedsDoing, Due(t, now), Start(t, now), now)),
-                    t => Due(t, now), t => t.Summary);
-                ShowMixed(rows, tasks, now, culture);
+                    _shown.Tasks.Where(t => SmartLists.Includes(kind, t.NeedsDoing, Due(t), Start(t), now)),
+                    t => Due(t), t => t.Summary);
+                ShowMixed(rows, tasks, now, _clock.LocalTimeZone, culture);
                 Heading = kind.ToString();
                 Subheading = Phrases.Count(rows.Count, "open task") + kind switch
                 {
@@ -328,8 +376,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             {
                 IEnumerable<StoredTask> tasks = SmartLists.Order(
                     _shown.Tasks.Where(t => t.NeedsDoing && t.Categories.Split('\n').Contains(name, StringComparer.OrdinalIgnoreCase)),
-                    t => Due(t, now), t => t.Summary);
-                ShowMixed(rows, tasks, now, culture);
+                    t => Due(t), t => t.Summary);
+                ShowMixed(rows, tasks, now, _clock.LocalTimeZone, culture);
                 Heading = $"#{name}";
                 Subheading = Phrases.Count(rows.Count, "open task");
                 EmptyMessage = rows.Count == 0 ? "No open tasks with this category." : null;
@@ -338,7 +386,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             case TaskView.Search(var query):
             {
                 // Best match first; completed tasks are found too (dimmed), since you may be looking for one.
-                ShowMixed(rows, _found?.Tasks ?? [], now, culture);
+                ShowMixed(rows, _found?.Tasks ?? [], now, _clock.LocalTimeZone, culture);
                 Heading = "Search";
                 Subheading = $"{Phrases.Count(rows.Count, "result")} for “{query}”";
                 EmptyMessage = rows.Count == 0 ? $"No tasks match “{query}”." : null;
@@ -359,9 +407,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         else if (CurrentView is TaskView.Search && _viewBeforeSearch is { } previous) await ShowAsync(previous);
     }
 
-    private static void ShowMixed(List<TaskListRow> rows, IEnumerable<StoredTask> tasks, DateTimeOffset now, CultureInfo culture)
+    private static void ShowMixed(List<TaskListRow> rows, IEnumerable<StoredTask> tasks, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture)
     {
-        foreach (StoredTask task in tasks) rows.Add(new TaskRowViewModel(task, 0, now, culture, showList: true));
+        foreach (StoredTask task in tasks) rows.Add(new TaskRowViewModel(task, 0, now, zone, culture, showList: true));
     }
 
     // ---- Completed section (design: "Completed tasks") ----
@@ -493,7 +541,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         {
             // Where a repeating task went goes in the history, not a toast (design: "toasts only for major events").
             string? next = outcome == CompletionOutcome.Advanced && _shown.Tasks.FirstOrDefault(t => t.ItemId == row.ItemId) is { } moved
-                ? DueText.Describe(moved.Due, moved.DueUtc, _clock.GetLocalNow(), CultureInfo.CurrentCulture)?.Text
+                ? DueText.Describe(moved.Due, moved.DueUtc, _clock.GetLocalNow(), _clock.LocalTimeZone, CultureInfo.CurrentCulture)?.Text
                 : null;
             RecordEdit($"Completed “{row.Title}”" + (next is null ? "" : $" (next due {next})"), row.ItemId, before);
         }
@@ -707,7 +755,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         string? uid = null;
-        if (await EditAsync(0, "Couldn't add the task", async _ => uid = await Accounts.AddTaskAsync(list.Id, fields, s_localTimeZone), fromList: false))
+        if (await EditAsync(0, "Couldn't add the task", async _ => uid = await Accounts.AddTaskAsync(list.Id, fields, LocalTimes.IanaId(_clock.LocalTimeZone)), fromList: false))
         {
             QuickAddText = ""; // only once it's saved, so a failure doesn't lose what was typed
             if (uid is { } added) Record($"Added “{fields.Title}” to {list.Name}", null, () => Accounts.DeleteByUidAsync(added));
@@ -721,12 +769,6 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public bool HasDetail => Detail is not null;
 
-    /// <summary>The zone new times are written in: the computer's, as an IANA ID (what CalDAV clients expect).</summary>
-    private static readonly string s_localTimeZone =
-        TimeZoneInfo.Local.HasIanaId ? TimeZoneInfo.Local.Id
-        : TimeZoneInfo.TryConvertWindowsIdToIanaId(TimeZoneInfo.Local.Id, out string? iana) ? iana
-        : "UTC";
-
     /// <summary>Opens the detail pane on a task (reading it fresh from the store).</summary>
     public void OpenDetail(long itemId)
     {
@@ -736,7 +778,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             Detail = null;
             return;
         }
-        TaskDetailViewModel pane = new(detail, SaveFieldAsync, s_localTimeZone, CultureInfo.CurrentCulture, _clock);
+        TaskDetailViewModel pane = new(detail, SaveFieldAsync, CultureInfo.CurrentCulture, _clock);
         pane.SetConflicts(_store.GetConflictCopy(itemId), _store.GetConflict(itemId), detail.RawIcs, CultureInfo.CurrentCulture);
         pane.SourceIcs = detail.RawIcs;
         pane.SetMoveTargets(Lists.Where(l => l.AccountId == detail.AccountId && (!l.IsReadOnly || l.Id == detail.CalendarId)).ToList(), detail.CalendarId);
@@ -970,9 +1012,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         else AppLog.For("Norn.Edits").EditFailedUnexpectedly(itemId, ex);
     }
 
-    private static TaskMoment? Due(StoredTask task, DateTimeOffset now) => task.DueAt(now.Offset);
+    private TaskMoment? Due(StoredTask task) => task.DueAt(_clock.LocalTimeZone);
 
-    private static TaskMoment? Start(StoredTask task, DateTimeOffset now) => task.StartAt(now.Offset);
+    private TaskMoment? Start(StoredTask task) => task.StartAt(_clock.LocalTimeZone);
 
     /// <summary>A new account was added (and synced once): show it.</summary>
     public void OnAccountAdded(SyncSummary firstSync)
