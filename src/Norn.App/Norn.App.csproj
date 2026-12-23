@@ -55,6 +55,7 @@
     <ProjectReference Include="..\Norn.Diagnostics\Norn.Diagnostics.csproj" />
     <ProjectReference Include="..\Norn.Sync.CalDav\Norn.Sync.CalDav.csproj" />
     <ProjectReference Include="..\Norn.Agent\Norn.Agent.csproj" />
+    <ProjectReference Include="..\Norn.Updates\Norn.Updates.csproj" />
     <!-- ADR 0003: Ical.Net creates types by reflection and breaks when trimmed. -->
     <TrimmerRootAssembly Include="Ical.Net" />
   </ItemGroup>

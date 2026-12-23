@@ -25,9 +25,10 @@ public sealed partial class MainWindow : Window
 {
     private readonly DispatcherQueueTimer _searchDelay;
 
-    public MainWindow(MainViewModel viewModel, AppSettings settings)
+    public MainWindow(MainViewModel viewModel, UpdateViewModel updates, AppSettings settings)
     {
         ViewModel = viewModel;
+        _updates = updates;
         _settings = settings;
         InitializeComponent();
         Sidebar.Attach(viewModel, settings);
@@ -84,6 +85,7 @@ public sealed partial class MainWindow : Window
     public MainViewModel ViewModel { get; }
 
     private readonly AppSettings _settings;
+    private readonly UpdateViewModel _updates;
 
     /// <summary>
     /// Shows the same view as before the reload; on first load, the sidebar's first: Today, unless
@@ -118,12 +120,14 @@ public sealed partial class MainWindow : Window
         ViewModel.ShowAsync(view).Forget();
     }
 
+    private void OnSettingsChosen(object? sender, EventArgs e) => ShowSettings();
+
     /// <summary>Puts the settings page in the task view's place.</summary>
-    private void OnSettingsChosen(object? sender, EventArgs e)
+    private void ShowSettings()
     {
         if (ViewModel.IsSettingsOpen) return;
         ViewModel.OpenSettings();
-        SettingsHost.Content = new SettingsPage(ViewModel.Settings!, ViewModel);
+        SettingsHost.Content = new SettingsPage(ViewModel.Settings!, ViewModel, _updates);
         SettingsHost.Visibility = Visibility.Visible;
         TaskViewGrid.Visibility = Visibility.Collapsed;
         Sidebar.SelectSettings();
@@ -212,6 +216,16 @@ public sealed partial class MainWindow : Window
         await CommitFocusedFieldAsync();
         SearchBox.Text = "";
         await DisplayAsync(new TaskView.Smart(SmartList.Today));
+    }
+
+    /// <summary>The update notification was clicked: Settings, at About, installing the update if that's what was asked.</summary>
+    public async Task ShowUpdateAsync(bool install)
+    {
+        BringToFront();
+        await CommitFocusedFieldAsync();
+        ShowSettings();
+        (SettingsHost.Content as SettingsPage)?.ShowAbout();
+        if (install) await _updates.InstallFromNotificationAsync();
     }
 
     /// <summary>Back to the task view (choosing a list, a shortcut, or a search).</summary>

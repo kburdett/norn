@@ -1,0 +1,53 @@
+<UserControl
+    x:Class="Norn.App.AboutSection"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:Norn.App.ViewModels"
+    xmlns:local="using:Norn.App">
+
+  <!-- The end of the settings page: this Norn, and newer ones (design: "Updating"). -->
+  <StackPanel Spacing="8">
+    <TextBlock Text="About" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,16,0,0" />
+    <Grid Padding="16" CornerRadius="8" ColumnSpacing="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <StackPanel Spacing="2" VerticalAlignment="Center">
+        <TextBlock Text="{x:Bind vm:UpdateViewModel.VersionText}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+        <TextBlock Text="{x:Bind vm:UpdateViewModel.BuildText}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                   Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        <HyperlinkButton Content="Norn on GitHub" NavigateUri="https://github.com/kburdett/norn" Padding="0" />
+      </StackPanel>
+      <Button Grid.Column="1" Content="Copy" Click="OnCopyClick" VerticalAlignment="Center"
+              ToolTipService.ToolTip="Copy the version and build, for a bug report" AutomationProperties.Name="Copy version and build" />
+    </Grid>
+    <Grid Padding="16" CornerRadius="8" ColumnSpacing="16" RowSpacing="12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+      </Grid.RowDefinitions>
+      <StackPanel Spacing="2" VerticalAlignment="Center">
+        <TextBlock Text="{x:Bind ViewModel.StatusTitle, Mode=OneWay}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        <TextBlock Text="{x:Bind ViewModel.StatusDetail, Mode=OneWay}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                   Visibility="{x:Bind local:Bind.VisibleIfText(ViewModel.StatusDetail), Mode=OneWay}"
+                   Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        <HyperlinkButton Content="What's new" Padding="0" Click="OnReleaseClick"
+                         Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasUpdate), Mode=OneWay}" />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center">
+        <Button Content="Download and install" Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.InstallCommand}" HorizontalAlignment="Stretch"
+                Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.CanInstall), Mode=OneWay}" />
+        <Button Content="Get it from GitHub" Style="{StaticResource AccentButtonStyle}" Click="OnReleaseClick" HorizontalAlignment="Stretch"
+                Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.MustDownloadByHand), Mode=OneWay}" />
+        <Button Content="Check for updates" Command="{x:Bind ViewModel.CheckCommand}" HorizontalAlignment="Stretch" />
+      </StackPanel>
+      <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Value="{x:Bind ViewModel.DownloadPercent, Mode=OneWay}" AutomationProperties.Name="Download progress"
+                   Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.IsDownloading), Mode=OneWay}" />
+    </Grid>
+  </StackPanel>
+</UserControl>

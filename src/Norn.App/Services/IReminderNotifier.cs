@@ -13,11 +13,15 @@ internal static class ReminderActions
 
     /// <summary>The grouped notification's.</summary>
     public const string Today = "today";
+
+    /// <summary>The update notification's: its body opens Settings at About, and its button installs the update too.</summary>
+    public const string ShowUpdate = "update";
+    public const string InstallUpdate = "installUpdate";
 }
 
 /// <summary>What the user did with a reminder notification.</summary>
 /// <param name="Action">One of <see cref="ReminderActions"/>.</param>
-/// <param name="Uid">The task, for everything but <see cref="ReminderActions.Today"/>.</param>
+/// <param name="Uid">The task, for the actions on one.</param>
 /// <param name="SnoozeMinutes">For <see cref="ReminderActions.Snooze"/>: the choice in the notification's box.</param>
 public sealed record ReminderAction(string Action, string? Uid, int SnoozeMinutes);
 

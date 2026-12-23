@@ -51,6 +51,12 @@ internal static class AppPaths
             ? TimeSpan.FromSeconds(seconds)
             : null;
 
+    /// <summary>
+    /// <c>NORN_CHECK_UPDATES=1</c> (for testing): check for updates after starting even in a copy the
+    /// installer didn't put here, such as a development build.
+    /// </summary>
+    public static bool AlwaysCheckForUpdates => Environment.GetEnvironmentVariable("NORN_CHECK_UPDATES") == "1";
+
     /// <summary>Appends an unhandled exception to <see cref="CrashLog"/> (even if logging never started).</summary>
     public static void WriteCrashLog(Exception exception)
     {

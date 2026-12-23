@@ -10,11 +10,19 @@ namespace Norn.App;
 /// <summary>The settings page; its account actions ask first, since they discard or remove data.</summary>
 public sealed partial class SettingsPage : UserControl
 {
-    public SettingsPage(SettingsViewModel viewModel, MainViewModel main)
+    public SettingsPage(SettingsViewModel viewModel, MainViewModel main, UpdateViewModel updates)
     {
         ViewModel = viewModel;
         Main = main;
         InitializeComponent();
+        About.Attach(updates);
+    }
+
+    /// <summary>Scrolls to the About section (the update notification was clicked), once the page is laid out.</summary>
+    public void ShowAbout()
+    {
+        if (About.IsLoaded) About.StartBringIntoView();
+        else About.Loaded += (_, _) => About.StartBringIntoView();
     }
 
     public SettingsViewModel ViewModel { get; }
@@ -66,7 +74,7 @@ public sealed partial class SettingsPage : UserControl
     private void OnCopyMcpPathClick(object sender, RoutedEventArgs e) => Copy(sender, SettingsViewModel.McpCommand);
 
     /// <summary>Puts <paramref name="text"/> on the clipboard; the button says "Copied" for a moment.</summary>
-    private static void Copy(object sender, string text)
+    internal static void Copy(object sender, string text)
     {
         DataPackage package = new();
         package.SetText(text);

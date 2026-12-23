@@ -255,6 +255,8 @@
           </ItemsControl>
         </StackPanel>
       </Expander>
+
+      <local:AboutSection x:Name="About" />
     </StackPanel>
   </ScrollViewer>
 </UserControl>
