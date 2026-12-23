@@ -41,15 +41,20 @@ public sealed partial class TaskRowViewModel : TaskListRow
         HasLocation = task.HasLocation;
         HasDetails = HasDue || IsRecurring || HasCategories || HasListName || IsNotStarted || HasLocation;
 
-        // The checkbox's color: the priority level (none gray, low blue, medium yellow, high red).
-        string priorityBrush = Priority.Level(task.Priority) switch
+        // The priority level: the checkbox's color (none gray, low blue, medium yellow, high red),
+        // and marks in the caption, for anyone who can't tell the colors apart.
+        int level = Priority.Level(task.Priority);
+        (string checkBoxStyle, PriorityMark) = level switch
         {
-            Priority.High => "PriorityHighBrush",
-            Priority.Medium => "PriorityMediumBrush",
-            Priority.Low => "PriorityLowBrush",
-            _ => "PriorityNoneBrush",
+            Priority.High => ("PriorityHighCheckBoxStyle", "!!!"),
+            Priority.Medium => ("PriorityMediumCheckBoxStyle", "!!"),
+            Priority.Low => ("PriorityLowCheckBoxStyle", "!"),
+            _ => ("PriorityNoneCheckBoxStyle", ""),
         };
-        PriorityBrush = Resource(priorityBrush);
+        CheckBoxStyle = (Style)Application.Current.Resources[checkBoxStyle];
+        HasPriority = level != Priority.None;
+        PriorityName = Priority.Describe(level);
+        HasDetails |= HasPriority;
         // Another app ended this repeating series with dates still left: not dimmed like other
         // completed tasks, since it needs a decision (Repair, or Ended on purpose).
         ItemId = task.ItemId;
@@ -65,7 +70,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
             : IsCompleted ? "Mark as not done"
             : IsRecurring ? "Complete (moves on to the next date)"
             : "Complete";
-        Opacity = IsCompletedEarly ? 1.0 : IsCompleted ? 0.55 : IsNotStarted ? 0.6 : 1.0;
+        TitleOpacity = !IsCompletedEarly && (IsCompleted || IsNotStarted) ? 0.65 : 1.0; // still 4.5:1 in both themes
         SyncNote = task.LocalState switch
         {
             LocalStates.Conflict => "Conflict: open to choose a version",
@@ -78,7 +83,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
         {
             Title,
             IsCompleted ? "completed" : "",
-            Priority.Level(task.Priority) is var level and not Priority.None ? Priority.Describe(level) : "",
+            HasPriority ? PriorityName : "",
             due is null ? "" : due.IsOverdue && !IsCompleted ? $"overdue, due {DueText}" : $"due {DueText}",
             StartText,
             IsRecurring ? "repeats" : "",
@@ -89,13 +94,13 @@ public sealed partial class TaskRowViewModel : TaskListRow
             SyncNote,
         }.Where(part => part.Length > 0));
         _look = new Look(Title, IsCompleted, depth, DueText, dueBrush, IsNotStarted, StartText, IsRecurring, Categories,
-            HasLocation, ListName, task.ListColor, priorityBrush, IsCompletedEarly, CanToggle, CheckBoxTip, SyncNote);
+            HasLocation, ListName, task.ListColor, level, IsCompletedEarly, CanToggle, CheckBoxTip, SyncNote);
     }
 
     /// <summary>Everything the row shows; brushes by their resource name, the list's color as stored.</summary>
     private readonly record struct Look(
         string Title, bool IsCompleted, int Depth, string DueText, string DueBrush, bool IsNotStarted, string StartText,
-        bool IsRecurring, string Categories, bool HasLocation, string ListName, string? ListColor, string PriorityBrush,
+        bool IsRecurring, string Categories, bool HasLocation, string ListName, string? ListColor, int PriorityLevel,
         bool IsCompletedEarly, bool CanToggle, string CheckBoxTip, string SyncNote);
 
     private readonly Look _look;
@@ -172,9 +177,18 @@ public sealed partial class TaskRowViewModel : TaskListRow
 
     public bool HasDetails { get; }
 
-    public Brush PriorityBrush { get; }
+    /// <summary>The checkbox in its priority's color.</summary>
+    public Style CheckBoxStyle { get; }
 
-    public double Opacity { get; }
+    /// <summary>"!!!" high, "!!" medium, "!" low; empty for none.</summary>
+    public string PriorityMark { get; }
+
+    public bool HasPriority { get; }
+
+    public string PriorityName { get; }
+
+    /// <summary>Dimmed for a completed task, or one that hasn't started.</summary>
+    public double TitleOpacity { get; }
 
     public string SyncNote { get; }
 

@@ -121,6 +121,7 @@ public sealed partial class MainWindow : Window
                 Navigation.MenuItems.Clear();
                 foreach (object item in items) Navigation.MenuItems.Add(item);
             }
+            ArrangeCounts();
         }
         finally
         {
@@ -200,12 +201,34 @@ public sealed partial class MainWindow : Window
         NavigationViewItem item = new() { Content = EntryName(name), Tag = view, Icon = new FontIcon { Glyph = glyph } };
         if (count > 0)
         {
-            item.InfoBadge = new InfoBadge { Value = count };
-            if (critical) item.InfoBadge.Style = (Style)Application.Current.Resources["CriticalValueInfoBadgeStyle"];
+            item.InfoBadge = CountBadge(count, critical);
         }
-        ToolTipService.SetToolTip(item, name);
+        ToolTipService.SetToolTip(item, OpenTasksName(name, count));
         AutomationProperties.SetName(item, OpenTasksName(name, count));
         return item;
+    }
+
+    /// <summary>A plain number, or (Overdue) a red badge.</summary>
+    private static InfoBadge CountBadge(int count, bool critical) => new()
+    {
+        Value = count,
+        Style = (Style)Application.Current.Resources[critical ? "CriticalValueInfoBadgeStyle" : "CountInfoBadgeStyle"],
+    };
+
+    /// <summary>
+    /// In the narrow sidebar a count sits on top of its icon, so only Overdue's shows, moved clear
+    /// of the scroll bar. The others are in the tooltips.
+    /// </summary>
+    private void ArrangeCounts()
+    {
+        bool open = Navigation.IsPaneOpen;
+        foreach (NavigationViewItem item in Navigation.MenuItems.OfType<NavigationViewItem>())
+        {
+            if (item.InfoBadge is not { } badge) continue;
+            bool overdue = item.Tag is TaskView.Smart { Kind: SmartList.Overdue };
+            badge.Visibility = open || overdue ? Visibility.Visible : Visibility.Collapsed;
+            badge.Margin = new Thickness(0, 0, open ? 0 : 10, 0);
+        }
     }
 
     /// <summary>An entry's name; one too long to fit ends in "…" rather than mid-letter.</summary>
@@ -220,10 +243,10 @@ public sealed partial class MainWindow : Window
             Content = EntryName(list.Name),
             Icon = new FontIcon { Glyph = "", FontSize = 10, Foreground = list.ColorBrush }, // CircleFill
         };
-        if (list.OpenTasks > 0) item.InfoBadge = new InfoBadge { Value = list.OpenTasks };
-        ToolTipService.SetToolTip(item, list.IsReadOnly ? $"{list.Name} (read-only)" : list.Name);
-        AutomationProperties.SetName(item,
-            OpenTasksName(list.Name, list.OpenTasks));
+        if (list.OpenTasks > 0) item.InfoBadge = CountBadge(list.OpenTasks, critical: false);
+        string name = OpenTasksName(list.Name, list.OpenTasks);
+        ToolTipService.SetToolTip(item, list.IsReadOnly ? $"{name} (read-only)" : name);
+        AutomationProperties.SetName(item, name);
         return item;
     }
 
@@ -431,6 +454,7 @@ public sealed partial class MainWindow : Window
         }
         SettingsButton.HorizontalAlignment = open ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
         SettingsText.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        ArrangeCounts();
         AlignSearchBox();
     }
 
