@@ -32,10 +32,8 @@ public static class DueText
     private static string Day(DateOnly date, DateOnly today, CultureInfo culture)
     {
         int days = date.DayNumber - today.DayNumber;
-        return days switch
+        return DayText.Near(date, today) ?? days switch
         {
-            0 => "Today",
-            1 => "Tomorrow",
             -1 => "Yesterday",
             > 1 and < 7 => date.ToString("dddd", culture),
             _ when date.Year == today.Year => date.ToString("MMM d", culture),

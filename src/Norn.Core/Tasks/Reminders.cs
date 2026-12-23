@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace Norn.Core.Tasks;
 
 /// <summary>
@@ -32,7 +30,7 @@ public static class Reminders
         ArgumentNullException.ThrowIfNull(alarm);
         ArgumentNullException.ThrowIfNull(zone);
         if (alarm.AbsoluteUtc is { } absolute)
-            return DateTimeOffset.TryParse(absolute, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset at) ? at : null;
+            return StoredDate.TryInstant(absolute, out DateTimeOffset at) ? at : null;
 
         DateTimeOffset? anchor = alarm.Related == "END" ? Instant(due, dueUtc, zone) : Instant(start, startUtc, zone);
         return anchor?.AddSeconds(alarm.OffsetSeconds ?? 0);
@@ -42,15 +40,15 @@ public static class Reminders
     internal static DateTimeOffset? Instant(string? value, string? utc, TimeZoneInfo zone)
     {
         if (string.IsNullOrEmpty(value)) return null;
-        if (utc is not null && DateTimeOffset.TryParse(utc, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset instant))
+        if (utc is not null && StoredDate.TryInstant(utc, out DateTimeOffset instant))
             return instant;
 
         DateTime wall;
-        if (value.Length == 10 && DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly day))
+        if (StoredDate.TryDay(value, out DateOnly day))
             wall = day.ToDateTime(DateOnlyTime);
-        else if (value.EndsWith('Z') && DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset z))
+        else if (value.EndsWith('Z') && StoredDate.TryInstant(value, out DateTimeOffset z))
             return z;
-        else if (!DateTime.TryParseExact(value, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out wall))
+        else if (!StoredDate.TryWallTime(value, out wall))
             return null;
 
         // A wall time skipped by a daylight saving change moves on by the gap.

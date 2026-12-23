@@ -1,4 +1,5 @@
 using Microsoft.UI;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Norn.Core.Tasks;
 using Norn.Data;
@@ -23,7 +24,7 @@ public sealed partial class TaskListViewModel(TaskListSummary list)
     /// <summary>The list's own color from the server, or the accent color if it has none.</summary>
     public Brush ColorBrush { get; } = ListColor.Parse(list.Color) is { } c
         ? new SolidColorBrush(ColorHelper.FromArgb(c.A, c.R, c.G, c.B))
-        : (Brush)Microsoft.UI.Xaml.Application.Current.Resources["AccentFillColorDefaultBrush"];
+        : (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
 
     /// <summary>The list's name: what screen readers announce for it in a picker.</summary>
     public override string ToString() => Name;

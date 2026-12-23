@@ -13,8 +13,8 @@ public sealed record TodoEdit(string Name, IReadOnlySet<string> Properties, Func
 }
 
 /// <summary>
-/// The kinds of edit Norn makes, applied straight to Ical.Net's model. When Norn's own edit
-/// operations exist (M3), these should call them instead, so the tests cover the real code path.
+/// The kinds of edit Norn makes, applied straight to Ical.Net's model. They check what
+/// the library keeps; Norn's own edits (TaskEdits) are tested on their own.
 /// </summary>
 public static class TodoEdits
 {

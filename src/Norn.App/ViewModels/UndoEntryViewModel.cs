@@ -1,4 +1,3 @@
-using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace Norn.App.ViewModels;
@@ -9,7 +8,7 @@ public sealed partial class UndoEntryViewModel(string description, DateTimeOffse
     /// <summary>"Completed “Pay water bill” (next due Dec 9)".</summary>
     public string Description { get; } = description;
 
-    public string TimeText { get; } = at.ToLocalTime().ToString("t", CultureInfo.CurrentCulture);
+    public string TimeText { get; } = Phrases.Time(at);
 
     /// <summary>The task it changed, if one (to refresh the detail pane after undoing).</summary>
     public long? ItemId { get; } = itemId;

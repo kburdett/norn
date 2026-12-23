@@ -24,7 +24,7 @@ public sealed record StoreSnapshot(
     /// <summary>Before the first read.</summary>
     public static StoreSnapshot Empty { get; } = new([], false, [], new Dictionary<long, int>(), [], [], 0, 0, false);
 
-    /// <param name="byName">Compares category names as the user's language does.</param>
+    /// <param name="byName">Sorts category names as the user's language does (they're matched regardless of it).</param>
     /// <param name="withSettings">The settings page is open: read what it shows too.</param>
     public static StoreSnapshot Read(PimStore store, DateTimeOffset now, StringComparer byName, bool withSettings)
     {
@@ -41,7 +41,7 @@ public sealed record StoreSnapshot(
                 .Select(kind => (kind, open.Count(t => SmartLists.Includes(kind, true, t.DueAt(now.Offset), t.StartAt(now.Offset), now))))
                 .ToList(),
             open.SelectMany(t => t.Categories.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-                .GroupBy(c => c, byName)
+                .GroupBy(c => c, StringComparer.OrdinalIgnoreCase)
                 .Select(g => (g.First(), g.Count()))
                 .OrderBy(c => c.Item1, byName)
                 .ToList(),

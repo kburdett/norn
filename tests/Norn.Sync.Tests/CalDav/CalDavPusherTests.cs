@@ -45,7 +45,7 @@ public sealed class CalDavPusherTests : IDisposable
         CalDavPusher.PushAsync(_client, _writer, list ?? Tasks, list == Other ? FakeCalendar.OtherUrl : FakeCalendar.Url, _clock, Token);
 
     private Task<PullReport> Pull(StoredCalendar? list = null) =>
-        CalDavPuller.PullAsync(_client, _writer, list ?? Tasks, list == Other ? FakeCalendar.OtherUrl : FakeCalendar.Url, Token);
+        CalDavPuller.PullAsync(_client, _writer, list ?? Tasks, list == Other ? FakeCalendar.OtherUrl : FakeCalendar.Url, _clock, Token);
 
     private StoredItem Item(string uid) => Assert.Single(_store.FindItemsByUid(uid));
 
@@ -404,7 +404,7 @@ public sealed class CalDavPusherTests : IDisposable
     {
         StoredCalendar readOnly = _store.UpsertCollection(_accountId, "/remote.php/dav/calendars/norn/shared/", "Shared", null, true, false, true);
 
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<StoreRefusalException>(() =>
             _store.RecordLocalCreate(readOnly.Id, "new", TaskEdits.NewTask("new", "Nope", s_now)));
     }
 }

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Data.Sqlite;
 using Microsoft.Windows.AppNotifications;
 using Norn.Data;
 using Norn.Sync.CalDav;
@@ -44,14 +45,14 @@ internal static class Uninstaller
                 foreach (StoredAccount account in store.GetAccounts())
                     credentials.Delete(account.CredentialReference ?? CalDavAccounts.CredentialReference(account.ServerUrl), account.UserName);
             }
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            SqliteConnection.ClearAllPools();
         }
 
         // Only Norn's own files, then the folder if that leaves it empty: NORN_DB can point anywhere.
-        string folder = Path.GetDirectoryName(database) ?? ".";
-        foreach (string? file in new[] { database, database + "-wal", database + "-shm", Path.Combine(folder, "settings.json"), Path.Combine(folder, "reminders.json") })
+        string folder = AppPaths.DataFolder;
+        foreach (string file in new[] { database, database + "-wal", database + "-shm", Path.Combine(folder, AppPaths.SettingsFile), Path.Combine(folder, AppPaths.RemindersFile) })
             TryDelete(() => File.Delete(file));
-        TryDelete(() => Directory.Delete(Path.Combine(folder, "logs"), recursive: true));
+        TryDelete(() => Directory.Delete(AppPaths.LogFolder, recursive: true));
         TryDelete(() =>
         {
             if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);

@@ -2,6 +2,8 @@ using Ical.Net;
 using Ical.Net.CalendarComponents;
 using Ical.Net.DataTypes;
 using Ical.Net.Serialization;
+using Norn.Core.Tasks;
+using TodoStatus = Norn.Core.Tasks.TodoStatus;
 
 namespace Norn.Core.Ics;
 
@@ -37,26 +39,38 @@ public static class TaskMerge
 
     private static readonly Dictionary<string, string> s_groups = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["STATUS"] = "Completion",
-        ["COMPLETED"] = "Completion",
-        ["PERCENT-COMPLETE"] = "Completion",
-        ["DTSTART"] = "Dates and repeat",
-        ["DUE"] = "Dates and repeat",
-        ["DURATION"] = "Dates and repeat",
-        ["RRULE"] = "Dates and repeat",
-        ["RDATE"] = "Dates and repeat",
-        ["EXDATE"] = "Dates and repeat",
-        [TaskRecurrence.RepeatFromProperty] = "Dates and repeat",
-        ["SUMMARY"] = "Title",
-        ["DESCRIPTION"] = "Notes",
-        ["PRIORITY"] = "Priority",
-        ["CATEGORIES"] = "Categories",
-        ["RELATED-TO"] = "Parent task",
-        ["GEO"] = "Location",
-        ["LOCATION"] = "Location",
+        ["STATUS"] = Field.Completion,
+        ["COMPLETED"] = Field.Completion,
+        ["PERCENT-COMPLETE"] = Field.Completion,
+        ["DTSTART"] = Field.Schedule,
+        ["DUE"] = Field.Schedule,
+        ["DURATION"] = Field.Schedule,
+        ["RRULE"] = Field.Schedule,
+        ["RDATE"] = Field.Schedule,
+        ["EXDATE"] = Field.Schedule,
+        [TaskRecurrence.RepeatFromProperty] = Field.Schedule,
+        ["SUMMARY"] = Field.Title,
+        ["DESCRIPTION"] = Field.Notes,
+        ["PRIORITY"] = Field.Priority,
+        ["CATEGORIES"] = Field.Categories,
+        ["RELATED-TO"] = Field.Parent,
+        ["GEO"] = Field.Location,
+        ["LOCATION"] = Field.Location,
     };
 
-    private const string Reminders = "Reminders";
+    /// <summary>The field groups' names, as shown to the user and stored with a conflict copy.</summary>
+    private static class Field
+    {
+        public const string Completion = "Completion";
+        public const string Schedule = "Dates and repeat";
+        public const string Title = "Title";
+        public const string Notes = "Notes";
+        public const string Priority = "Priority";
+        public const string Categories = "Categories";
+        public const string Parent = "Parent task";
+        public const string Location = "Location";
+        public const string Reminders = "Reminders";
+    }
 
     /// <summary>The user-facing name of the field a property belongs to ("Title", "Dates and repeat", or the property's own name).</summary>
     public static string FieldName(string propertyName) => s_groups.TryGetValue(propertyName, out string? group) ? group : propertyName;
@@ -68,36 +82,35 @@ public static class TaskMerge
     public static string DescribeField(string ics, string field, System.Globalization.CultureInfo culture)
     {
         ArgumentNullException.ThrowIfNull(culture);
-        TaskFields? task;
+        TaskFields task;
         Todo todo;
         try
         {
             todo = MainTodo(IcsCodec.Parse(ics));
-            task = IcsItemParser.Parse(ics).Task;
+            task = IcsItemParser.ToTaskFields(todo);
         }
         catch (FormatException)
         {
             return "(unreadable)";
         }
-        if (task is null) return "(none)";
 
         static string OrNone(string? text) => string.IsNullOrWhiteSpace(text) ? "(none)" : text;
         return field switch
         {
-            "Title" => OrNone(task.Summary),
-            "Notes" => task.Description is { Length: > 80 } notes ? notes[..80] + "…" : OrNone(task.Description),
-            "Priority" => Tasks.Priority.Describe(Tasks.Priority.Level(task.Priority)),
-            "Categories" => task.Categories.Count == 0 ? "(none)" : string.Join(", ", task.Categories),
-            "Completion" => task.Status switch { "COMPLETED" => "Completed", "CANCELLED" => "Cancelled", _ => "Not completed" },
-            "Dates and repeat" => OrNone(string.Join(" · ", new[]
+            Field.Title => OrNone(task.Summary),
+            Field.Notes => task.Description is { Length: > 80 } notes ? notes[..80] + "…" : OrNone(task.Description),
+            Field.Priority => Priority.Describe(Priority.Level(task.Priority)),
+            Field.Categories => task.Categories.Count == 0 ? "(none)" : string.Join(", ", task.Categories),
+            Field.Completion => task.Status switch { TodoStatus.Completed => "Completed", TodoStatus.Cancelled => "Cancelled", _ => "Not completed" },
+            Field.Schedule => OrNone(string.Join(" · ", new[]
             {
                 task.Start is { } s ? "Starts " + s.Value.Replace('T', ' ') : null,
                 task.Due is { } d ? "Due " + d.Value.Replace('T', ' ') : null,
-                task.RecurrenceRule is { } r ? Tasks.RecurrenceText.Describe(r, culture) : null,
+                task.RecurrenceRule is { } r ? RecurrenceText.Describe(r, culture) : null,
             }.Where(p => p is not null))),
-            Reminders => todo.Alarms.Count switch { 0 => "(none)", 1 => "1 reminder", var n => $"{n} reminders" },
-            "Parent task" => OrNone(task.ParentUid),
-            "Location" => OrNone(string.Join(" · ", new[] { task.Geo?.ToString(), task.Location }.Where(p => p is not null))),
+            Field.Reminders => todo.Alarms.Count switch { 0 => "(none)", 1 => "1 reminder", var n => $"{n} reminders" },
+            Field.Parent => OrNone(task.ParentUid),
+            Field.Location => OrNone(string.Join(" · ", new[] { task.Geo?.ToString(), task.Location }.Where(p => p is not null))),
             _ => OrNone(string.Join(", ", todo.Properties.Where(p => FieldName(p.Name) == field).Select(p => p.Value?.ToString()))),
         };
     }
@@ -116,7 +129,7 @@ public static class TaskMerge
         Dictionary<string, List<string>> serverFields = Fields(server);
         List<MergeConflict> conflicts = new();
 
-        foreach (string? field in localFields.Keys.Union(serverFields.Keys, StringComparer.Ordinal).Union(baseFields.Keys, StringComparer.Ordinal).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal))
+        foreach (string field in localFields.Keys.Union(serverFields.Keys, StringComparer.Ordinal).Union(baseFields.Keys, StringComparer.Ordinal).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal))
         {
             string b = Text(baseFields, field);
             string l = Text(localFields, field);
@@ -130,8 +143,8 @@ public static class TaskMerge
             conflicts.Add(new MergeConflict(field, l, s)); // both changed: server wins, local kept aside
         }
 
-        server.Sequence = Math.Max(local.Sequence, server.Sequence) + 1;
-        Stamp(server, now);
+        server.Sequence = Math.Max(local.Sequence, server.Sequence);
+        TodoRevision.Stamp(server, now);
         return new MergeResult(IcsCodec.Serialize(serverCalendar), conflicts);
     }
 
@@ -146,23 +159,22 @@ public static class TaskMerge
         Todo current = MainTodo(calendar);
         Todo local = MainTodo(IcsCodec.Parse(localIcs));
         foreach (string field in fields) TakeLocal(current, local, field, calendar, (Calendar)local.Parent!);
-        current.Sequence++;
-        Stamp(current, now);
+        TodoRevision.Stamp(current, now);
         return IcsCodec.Serialize(calendar);
     }
 
     /// <summary>Replaces <paramref name="field"/> in <paramref name="target"/> with <paramref name="source"/>'s, copying any time zone it needs.</summary>
     private static void TakeLocal(Todo target, Todo source, string field, Calendar targetCalendar, Calendar sourceCalendar)
     {
-        if (field == Reminders)
+        if (field == Field.Reminders)
         {
-            foreach (Alarm? alarm in target.Alarms.ToList()) target.Alarms.Remove(alarm);
+            foreach (Alarm alarm in target.Alarms.ToList()) target.Alarms.Remove(alarm);
             foreach (Alarm alarm in source.Alarms) target.Alarms.Add(alarm.Copy<Alarm>()!);
             return;
         }
 
-        foreach (ICalendarProperty? property in target.Properties.Where(p => FieldName(p.Name) == field).ToList()) target.Properties.Remove(property);
-        foreach (ICalendarProperty? property in source.Properties.Where(p => FieldName(p.Name) == field))
+        foreach (ICalendarProperty property in target.Properties.Where(p => FieldName(p.Name) == field).ToList()) target.Properties.Remove(property);
+        foreach (ICalendarProperty property in source.Properties.Where(p => FieldName(p.Name) == field))
         {
             target.Properties.Add(property.Copy<CalendarProperty>());
             if (property.Parameters.Get("TZID") is { } tzId && !targetCalendar.TimeZones.Any(z => z.TzId == tzId)
@@ -185,7 +197,7 @@ public static class TaskMerge
             Add(fields, FieldName(property.Name), properties.SerializeToString(property) ?? "");
         }
         ComponentSerializer components = new();
-        foreach (Alarm alarm in todo.Alarms) Add(fields, Reminders, components.SerializeToString(alarm) ?? "");
+        foreach (Alarm alarm in todo.Alarms) Add(fields, Field.Reminders, components.SerializeToString(alarm) ?? "");
         return fields;
     }
 
@@ -198,15 +210,5 @@ public static class TaskMerge
     private static string Text(Dictionary<string, List<string>> fields, string field) =>
         fields.TryGetValue(field, out List<string>? values) ? string.Join("\r\n", values.Order(StringComparer.Ordinal)) : "";
 
-    private static Todo MainTodo(Calendar calendar) =>
-        calendar.Todos.FirstOrDefault(t => t.RecurrenceIdentifier is null)
-            ?? throw new FormatException("The item has no task (VTODO) to merge.");
-
-    private static void Stamp(Todo todo, DateTimeOffset now)
-    {
-        DateTime utc = now.UtcDateTime;
-        CalDateTime stamp = new(utc.Year, utc.Month, utc.Day, utc.Hour, utc.Minute, utc.Second, "UTC");
-        todo.DtStamp = stamp;
-        todo.LastModified = stamp;
-    }
+    private static Todo MainTodo(Calendar calendar) => TodoRevision.MainTodo(calendar, "merge");
 }

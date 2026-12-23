@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Norn.App.Services;
@@ -57,7 +58,7 @@ public sealed partial class SettingsPage : UserControl
     private void OnOpenLogsClick(object sender, RoutedEventArgs e)
     {
         Directory.CreateDirectory(SettingsViewModel.LogFolder);
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{SettingsViewModel.LogFolder}\"") { UseShellExecute = true });
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{SettingsViewModel.LogFolder}\"") { UseShellExecute = true });
     }
 
     private void OnCopyReportClick(object sender, RoutedEventArgs e) => Copy(sender, ViewModel.DiagnosticReport());
@@ -69,7 +70,7 @@ public sealed partial class SettingsPage : UserControl
     {
         DataPackage package = new();
         package.SetText(text);
-        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
+        Clipboard.SetContent(package);
         if (sender is Button { Content: string label } button && label != "Copied") // a second click within the moment
         {
             button.Content = "Copied";

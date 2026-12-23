@@ -22,7 +22,7 @@ public sealed partial class ReminderService : IDisposable, IAsyncDisposable
     /// <summary>Checks at least this often, so sleep, clock changes and zone changes are caught up.</summary>
     private static readonly TimeSpan s_maxWait = TimeSpan.FromMinutes(5);
 
-    private readonly StoreReader _reader = new(AppPaths.Database);
+    private readonly StoreReader _reader;
     private readonly TimeProvider _clock;
     private readonly ReminderNotifier _notifier;
     private readonly DispatcherQueueTimer _timer;
@@ -37,6 +37,7 @@ public sealed partial class ReminderService : IDisposable, IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(ui);
         _clock = clock;
+        _reader = new StoreReader(AppPaths.Database, clock);
         _notifier = notifier;
         _timer = ui.CreateTimer();
         _timer.IsRepeating = false;
@@ -187,8 +188,8 @@ public sealed partial class ReminderService : IDisposable, IAsyncDisposable
         IReadOnlyList<StoredItem> items = store.FindItemsByUid(uid);
         StoredItem? item = items.Count > 0 ? items[0] : null;
         if (item is null || store.GetTaskDetail(item.Id) is not { } detail || detail.Task is not { } task) return null;
-        if (task.Status is "COMPLETED" or "CANCELLED") return null;
-        ReminderSource source = new(item.Id, uid, task.Summary, detail.ListName,
+        if (!task.IsOpen) return null;
+        ReminderSource source = new(uid, task.Summary, detail.ListName,
             task.Due?.Value, task.Due?.Utc, task.Start?.Value, task.Start?.Utc, new TaskAlarm(null, null, null, "DISPLAY"));
         return Notice(source, now, culture);
     }

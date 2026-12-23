@@ -187,7 +187,7 @@ public sealed class TaskToolsTests : IAsyncLifetime
     private async Task<JsonElement> ReadAsync(string uri)
     {
         ReadResourceResult result = await _session.Client.ReadResourceAsync(uri, cancellationToken: TestContext.Current.CancellationToken);
-        TextResourceContents contents = Assert.IsType<ModelContextProtocol.Protocol.TextResourceContents>(Assert.Single(result.Contents));
+        TextResourceContents contents = Assert.IsType<TextResourceContents>(Assert.Single(result.Contents));
         Assert.Equal("application/json", contents.MimeType);
         using JsonDocument json = JsonDocument.Parse(contents.Text);
         return json.RootElement.Clone();

@@ -5,11 +5,22 @@ namespace Norn.Core.Tasks;
 /// <summary>Reminders in words, for the detail pane and quick add's preview (design: "Reminders"). English only.</summary>
 public static class ReminderText
 {
+    /// <summary>The unit TimeSpan has no constant for.</summary>
+    internal const long SecondsPerWeek = 7 * TimeSpan.SecondsPerDay;
+
     /// <summary>
     /// The choices the detail pane offers, relative to the due date (or the start date, for a task
     /// with no due date): at the time, then 5, 15 and 30 minutes, 1 hour and 1 day before.
     /// </summary>
-    public static IReadOnlyList<long> PresetOffsets { get; } = [0, -5 * 60, -15 * 60, -30 * 60, -60 * 60, -24 * 60 * 60];
+    public static IReadOnlyList<long> PresetOffsets { get; } =
+    [
+        0,
+        -5 * TimeSpan.SecondsPerMinute,
+        -15 * TimeSpan.SecondsPerMinute,
+        -30 * TimeSpan.SecondsPerMinute,
+        -TimeSpan.SecondsPerHour,
+        -TimeSpan.SecondsPerDay,
+    ];
 
     /// <summary>"15 minutes before due", "At start time", "1 day after due", or a fixed time: "Fri, Dec 5, 9:00 AM" (in <paramref name="zone"/>).</summary>
     public static string Describe(TaskAlarm alarm, TimeZoneInfo zone, DateOnly today, CultureInfo culture)
@@ -19,13 +30,9 @@ public static class ReminderText
         ArgumentNullException.ThrowIfNull(culture);
         if (alarm.AbsoluteUtc is { } absolute)
         {
-            if (!DateTimeOffset.TryParse(absolute, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset at)) return absolute;
+            if (!StoredDate.TryInstant(absolute, out DateTimeOffset at)) return absolute;
             DateTimeOffset local = TimeZoneInfo.ConvertTime(at, zone);
-            DateOnly day = DateOnly.FromDateTime(local.DateTime);
-            string dayText = day == today ? "Today"
-                : day == today.AddDays(1) ? "Tomorrow"
-                : local.ToString(day.Year == today.Year ? "ddd, MMM d" : "ddd, MMM d, yyyy", culture);
-            return $"{dayText}, {local.ToString("t", culture)}";
+            return $"{DayText.NearOrDate(DateOnly.FromDateTime(local.DateTime), today, culture)}, {local.ToString("t", culture)}";
         }
         return Relative(alarm.OffsetSeconds ?? 0, alarm.Related == "END" ? "due" : "start");
     }
@@ -53,10 +60,10 @@ public static class ReminderText
     internal static string Amount(long seconds)
     {
         static string Count(long n, string unit) => n == 1 ? $"1 {unit}" : $"{n} {unit}s";
-        if (seconds % 604800 == 0) return Count(seconds / 604800, "week");
-        if (seconds % 86400 == 0) return Count(seconds / 86400, "day");
-        if (seconds % 3600 == 0) return Count(seconds / 3600, "hour");
-        if (seconds >= 60) return Count((seconds + 30) / 60, "minute");
+        if (seconds % SecondsPerWeek == 0) return Count(seconds / SecondsPerWeek, "week");
+        if (seconds % TimeSpan.SecondsPerDay == 0) return Count(seconds / TimeSpan.SecondsPerDay, "day");
+        if (seconds % TimeSpan.SecondsPerHour == 0) return Count(seconds / TimeSpan.SecondsPerHour, "hour");
+        if (seconds >= TimeSpan.SecondsPerMinute) return Count((seconds + (TimeSpan.SecondsPerMinute / 2)) / TimeSpan.SecondsPerMinute, "minute");
         return Count(seconds, "second");
     }
 }

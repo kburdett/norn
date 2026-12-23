@@ -179,7 +179,7 @@ public sealed class BulkToolsTests : IAsyncLifetime
         IReadOnlyList<ItemSnapshot> milk = Store.Snapshot(Store.FindItemsByUid("milk").Single().Id, withSubtasks: false);
         await _session.ResultAsync("delete_tasks", """{"uids":["milk"]}""");
         Store.RestoreDeleted(milk, s_later); // the user's own undo, say
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => Store.UndoAgentActivity(Latest().Id, s_later));
+        StoreRefusalException error = Assert.Throws<StoreRefusalException>(() => Store.UndoAgentActivity(Latest().Id, s_later));
         Assert.Equal("“Buy milk” is back already, so there's nothing to undo.", error.Message);
     }
 
@@ -240,7 +240,7 @@ public sealed class BulkToolsTests : IAsyncLifetime
         Assert.Equal("Changed the due date, priority and categories of 2 tasks: “Buy milk” and “Call Mom”", result.GetProperty("done").GetString());
         Assert.Equal(2, result.GetProperty("tasks").GetArrayLength());
 
-        foreach (string? uid in new[] { "milk", "mom" })
+        foreach (string uid in new[] { "milk", "mom" })
         {
             JsonElement task = await GetAsync(uid);
             Assert.Equal("2026-12-24", task.GetProperty("due").GetString());

@@ -42,7 +42,7 @@ public sealed partial class EditAccountDialog : ContentDialog
         try
         {
             ConnectionCheck check = await _accounts.TestConnectionAsync(_account.Id, UserBox.Text, PasswordInput.Password);
-            string lists = check.TaskLists == 1 ? "1 task list" : $"{check.TaskLists} task lists";
+            string lists = Phrases.Count(check.TaskLists, "task list");
             if (check.SameAccount) Show(InfoBarSeverity.Success, "Connected", $"Signed in and found {lists}.");
             else Show(InfoBarSeverity.Warning, "Connected to a different account",
                 $"Signed in and found {lists}, but this isn't the account Norn has. To use it, add it as a new account.");

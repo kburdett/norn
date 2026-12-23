@@ -1,4 +1,6 @@
+using Microsoft.Extensions.Logging;
 using Norn.Core.Ics;
+using Norn.Core.Tasks;
 using Norn.Data;
 using Norn.Diagnostics;
 using Norn.Sync;
@@ -36,16 +38,18 @@ public sealed partial class AccountsService : IAsyncDisposable
 {
     private readonly StoreWriter _writer;
     private readonly ICredentialStore _credentials;
+    private readonly TimeProvider _clock;
     // Held for a whole sync or account change, requests included. Edits never take it. Not
     // disposed: a sync that outlives the shutdown's patience still releases it.
     private readonly SemaphoreSlim _accountTurn = new(1, 1);
-    private readonly Microsoft.Extensions.Logging.ILogger _log = AppLog.For("Norn.Sync");
-    private readonly Microsoft.Extensions.Logging.ILogger _httpLog = AppLog.For("Norn.Http");
+    private readonly ILogger _log = AppLog.For("Norn.Sync");
+    private readonly ILogger _httpLog = AppLog.For("Norn.Http");
 
-    public AccountsService(string databasePath, ICredentialStore credentials)
+    public AccountsService(string databasePath, ICredentialStore credentials, TimeProvider clock)
     {
-        _writer = new StoreWriter(PimStore.Open(databasePath));
+        _writer = new StoreWriter(PimStore.Open(databasePath, clock));
         _credentials = credentials;
+        _clock = clock;
     }
 
     /// <summary>The CalDAV HTTP handler, wrapped so requests are logged (verbose only; the user name is left out of paths).</summary>
@@ -78,11 +82,11 @@ public sealed partial class AccountsService : IAsyncDisposable
 
     /// <summary>Adds a task from quick add to a list (saved locally; the next sync uploads it).</summary>
     /// <returns>The new task's UID (for undo).</returns>
-    public Task<string> AddTaskAsync(long listId, Norn.Core.Tasks.QuickAddResult fields, string localTimeZone) =>
+    public Task<string> AddTaskAsync(long listId, QuickAddResult fields, string localTimeZone) =>
         _writer.RunAsync(s =>
         {
             string uid = Guid.NewGuid().ToString("D");
-            s.RecordLocalCreate(listId, uid, TaskEdits.NewTask(uid, fields, localTimeZone, DateTimeOffset.Now));
+            s.RecordLocalCreate(listId, uid, TaskEdits.NewTask(uid, fields, localTimeZone, _clock.GetLocalNow()));
             return uid;
         });
 
@@ -90,11 +94,11 @@ public sealed partial class AccountsService : IAsyncDisposable
 
     /// <summary>Writes earlier versions back, as normal edits.</summary>
     public Task RestoreEditsAsync(IReadOnlyList<ItemSnapshot> snapshots) =>
-        _writer.RunAsync(s => s.RestoreEdits(snapshots, DateTimeOffset.Now));
+        _writer.RunAsync(s => s.RestoreEdits(snapshots, _clock.GetLocalNow()));
 
     /// <summary>Brings deleted tasks back (cancelling unpushed deletes, re-creating pushed ones).</summary>
     public Task RestoreDeletedAsync(IReadOnlyList<ItemSnapshot> snapshots) =>
-        _writer.RunAsync(s => s.RestoreDeleted(snapshots, DateTimeOffset.Now));
+        _writer.RunAsync(s => s.RestoreDeleted(snapshots, _clock.GetLocalNow()));
 
     /// <summary>Moves tasks back to the lists they were in.</summary>
     public Task UndoMoveAsync(IReadOnlyList<ItemSnapshot> snapshots) =>
@@ -109,13 +113,13 @@ public sealed partial class AccountsService : IAsyncDisposable
 
     /// <summary>Completes a task: a repeating one moves on to its next date (saved locally; the next sync sends it).</summary>
     public Task<CompletionOutcome> CompleteTaskAsync(long itemId) =>
-        _writer.RunAsync(s => s.CompleteTask(itemId, DateTimeOffset.Now));
+        _writer.RunAsync(s => s.CompleteTask(itemId, _clock.GetLocalNow()));
 
     /// <summary>Changes one field of a task (a <c>TaskEdits</c> method; saved locally, the next sync sends it).</summary>
     public Task EditTaskAsync(long itemId, Func<string, DateTimeOffset, string> edit) =>
         _writer.RunAsync(s =>
         {
-            DateTimeOffset now = DateTimeOffset.Now;
+            DateTimeOffset now = _clock.GetLocalNow();
             s.EditTask(itemId, raw => edit(raw, now));
         });
 
@@ -136,7 +140,7 @@ public sealed partial class AccountsService : IAsyncDisposable
 
     /// <summary>"Use mine" for a conflict copy: the kept local values go back on (and sync).</summary>
     public Task ApplyConflictCopyAsync(long itemId) =>
-        _writer.RunAsync(s => s.ApplyConflictCopy(itemId, DateTimeOffset.Now));
+        _writer.RunAsync(s => s.ApplyConflictCopy(itemId, _clock.GetLocalNow()));
 
     /// <summary>"Keep the server's" for a conflict copy: forget the kept local values.</summary>
     public Task DiscardConflictCopyAsync(long itemId) =>
@@ -148,15 +152,15 @@ public sealed partial class AccountsService : IAsyncDisposable
 
     /// <summary>Unchecks a completed task, on the same date (saved locally; the next sync sends it).</summary>
     public Task ReopenTaskAsync(long itemId) =>
-        _writer.RunAsync(s => s.ReopenTask(itemId, DateTimeOffset.Now));
+        _writer.RunAsync(s => s.ReopenTask(itemId, _clock.GetLocalNow()));
 
     /// <summary>Reopens a series another app completed early at its next date (saved locally; the next sync sends it).</summary>
     public Task RepairEarlyCompletionAsync(long itemId) =>
-        _writer.RunAsync(s => s.RepairEarlyCompletion(itemId, DateTimeOffset.Now));
+        _writer.RunAsync(s => s.RepairEarlyCompletion(itemId, _clock.GetLocalNow()));
 
     /// <summary>Keeps a series completed early as ended on purpose (saved locally; the next sync sends it).</summary>
     public Task ConfirmSeriesEndedAsync(long itemId) =>
-        _writer.RunAsync(s => s.ConfirmSeriesEnded(itemId, DateTimeOffset.Now));
+        _writer.RunAsync(s => s.ConfirmSeriesEnded(itemId, _clock.GetLocalNow()));
 
     // ---- Agents (design: "Huginn") ----
 
@@ -165,14 +169,10 @@ public sealed partial class AccountsService : IAsyncDisposable
 
     /// <summary>Undoes an agent's change from the activity feed (refused if a task changed since).</summary>
     public Task UndoAgentActivityAsync(long activityId) =>
-        _writer.RunAsync(s => s.UndoAgentActivity(activityId, DateTimeOffset.Now));
+        _writer.RunAsync(s => s.UndoAgentActivity(activityId, _clock.GetLocalNow()));
 
     /// <summary>The activity feed was opened.</summary>
     public Task MarkAgentActivitySeenAsync() => _writer.RunAsync(s => s.MarkAgentActivitySeen());
-
-    /// <summary>Local changes an account has that aren't on the server yet.</summary>
-    public Task<int> CountPendingChangesAsync(long accountId) =>
-        _writer.RunAsync(s => s.CountPendingChanges(accountId));
 
     /// <summary>"Rebuild from server": forgets the account's local copy, then syncs it afresh.</summary>
     public Task<SyncSummary> RebuildAccountAsync(long accountId) =>
@@ -198,7 +198,6 @@ public sealed partial class AccountsService : IAsyncDisposable
                 if (reference is not null && account is not null) _credentials.Delete(reference, account.UserName);
             }).ConfigureAwait(false);
             _log.AccountRemoved(accountId);
-            return true;
         });
 
     /// <summary>
@@ -243,7 +242,6 @@ public sealed partial class AccountsService : IAsyncDisposable
                 }
             }).ConfigureAwait(false);
             _log.AccountUpdated(accountId, userChanged, passwordChanged);
-            return true;
         });
 
     private async Task<ConnectionCheck> CheckAsync(long accountId, string userName, string? password)
@@ -278,7 +276,7 @@ public sealed partial class AccountsService : IAsyncDisposable
             try
             {
                 using CalDavClient client = CalDavAccounts.Connect(account, _credentials, Handler(account.UserName));
-                reports.Add(await CalDavAccounts.SyncAsync(client, _writer, account, options, cancellationToken: cancellationToken).ConfigureAwait(false));
+                reports.Add(await CalDavAccounts.SyncAsync(client, _writer, account, options, _clock, cancellationToken).ConfigureAwait(false));
             }
             catch (Exception ex) when (ex is CalDavException or CredentialStoreException)
             {
@@ -293,7 +291,7 @@ public sealed partial class AccountsService : IAsyncDisposable
                 _log.AccountSyncFailedUnexpectedly(account.Id, ex);
             }
         }
-        foreach (ListSyncReport? failed in reports.SelectMany(r => r.Lists.Where(l => l.Error is not null)))
+        foreach (ListSyncReport failed in reports.SelectMany(r => r.Lists.Where(l => l.Error is not null)))
         {
             errors.Add($"{failed.Name}: {failed.Error}");
             _log.ListSyncFailed(failed.Error);
@@ -316,4 +314,12 @@ public sealed partial class AccountsService : IAsyncDisposable
             _accountTurn.Release();
         }
     }
+
+    /// <inheritdoc cref="RunForAccountsAsync{T}"/>
+    private async Task RunForAccountsAsync(Func<Task> operation) =>
+        await RunForAccountsAsync(async () =>
+        {
+            await operation().ConfigureAwait(false);
+            return true;
+        }).ConfigureAwait(false);
 }

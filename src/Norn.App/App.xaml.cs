@@ -9,6 +9,8 @@ using Norn.App.Services;
 using Norn.App.ViewModels;
 using Norn.Data;
 using Norn.Sync;
+using ILaunchActivatedEventArgs = Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs;
+using ILogger = Microsoft.Extensions.Logging.ILogger;
 
 namespace Norn.App;
 
@@ -24,7 +26,7 @@ public partial class App : Application
         // WinUI's own context is set just before this; the guarded one also catches what await
         // continuations and async void handlers throw, which would otherwise end the app unlogged.
         SynchronizationContext.SetSynchronizationContext(
-            new GuardedSynchronizationContext(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()));
+            new GuardedSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
         UnhandledException += (_, e) =>
         {
             UiErrors.Report(e.Exception); // from a XAML event handler
@@ -46,7 +48,7 @@ public partial class App : Application
         AppLog.Start(settings.VerboseLogging);
         string? version = typeof(App).Assembly.GetName().Version?.ToString();
         AppLog.For("Norn").Starting(version);
-        if (AppSettings.LoadProblem is { } problem) AppLog.For("Norn").FileUnreadable("settings.json", problem);
+        if (AppSettings.LoadProblem is { } problem) AppLog.For("Norn").FileUnreadable(AppPaths.SettingsFile, problem);
         try
         {
             Launch(settings);
@@ -62,22 +64,24 @@ public partial class App : Application
     /// <summary>Builds and starts everything: the stores, sync, reminders, Huginn, the window and the tray.</summary>
     private void Launch(AppSettings settings)
     {
+        TimeProvider clock = TimeProvider.System;
+
         // Two connections: this one for the UI's reads, and the accounts service's for writes
         // (syncing runs off the UI thread). Both live as long as the window.
-        PimStore store = PimStore.Open(AppPaths.Database);
+        PimStore store = PimStore.Open(AppPaths.Database, clock);
         if (store.UpgradedFrom == 0) AppLog.For("Norn").DatabaseCreated(PimStore.LatestSchemaVersion);
         else if (store.UpgradedFrom is { } from) AppLog.For("Norn").DatabaseUpgraded(from, PimStore.LatestSchemaVersion);
-        AccountsService accounts = new(AppPaths.Database, new WindowsCredentialStore());
+        AccountsService accounts = new(AppPaths.Database, new WindowsCredentialStore(), clock);
 
         // Muninn: every sync, background or manual, goes through the scheduler.
         SyncScheduler<SyncSummary> scheduler = new(
             accounts.SyncAllAsync,
             succeeded: summary => summary.Succeeded,
             isOnline: NetworkInterface.GetIsNetworkAvailable,
-            TimeProvider.System,
-            Norn.Sync.SyncSchedule.Default with { Interval = AppPaths.SyncInterval(settings.SyncIntervalMinutes) },
+            clock,
+            SyncSchedule.Default with { Interval = AppPaths.SyncInterval(settings.SyncIntervalMinutes) },
             handlerFailed: UiErrors.Report);
-        Microsoft.Extensions.Logging.ILogger syncLog = AppLog.For("Norn.Sync");
+        ILogger syncLog = AppLog.For("Norn.Sync");
         scheduler.Started += (_, trigger) => syncLog.SyncStarting(trigger);
         scheduler.WaitingForNetwork += (_, _) => syncLog.WaitingForNetwork();
         // A sync that failed outright (not an account's reported error) is logged with its stack;
@@ -109,14 +113,14 @@ public partial class App : Application
         });
         // Deletes and bulk changes ask first, in the window's dialog.
         AgentConfirmer agentConfirmer = new(DispatcherQueue.GetForCurrentThread(), () => closed ? null : _window);
-        Huginn huginn = new(AppPaths.Database, HuginnPipe.NameFor(AppPaths.Database), TimeProvider.System, agentWriter, agentConfirmer, AppLog.For("Huginn"));
+        Huginn huginn = new(AppPaths.Database, HuginnPipe.NameFor(AppPaths.Database), clock, agentWriter, agentConfirmer, AppLog.For("Huginn"));
         if (settings.AgentAccess) huginn.Start();
 
-        MainViewModel viewModel = new(store, accounts, scheduler, TimeProvider.System, huginn);
+        MainViewModel viewModel = new(store, accounts, scheduler, clock, huginn);
         shown = viewModel;
         _window = new MainWindow(viewModel);
         MainWindow window = _window;
-        ReminderService reminders = new(window.DispatcherQueue, TimeProvider.System, notifier);
+        ReminderService reminders = new(window.DispatcherQueue, clock, notifier);
         viewModel.ListsChanged += (_, _) => reminders.Refresh(); // tasks changed: reschedule
         // Work queued on the UI thread can run after the window closed (a sync finishing as Norn
         // closes, a notification clicked then): it checks this first, as the store is gone.
@@ -220,7 +224,7 @@ public partial class App : Application
         AppInstance.GetCurrent().Activated += (_, e) => window.DispatcherQueue.Run(() =>
         {
             if (closed) return;
-            string? arguments = e.Data is Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs launch ? launch.Arguments : null;
+            string? arguments = e.Data is ILaunchActivatedEventArgs launch ? launch.Arguments : null;
             if (Program.HasArgument(arguments, Program.Quit)) Quit();
             else if (!Program.HasArgument(arguments, Program.Background)) window.BringToFront();
         });
@@ -279,7 +283,7 @@ public partial class App : Application
             string reason = exception is DbException
                 ? $"Norn couldn't open its database ({AppPaths.Database}): {exception.Message}"
                 : exception.Message;
-            string details = Path.Combine(AppLog.Folder, "crash.log");
+            string details = AppPaths.CrashLog;
             _ = MessageBoxW(0, $"{reason}\n\nThe details are in {details}.", "Norn couldn't start", MessageBoxIconError | MessageBoxSetForeground);
         }
         AppLog.Stop();
@@ -298,19 +302,19 @@ public partial class App : Application
     {
         switch (action.Action)
         {
-            case "open" when action.Uid is { } uid:
+            case ReminderActions.Open when action.Uid is { } uid:
                 window.ShowTask(uid);
                 break;
-            case "today":
+            case ReminderActions.Today:
                 window.ShowToday();
                 break;
-            case "complete" when action.Uid is { } uid:
+            case ReminderActions.Complete when action.Uid is { } uid:
                 if (await viewModel.CompleteFromReminderAsync(uid)) await notifier.RemoveAsync(uid);
                 break;
-            case "snooze" when action.Uid is { } uid:
+            case ReminderActions.Snooze when action.Uid is { } uid:
                 reminders.Snooze(uid, action.SnoozeMinutes);
                 break;
-                // "dismiss": nothing to do; the reminder has fired and won't again.
+                // ReminderActions.Dismiss: nothing to do; the reminder has fired and won't again.
         }
     }
 }

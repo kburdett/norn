@@ -126,7 +126,7 @@ internal sealed class HuginnSession : IAsyncDisposable
     private void SqliteCleanup()
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        foreach (string? suffix in new[] { "", "-wal", "-shm" })
+        foreach (string suffix in new[] { "", "-wal", "-shm" })
         {
             try { File.Delete(_database + suffix); }
             catch (IOException) { /* best effort */ }

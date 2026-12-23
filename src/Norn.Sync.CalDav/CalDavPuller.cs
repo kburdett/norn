@@ -29,14 +29,15 @@ public sealed record PullReport(PullMethod Method, int Listed, int Downloaded, P
 public static class CalDavPuller
 {
     public static async Task<PullReport> PullAsync(
-        CalDavClient client, StoreWriter store, StoredCalendar calendar, Uri calendarUrl, CancellationToken cancellationToken = default)
+        CalDavClient client, StoreWriter store, StoredCalendar calendar, Uri calendarUrl,
+        TimeProvider? clock = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(calendar);
         ArgumentNullException.ThrowIfNull(calendarUrl);
 
-        DateTimeOffset started = DateTimeOffset.UtcNow;
+        DateTimeOffset started = (clock ?? TimeProvider.System).GetUtcNow();
         try
         {
             PullReport report = await PullCoreAsync(client, store, calendar, calendarUrl, cancellationToken).ConfigureAwait(false);
@@ -103,7 +104,7 @@ public static class CalDavPuller
             .Select(m => m.Url)
             .ToList();
 
-        (IReadOnlyList<CalDavObject>? found, IReadOnlyList<Uri>? missing) = await CalDavCalendarSync.MultigetAsync(client, calendarUrl, toFetch, cancellationToken).ConfigureAwait(false);
+        (IReadOnlyList<CalDavObject> found, IReadOnlyList<Uri> missing) = await CalDavCalendarSync.MultigetAsync(client, calendarUrl, toFetch, cancellationToken).ConfigureAwait(false);
         deleted.AddRange(missing.Select(u => u.AbsolutePath));
 
         // Items changed here since `known` was read keep their local change: ApplyPull looks again.

@@ -1,16 +1,26 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
+using Microsoft.UI;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Text;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
+using Norn.Agent;
 using Norn.App.Services;
 using Norn.App.ViewModels;
 using Norn.Core.Tasks;
 using Windows.Graphics;
+using Windows.UI.Text;
+using VirtualKey = Windows.System.VirtualKey;
+using VirtualKeyModifiers = Windows.System.VirtualKeyModifiers;
 
 namespace Norn.App;
 
@@ -59,7 +69,7 @@ public sealed partial class MainWindow : Window
         Activated += (_, e) =>
         {
             if (e.WindowActivationState == WindowActivationState.Deactivated || Content?.XamlRoot is not { } xamlRoot) return;
-            if (Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(xamlRoot) is null) TaskList.Focus(FocusState.Programmatic);
+            if (FocusManager.GetFocusedElement(xamlRoot) is null) TaskList.Focus(FocusState.Programmatic);
         };
         ViewModel.LoadAsync().Forget(); // the window stays empty, not "no accounts", until it's read
     }
@@ -97,7 +107,7 @@ public sealed partial class MainWindow : Window
         if (ViewModel.Categories.Count > 0)
         {
             items.Add(new NavigationViewItemHeader { Content = "Categories" });
-            foreach ((string? name, int count) in ViewModel.Categories)
+            foreach ((string name, int count) in ViewModel.Categories)
                 items.Add(Item(new TaskView.Category(name), name, "", count, critical: false));
         }
 
@@ -156,9 +166,9 @@ public sealed partial class MainWindow : Window
         {
             if (shown[i] is not NavigationViewItem old || items[i] is not NavigationViewItem fresh) continue;
             if (!Equals(old.Content, fresh.Content)) old.Content = fresh.Content;
-            string name = Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(fresh);
-            if (Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(old) != name)
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(old, name);
+            string name = AutomationProperties.GetName(fresh);
+            if (AutomationProperties.GetName(old) != name)
+                AutomationProperties.SetName(old, name);
             object tip = ToolTipService.GetToolTip(fresh);
             if (!Equals(ToolTipService.GetToolTip(old), tip)) ToolTipService.SetToolTip(old, tip);
 
@@ -177,8 +187,8 @@ public sealed partial class MainWindow : Window
             }
 
             // A list's dot takes the list's color, which another app can change.
-            if (old.Icon is FontIcon { Foreground: Microsoft.UI.Xaml.Media.SolidColorBrush oldColor } dot
-                && fresh.Icon is FontIcon { Foreground: Microsoft.UI.Xaml.Media.SolidColorBrush newColor } && oldColor.Color != newColor.Color)
+            if (old.Icon is FontIcon { Foreground: SolidColorBrush oldColor } dot
+                && fresh.Icon is FontIcon { Foreground: SolidColorBrush newColor } && oldColor.Color != newColor.Color)
                 dot.Foreground = newColor;
         }
         return true;
@@ -192,7 +202,7 @@ public sealed partial class MainWindow : Window
             item.InfoBadge = new InfoBadge { Value = count };
             if (critical) item.InfoBadge.Style = (Style)Application.Current.Resources["CriticalValueInfoBadgeStyle"];
         }
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, OpenTasksName(name, count));
+        AutomationProperties.SetName(item, OpenTasksName(name, count));
         return item;
     }
 
@@ -207,7 +217,7 @@ public sealed partial class MainWindow : Window
         };
         if (list.OpenTasks > 0) item.InfoBadge = new InfoBadge { Value = list.OpenTasks };
         ToolTipService.SetToolTip(item, list.IsReadOnly ? $"{list.Name} (read-only)" : list.Name);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item,
+        AutomationProperties.SetName(item,
             OpenTasksName(list.Name, list.OpenTasks));
         return item;
     }
@@ -265,7 +275,7 @@ public sealed partial class MainWindow : Window
     /// <summary>Brings the window to the front (a reminder was clicked), restoring it if minimized.</summary>
     public void BringToFront()
     {
-        if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } presenter)
+        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
             presenter.Restore();
         AppWindow.Show();
         Activate();
@@ -278,11 +288,11 @@ public sealed partial class MainWindow : Window
     /// the window comes forward with a dialog worded by Norn, defaulting to "Don't allow". Waits
     /// while another dialog is open (only one can be); cancelling withdraws the dialog.
     /// </summary>
-    public async Task<bool> ConfirmAgentAsync(Norn.Agent.AgentConfirmation request, CancellationToken cancellationToken)
+    public async Task<bool> ConfirmAgentAsync(AgentConfirmation request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         BringToFront();
-        while (_askingForAgent || Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(Content.XamlRoot).Any(p => p.Child is ContentDialog))
+        while (_askingForAgent || VisualTreeHelper.GetOpenPopupsForXamlRoot(Content.XamlRoot).Any(p => p.Child is ContentDialog))
             await Task.Delay(500, cancellationToken);
 
         StackPanel tasks = new() { Spacing = 4 };
@@ -347,8 +357,8 @@ public sealed partial class MainWindow : Window
     {
         SettingsIndicator.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
         SettingsButton.Background = selected
-            ? (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"]
-            : new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            ? (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"]
+            : new SolidColorBrush(Colors.Transparent);
     }
 
     /// <summary>Back to the task view (choosing a list, a shortcut, or a search).</summary>
@@ -408,7 +418,7 @@ public sealed partial class MainWindow : Window
 
     private void OnSyncStatusClick(object sender, RoutedEventArgs e)
     {
-        if (ViewModel.HasSyncError) Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase.ShowAttachedFlyout(SyncStatusButton);
+        if (ViewModel.HasSyncError) FlyoutBase.ShowAttachedFlyout(SyncStatusButton);
         else ViewModel.SyncCommand.Execute(null);
     }
 
@@ -451,17 +461,17 @@ public sealed partial class MainWindow : Window
     /// The list's keys (design: "Keyboard"): Space completes or unchecks the selected task, Delete
     /// deletes it (after asking), and Enter goes to its title in the detail pane.
     /// </summary>
-    private async void OnTaskListKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    private async void OnTaskListKeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (TaskList.SelectedItem is CompletedHeaderRow header)
         {
             switch (e.Key)
             {
-                case Windows.System.VirtualKey.Space or Windows.System.VirtualKey.Enter:
+                case VirtualKey.Space or VirtualKey.Enter:
                     e.Handled = true;
                     await ToggleCompletedSectionAsync();
                     break;
-                case Windows.System.VirtualKey.Delete when header.CanDelete:
+                case VirtualKey.Delete when header.CanDelete:
                     e.Handled = true;
                     await ConfirmAndDeleteCompletedAsync(header);
                     break;
@@ -471,16 +481,16 @@ public sealed partial class MainWindow : Window
         if (TaskList.SelectedItem is not TaskRowViewModel row) return;
         switch (e.Key)
         {
-            case Windows.System.VirtualKey.Space when row.CanToggle:
+            case VirtualKey.Space when row.CanToggle:
                 e.Handled = true;
                 _editedIndex = Math.Max(0, ViewModel.Tasks.IndexOf(row));
                 await ViewModel.ToggleCompletedAsync(row);
                 break;
-            case Windows.System.VirtualKey.Delete when row.CanToggle:
+            case VirtualKey.Delete when row.CanToggle:
                 e.Handled = true;
                 await ConfirmAndDeleteAsync(row.ItemId, row.Title);
                 break;
-            case Windows.System.VirtualKey.Enter when ViewModel.Detail is not null:
+            case VirtualKey.Enter when ViewModel.Detail is not null:
                 e.Handled = true;
                 DetailTitle.Focus(FocusState.Keyboard);
                 break;
@@ -514,7 +524,7 @@ public sealed partial class MainWindow : Window
         {
             XamlRoot = Content.XamlRoot,
             Title = "Delete completed tasks?",
-            Content = (header.Deletable == 1 ? "1 completed task" : $"{header.Deletable} completed tasks")
+            Content = Phrases.Count(header.Deletable, "completed task")
                 + $" in “{ViewModel.Heading}” will be deleted here and on the server. Open tasks aren't touched.",
             PrimaryButtonText = "Delete",
             CloseButtonText = "Cancel",
@@ -531,7 +541,7 @@ public sealed partial class MainWindow : Window
         for (int n = 1; n <= 9; n++)
         {
             int index = n - 1;
-            KeyboardAccelerator accelerator = new() { Modifiers = Windows.System.VirtualKeyModifiers.Control, Key = Windows.System.VirtualKey.Number0 + n };
+            KeyboardAccelerator accelerator = new() { Modifiers = VirtualKeyModifiers.Control, Key = VirtualKey.Number0 + n };
             accelerator.Invoked += (_, args) =>
             {
                 List<NavigationViewItem> items = Navigation.MenuItems.OfType<NavigationViewItem>().Where(i => i.Tag is TaskView).ToList();
@@ -562,7 +572,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async void OnUndoInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        object? focused = Content?.XamlRoot is { } root ? Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root) : null;
+        object? focused = Content?.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) : null;
         if (focused is TextBox or PasswordBox or RichEditBox) return;
         args.Handled = true;
         await ViewModel.UndoAsync();
@@ -586,7 +596,7 @@ public sealed partial class MainWindow : Window
 
     private void OnClearNotificationsClick(object sender, RoutedEventArgs e) => ViewModel.ClearNotifications();
 
-    private void OnSyncRetryClick(object sender, RoutedEventArgs e) => Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase.GetAttachedFlyout(SyncStatusButton)?.Hide();
+    private void OnSyncRetryClick(object sender, RoutedEventArgs e) => FlyoutBase.GetAttachedFlyout(SyncStatusButton)?.Hide();
 
     // ---- Quick add ----
 
@@ -608,10 +618,10 @@ public sealed partial class MainWindow : Window
     private void ShowQuickAdd()
     {
         if (Content is not FrameworkElement root) return;
-        QuickAddFlyout.ShowAt(root, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions
+        QuickAddFlyout.ShowAt(root, new FlyoutShowOptions
         {
             Position = new Windows.Foundation.Point(16, AppTitleBar.ActualHeight),
-            Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft,
+            Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft,
         });
     }
 
@@ -649,7 +659,7 @@ public sealed partial class MainWindow : Window
         if (QuickAddHelp.Children.Count > 0) return;
         QuickAddHelp.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         QuickAddHelp.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        Brush secondary = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        Brush secondary = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
         FontFamily mono = new("Cascadia Mono, Consolas");
         Style caption = (Style)Application.Current.Resources["CaptionTextBlockStyle"];
         int row = 0;
@@ -664,17 +674,17 @@ public sealed partial class MainWindow : Window
             QuickAddHelp.Children.Add(content);
             row++;
         }
-        foreach ((string? kind, string[]? examples, string? note) in s_quickAddSyntax)
+        foreach ((string kind, string[] examples, string? note) in s_quickAddSyntax)
         {
             TextBlock text = new() { Style = caption, TextWrapping = TextWrapping.Wrap };
             for (int i = 0; i < examples.Length; i++)
             {
-                if (i > 0) text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "  ·  ", Foreground = secondary });
-                text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = examples[i], FontFamily = mono });
+                if (i > 0) text.Inlines.Add(new Run { Text = "  ·  ", Foreground = secondary });
+                text.Inlines.Add(new Run { Text = examples[i], FontFamily = mono });
             }
-            if (note is not null) text.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = $"     {note}", Foreground = secondary });
+            if (note is not null) text.Inlines.Add(new Run { Text = $"     {note}", Foreground = secondary });
             // Read as one line by screen readers: "Due: today, tmr, …".
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(text,
+            AutomationProperties.SetName(text,
                 $"{kind}: {string.Join(", ", examples)}{(note is null ? "" : $"; {note}")}");
             Add(kind, text);
         }
@@ -703,19 +713,19 @@ public sealed partial class MainWindow : Window
         QuickAddBox.Focus(FocusState.Programmatic); // keep typing where you were
     }
 
-    private async void OnQuickAddKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    private async void OnQuickAddKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key == Windows.System.VirtualKey.F1)
+        if (e.Key == VirtualKey.F1)
         {
             e.Handled = true;
             ShowQuickAddHelp(QuickAddHelp.Visibility != Visibility.Visible);
         }
-        else if (e.Key == Windows.System.VirtualKey.Enter)
+        else if (e.Key == VirtualKey.Enter)
         {
             e.Handled = true;
             await ViewModel.QuickAddAsync(); // focus stays in the box, ready for the next task
         }
-        else if (e.Key == Windows.System.VirtualKey.Escape && ViewModel.QuickAddText.Length > 0)
+        else if (e.Key == VirtualKey.Escape && ViewModel.QuickAddText.Length > 0)
         {
             e.Handled = true;
             ViewModel.QuickAddText = "";
@@ -770,9 +780,9 @@ public sealed partial class MainWindow : Window
         if (ViewModel.Detail is { } detail && sender is TextBox box) await detail.CommitTitleAsync(box.Text);
     }
 
-    private async void OnDetailTitleKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    private async void OnDetailTitleKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key != Windows.System.VirtualKey.Enter || ViewModel.Detail is not { } detail || sender is not TextBox box) return;
+        if (e.Key != VirtualKey.Enter || ViewModel.Detail is not { } detail || sender is not TextBox box) return;
         e.Handled = true;
         await detail.CommitTitleAsync(box.Text);
     }
@@ -786,8 +796,8 @@ public sealed partial class MainWindow : Window
         NewCategoryBox.Text = "";
         if (ViewModel.Detail is not { } detail) return;
         IReadOnlyList<string> mine = detail.CategoryList;
-        IEnumerable<string> all = mine.Concat(ViewModel.AllCategoryNames().Where(n => !mine.Contains(n, StringComparer.CurrentCultureIgnoreCase)));
-        foreach (string? name in all) AddCategoryCheck(name, isChecked: mine.Contains(name, StringComparer.CurrentCultureIgnoreCase));
+        IEnumerable<string> all = mine.Concat(ViewModel.AllCategoryNames().Where(n => !mine.Contains(n, StringComparer.OrdinalIgnoreCase)));
+        foreach (string name in all) AddCategoryCheck(name, isChecked: mine.Contains(name, StringComparer.OrdinalIgnoreCase));
         NoCategoriesText.Visibility = CategoryChecks.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -809,9 +819,9 @@ public sealed partial class MainWindow : Window
 
     private void OnAddCategoryClick(object sender, RoutedEventArgs e) => AddTypedCategory();
 
-    private void OnNewCategoryKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    private void OnNewCategoryKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key != Windows.System.VirtualKey.Enter) return;
+        if (e.Key != VirtualKey.Enter) return;
         e.Handled = true;
         AddTypedCategory();
     }
@@ -830,7 +840,7 @@ public sealed partial class MainWindow : Window
     private void OnRemindersOpening(object sender, object e)
     {
         if (ViewModel.Detail is not { } detail) return;
-        ReminderDate.Date = detail.DueDate ?? new DateTimeOffset(DateTimeOffset.Now.Date);
+        ReminderDate.Date = detail.DueDate ?? new DateTimeOffset(ViewModel.Now.Date);
         ReminderTime.SelectedTime = null;
         ReminderAtAdd.IsEnabled = false;
         BuildReminderRows(detail);
@@ -841,7 +851,7 @@ public sealed partial class MainWindow : Window
     {
         ReminderRows.Children.Clear();
         if (detail.Reminders.Count == 0)
-            ReminderRows.Children.Add(new TextBlock { Text = "No reminders yet.", Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
+            ReminderRows.Children.Add(new TextBlock { Text = "No reminders yet.", Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
         foreach (TaskAlarm reminder in detail.Reminders)
         {
             string text = detail.DescribeReminder(reminder);
@@ -853,11 +863,11 @@ public sealed partial class MainWindow : Window
             {
                 Content = new FontIcon { Glyph = "", FontSize = 12 }, // Cancel
                 Padding = new Thickness(6),
-                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                Background = new SolidColorBrush(Colors.Transparent),
                 BorderThickness = new Thickness(0),
             };
             ToolTipService.SetToolTip(remove, "Remove");
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remove, "Remove reminder: " + text);
+            AutomationProperties.SetName(remove, "Remove reminder: " + text);
             Grid.SetColumn(remove, 1);
             remove.Click += async (_, _) =>
             {
@@ -913,9 +923,9 @@ public sealed partial class MainWindow : Window
         LocationSave.IsEnabled = point is not null;
     }
 
-    private async void OnLocationKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    private async void OnLocationKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key != Windows.System.VirtualKey.Enter) return;
+        if (e.Key != VirtualKey.Enter) return;
         e.Handled = true;
         await SaveLocationAsync();
     }
@@ -947,7 +957,7 @@ public sealed partial class MainWindow : Window
     private TaskDetailViewModel? _notesSource;
 
     /// <summary>Follows the pane's task, redrawing the formatted notes when they change.</summary>
-    private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName != nameof(MainViewModel.Detail)) return;
         if (_notesSource is not null) _notesSource.PropertyChanged -= OnDetailPropertyChanged;
@@ -956,7 +966,7 @@ public sealed partial class MainWindow : Window
         RenderNotes();
     }
 
-    private void OnDetailPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    private void OnDetailPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(TaskDetailViewModel.NoteBlocks)) RenderNotes();
     }
@@ -970,14 +980,14 @@ public sealed partial class MainWindow : Window
 
     private void OnEditNotesClick(object sender, RoutedEventArgs e) => StartEditingNotes();
 
-    private void OnNotesDoubleTapped(object sender, Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs e) => StartEditingNotes();
+    private void OnNotesDoubleTapped(object sender, DoubleTappedRoutedEventArgs e) => StartEditingNotes();
 
     /// <summary>Draws the notes: Markdown blocks and styles, with links that open in their app.</summary>
     private void RenderNotes()
     {
         NotesView.Blocks.Clear();
         if (ViewModel.Detail is not { } detail) return;
-        Brush secondary = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        Brush secondary = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
         FontFamily mono = new("Cascadia Mono, Consolas");
 
         foreach (NoteBlock block in detail.NoteBlocks)
@@ -986,18 +996,18 @@ public sealed partial class MainWindow : Window
             switch (block.Kind)
             {
                 case NoteBlockKind.Heading:
-                    paragraph.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                    paragraph.FontWeight = FontWeights.SemiBold;
                     paragraph.FontSize = block.Level switch { 1 => 20, 2 => 17, _ => 15 };
                     break;
                 case NoteBlockKind.ListItem:
                     paragraph.Margin = new Thickness(16 * (block.Level - 1), 0, 0, 2);
                     paragraph.TextIndent = 0;
-                    paragraph.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = block.Marker + " ", Foreground = secondary });
+                    paragraph.Inlines.Add(new Run { Text = block.Marker + " ", Foreground = secondary });
                     break;
                 case NoteBlockKind.Quote:
                     paragraph.Margin = new Thickness(12, 0, 0, 6);
                     paragraph.Foreground = secondary;
-                    paragraph.FontStyle = Windows.UI.Text.FontStyle.Italic;
+                    paragraph.FontStyle = FontStyle.Italic;
                     break;
                 case NoteBlockKind.Code:
                     paragraph.FontFamily = mono;
@@ -1008,13 +1018,13 @@ public sealed partial class MainWindow : Window
             {
                 if (inline.IsLineBreak)
                 {
-                    paragraph.Inlines.Add(new Microsoft.UI.Xaml.Documents.LineBreak());
+                    paragraph.Inlines.Add(new LineBreak());
                     continue;
                 }
                 Run run = new() { Text = inline.Text };
-                if (inline.Style.HasFlag(NoteStyle.Bold)) run.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
-                if (inline.Style.HasFlag(NoteStyle.Italic)) run.FontStyle = Windows.UI.Text.FontStyle.Italic;
-                if (inline.Style.HasFlag(NoteStyle.Strikethrough)) run.TextDecorations = Windows.UI.Text.TextDecorations.Strikethrough;
+                if (inline.Style.HasFlag(NoteStyle.Bold)) run.FontWeight = FontWeights.SemiBold;
+                if (inline.Style.HasFlag(NoteStyle.Italic)) run.FontStyle = FontStyle.Italic;
+                if (inline.Style.HasFlag(NoteStyle.Strikethrough)) run.TextDecorations = TextDecorations.Strikethrough;
                 if (inline.Style.HasFlag(NoteStyle.Code)) run.FontFamily = mono;
 
                 if (inline.Link is { } uri)
@@ -1039,7 +1049,7 @@ public sealed partial class MainWindow : Window
 
         // Switching to another window also raises LostFocus, though the box keeps focus within
         // Norn: save, but stay in the box so editing carries on on return.
-        bool stillFocused = ReferenceEquals(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(box.XamlRoot), box);
+        bool stillFocused = ReferenceEquals(FocusManager.GetFocusedElement(box.XamlRoot), box);
         await detail.CommitDescriptionAsync(box.Text, keepEditing: stillFocused);
     }
 
@@ -1063,7 +1073,7 @@ public sealed partial class MainWindow : Window
             calendar.FirstDayOfWeek = Windows.System.UserProfile.GlobalizationPreferences.WeekStartsOn;
             calendar.SelectedDates.Clear();
             if (date is { } d) calendar.SelectedDates.Add(d);
-            calendar.SetDisplayDate(date ?? DateTimeOffset.Now);
+            calendar.SetDisplayDate(date ?? ViewModel.Now);
         }
         finally
         {
@@ -1089,7 +1099,6 @@ public sealed partial class MainWindow : Window
     {
         if (ViewModel.Detail is { } detail) await detail.PickDueTimeAsync(args.NewTime);
     }
-
 
     private async void OnStartTimeChanged(TimePicker sender, TimePickerSelectedValueChangedEventArgs args)
     {
@@ -1150,9 +1159,9 @@ public sealed partial class MainWindow : Window
 
     private static CheckBox? FindCheckBox(DependencyObject parent)
     {
-        for (int i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
         {
-            DependencyObject child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, i);
+            DependencyObject child = VisualTreeHelper.GetChild(parent, i);
             if ((child as CheckBox ?? FindCheckBox(child)) is { } found) return found;
         }
         return null;

@@ -3,7 +3,7 @@ using Norn.Core.Ics;
 namespace Norn.Core.Tests.Ics;
 
 /// <summary>
-/// Recurring completion must match Tasks.org (M3 gate). Each "golden" case starts from a task as
+/// Recurring completion must match Tasks.org. Each "golden" case starts from a task as
 /// it was before it was completed in Tasks.org (<c>tests/corpus/round-1/01-created.ics</c>) and
 /// checks Norn ends up where Tasks.org did (<c>round-1/02-tasksorg.ics</c>, and
 /// <c>round-2/04-tasksorg-EFcomplete.ics</c> for the end of a series).
@@ -21,6 +21,8 @@ public class TaskRecurrenceTests
     /// <summary>The value of a property line, e.g. <c>DUE;VALUE=DATE:20261207</c>, or null.</summary>
     private static string? Line(string ics, string name) =>
         ics.Split("\r\n").FirstOrDefault(l => l.StartsWith(name + ":", StringComparison.Ordinal) || l.StartsWith(name + ";", StringComparison.Ordinal));
+
+    private static bool IsFlagged(string ics) => IcsItemParser.Parse(ics).Task!.SeriesCompletedEarly;
 
     private static TaskCompletion Complete(string ics, DateTimeOffset? when = null) => TaskEdits.Complete(ics, when ?? s_roundOne);
 
@@ -210,7 +212,7 @@ public class TaskRecurrenceTests
         Assert.Equal("RRULE:FREQ=DAILY;UNTIL=20261130", Line(ics, "RRULE"));
         Assert.Equal("DUE;VALUE=DATE:20261130", Line(ics, "DUE"));
         Assert.Equal("STATUS:COMPLETED", Line(ics, "STATUS"));
-        Assert.False(TaskEdits.IsSeriesCompletedEarly(ics));
+        Assert.False(IsFlagged(ics));
     }
 
     [Fact]
@@ -228,14 +230,14 @@ public class TaskRecurrenceTests
             "RRULE:FREQ=MONTHLY;BYDAY=2TU", "COMPLETED:20261127T201500Z", "PERCENT-COMPLETE:100", "X-MOZ-GENERATION:1")
             .Replace("STATUS:NEEDS-ACTION", "STATUS:COMPLETED", StringComparison.Ordinal);
 
-        Assert.True(TaskEdits.IsSeriesCompletedEarly(thunderbird));
+        Assert.True(IsFlagged(thunderbird));
 
         string repaired = TaskEdits.RepairEarlyCompletion(thunderbird, s_roundOne);
         Assert.Equal("DUE;TZID=America/New_York:20270112T130000", Line(repaired, "DUE"));
         Assert.Equal("STATUS:NEEDS-ACTION", Line(repaired, "STATUS"));
         Assert.Null(Line(repaired, "COMPLETED"));
         Assert.Null(Line(repaired, "PERCENT-COMPLETE"));
-        Assert.False(TaskEdits.IsSeriesCompletedEarly(repaired));
+        Assert.False(IsFlagged(repaired));
     }
 
     [Fact]
@@ -243,7 +245,7 @@ public class TaskRecurrenceTests
     {
         string finished = Task("DUE;VALUE=DATE:20261227", "RRULE:FREQ=WEEKLY;UNTIL=20261231")
             .Replace("STATUS:NEEDS-ACTION", "STATUS:COMPLETED", StringComparison.Ordinal);
-        Assert.False(TaskEdits.IsSeriesCompletedEarly(finished));
+        Assert.False(IsFlagged(finished));
     }
 
     [Fact]

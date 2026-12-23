@@ -23,21 +23,11 @@ public sealed class ReminderState
 
     public List<SnoozedReminder> Snoozes { get; set; } = [];
 
-    private static string FilePath => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(AppPaths.Database)) ?? ".", "reminders.json");
-
     public static ReminderState Load()
     {
-        try
-        {
-            return File.Exists(FilePath)
-                ? JsonSerializer.Deserialize(File.ReadAllText(FilePath), ReminderStateJson.Default.ReminderState) ?? new ReminderState()
-                : new ReminderState();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            AppLog.For("Norn.Reminders").FileUnreadable("reminders.json", ex.Message);
-            return new ReminderState();
-        }
+        (ReminderState state, string? problem) = JsonFile.Load(AppPaths.RemindersFile, ReminderStateJson.Default.ReminderState);
+        if (problem is not null) AppLog.For("Norn.Reminders").FileUnreadable(AppPaths.RemindersFile, problem);
+        return state;
     }
 
     private Task _saving = Task.CompletedTask;
@@ -56,21 +46,8 @@ public sealed class ReminderState
     /// <summary>When every save asked for so far has been written.</summary>
     public Task WhenSavedAsync() => _saving;
 
-    /// <summary>Written through a temporary file, so a crash never leaves half a file.</summary>
-    private static void Write(string json)
-    {
-        try
-        {
-            string temp = FilePath + ".tmp";
-            File.WriteAllText(temp, json);
-            File.Move(temp, FilePath, overwrite: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Worst case a reminder shows twice after a restart.
-            AppLog.For("Norn.Reminders").FileNotSaved("reminders.json", ex.Message);
-        }
-    }
+    /// <summary>If it fails (logged), the worst case is a reminder showing twice after a restart.</summary>
+    private static void Write(string json) => JsonFile.Save(AppPaths.RemindersFile, json, AppLog.For("Norn.Reminders"));
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true)]

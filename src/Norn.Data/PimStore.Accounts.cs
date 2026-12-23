@@ -3,7 +3,7 @@ using Microsoft.Data.Sqlite;
 namespace Norn.Data;
 
 /// <summary>One sync of one list, from the sync history (for the Diagnostics page).</summary>
-public sealed record SyncLogEntry(string Started, string Finished, string? ListName, string Result, string? Detail);
+public sealed record SyncLogEntry(string Finished, string? ListName, string Result, string? Detail);
 
 public sealed partial class PimStore
 {
@@ -11,14 +11,14 @@ public sealed partial class PimStore
     public IReadOnlyList<SyncLogEntry> GetSyncLog(int limit = 100)
     {
         using SqliteCommand command = Command("""
-            SELECT l.started, l.finished, COALESCE(c.display_name, c.href), l.result, l.detail
+            SELECT l.finished, COALESCE(c.display_name, c.href), l.result, l.detail
             FROM sync_log l LEFT JOIN collections c ON c.id = l.collection_id
             ORDER BY l.id DESC LIMIT $limit
             """, ("$limit", limit));
         using SqliteDataReader reader = command.ExecuteReader();
         List<SyncLogEntry> entries = new();
         while (reader.Read())
-            entries.Add(new SyncLogEntry(reader.GetString(0), reader.GetString(1), NullableString(reader, 2), reader.GetString(3), NullableString(reader, 4)));
+            entries.Add(new SyncLogEntry(reader.GetString(0), NullableString(reader, 1), reader.GetString(2), NullableString(reader, 3)));
         return entries;
     }
 
@@ -69,7 +69,7 @@ public sealed partial class PimStore
     }
 
     /// <summary>Renames an account, or changes the user name it signs in with (same server).</summary>
-    /// <exception cref="InvalidOperationException">Another account already uses that server and user name.</exception>
+    /// <exception cref="StoreRefusalException">Another account already uses that server and user name.</exception>
     public void UpdateAccount(long accountId, string displayName, string userName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
@@ -82,7 +82,7 @@ public sealed partial class PimStore
         }
         catch (SqliteException ex) when (ex.SqliteErrorCode == 19) // SQLITE_CONSTRAINT: UNIQUE (server_url, user_name)
         {
-            throw new InvalidOperationException($"Another account already signs in to this server as {userName.Trim()}.", ex);
+            throw new StoreRefusalException($"Another account already signs in to this server as {userName.Trim()}.", ex);
         }
     }
 

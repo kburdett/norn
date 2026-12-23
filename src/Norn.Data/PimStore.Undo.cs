@@ -1,4 +1,6 @@
+using System.Globalization;
 using Microsoft.Data.Sqlite;
+using Norn.Core.Ics;
 
 namespace Norn.Data;
 
@@ -30,8 +32,8 @@ public sealed partial class PimStore
         {
             if (!ItemExists(snapshot.ItemId)) continue;
             StoredItem item = GetItem(snapshot.ItemId);
-            if (item.LocalState is "deleted" or "conflict" || item.RawIcs == snapshot.RawIcs) continue;
-            edits.Add((item.Id, Norn.Core.Ics.TaskEdits.AsNewRevision(snapshot.RawIcs, item.RawIcs, now)));
+            if (item.LocalState is LocalStates.Deleted or LocalStates.Conflict || item.RawIcs == snapshot.RawIcs) continue;
+            edits.Add((item.Id, TaskEdits.AsNewRevision(snapshot.RawIcs, item.RawIcs, now)));
         }
         if (edits.Count > 0) RecordLocalEdits(edits);
     }
@@ -50,13 +52,13 @@ public sealed partial class PimStore
             if (deleted is not null)
             {
                 // Still waiting to be pushed: turn the delete back into an edit of the old text.
-                string restored = Norn.Core.Ics.TaskEdits.AsNewRevision(snapshot.RawIcs, deleted.RawIcs, now);
+                string restored = TaskEdits.AsNewRevision(snapshot.RawIcs, deleted.RawIcs, now);
                 using SqliteTransaction transaction = _connection.BeginTransaction();
                 Execute(transaction, "UPDATE outbox SET op = 'update', last_error = NULL, attempts = 0, next_attempt_at = NULL WHERE item_id = $id",
                     ("$id", deleted.Id));
                 Execute(transaction, "UPDATE items SET raw_ics = $raw, local_state = 'dirty' WHERE id = $id",
                     ("$raw", restored), ("$id", deleted.Id));
-                WriteTask(transaction, deleted.Id, Norn.Core.Ics.IcsItemParser.Parse(restored).Task);
+                WriteTask(transaction, deleted.Id, IcsItemParser.Parse(restored).Task);
                 transaction.Commit();
             }
             else if (snapshot.Uid is { } uid && FindItemsByUid(uid).Count == 0)
@@ -123,6 +125,6 @@ public sealed partial class PimStore
     private bool ItemExists(long itemId)
     {
         using SqliteCommand command = Command("SELECT COUNT(*) FROM items WHERE id = $id", ("$id", itemId));
-        return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) > 0;
+        return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) > 0;
     }
 }

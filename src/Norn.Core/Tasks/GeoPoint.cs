@@ -66,7 +66,7 @@ public static partial class GeoInput
         }
 
         // In links, the pin beats the view: Google's !3d…!4d is the place itself, @lat,lon the map's centre.
-        foreach (Regex? pattern in new[] { GooglePin(), QueryPair(), GeoUri(), OsmMarker(), OsmView(), AtPair(), Decimal() })
+        foreach (Regex pattern in new[] { GooglePin(), QueryPair(), GeoUri(), OsmMarker(), OsmView(), AtPair(), Decimal() })
         {
             Match match = pattern.Match(input);
             if (match.Success && Make(match.Groups["lat"].Value, match.Groups["lon"].Value) is { } found)

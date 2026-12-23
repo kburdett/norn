@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using ModelContextProtocol;
 using Norn.Data;
 
 namespace Norn.Agent.Tests;
@@ -60,7 +61,8 @@ public sealed class HuginnLoggingTests
     public async Task LogsAFailureByTypeAndFramesWithoutItsMessage()
     {
         CapturingLogger log = new();
-        await using HuginnSession session = await HuginnSession.StartAsync(writable: true, logger: log, wrapWriter: _ => new FailingWriter());
+        await using HuginnSession session = await HuginnSession.StartAsync(writable: true, logger: log, wrapWriter: _ => new FailingWriter(
+            new FormatException("Bad line in “Buy milk”", new InvalidDataException("uid milk"))));
 
         string error = await session.ErrorAsync("create_task", """{"title":"Zanzibar dentist"}""");
         Assert.Contains("Norn's log", error, StringComparison.Ordinal);
@@ -69,6 +71,73 @@ public sealed class HuginnLoggingTests
         Assert.Contains("System.FormatException -> System.IO.InvalidDataException", failed, StringComparison.Ordinal);
         Assert.Contains($"(0x{new FormatException().HResult:X8})", failed, StringComparison.Ordinal);
         AssertNoContent(log);
+    }
+
+    [Fact]
+    public async Task AStoreRefusalReachesTheAgentAndIsLoggedAsRefused()
+    {
+        CapturingLogger log = new();
+        await using HuginnSession session = await HuginnSession.StartAsync(writable: true, logger: log, wrapWriter: _ => new FailingWriter(
+            new StoreRefusalException("“Buy milk” is in a read-only list.")));
+
+        Assert.Contains("“Buy milk” is in a read-only list.", await session.ErrorAsync("create_task", """{"title":"X"}"""), StringComparison.Ordinal);
+        AssertRefused(log, "create_task");
+        AssertNoContent(log);
+    }
+
+    [Fact]
+    public async Task AnyOtherInvalidOperationIsAFailureWithoutItsMessage()
+    {
+        CapturingLogger log = new();
+        await using HuginnSession session = await HuginnSession.StartAsync(writable: true, logger: log, wrapWriter: _ => new FailingWriter(
+            new InvalidOperationException("Sequence for “Buy milk” contains no elements")));
+
+        string error = await session.ErrorAsync("create_task", """{"title":"X"}""");
+        Assert.Contains(ToolGuard.WriteFailed, error, StringComparison.Ordinal);
+        Assert.DoesNotContain("Buy milk", error, StringComparison.Ordinal);
+        AssertFailed(log, "create_task", "System.InvalidOperationException");
+        AssertNoContent(log);
+    }
+
+    [Fact]
+    public async Task AClosedWriterIsARefusal()
+    {
+        CapturingLogger log = new();
+        ObjectDisposedException closed = new("StoreWriter");
+        await using HuginnSession session = await HuginnSession.StartAsync(writable: true, logger: log, wrapWriter: _ => new FailingWriter(closed));
+
+        Assert.Contains(closed.Message, await session.ErrorAsync("create_task", """{"title":"X"}"""), StringComparison.Ordinal);
+        AssertRefused(log, "create_task");
+    }
+
+    [Fact]
+    public void ReadsTellRefusalsFromFailuresToo()
+    {
+        CapturingLogger refusals = new();
+        McpException refused = Assert.Throws<McpException>(() =>
+            ToolGuard.Run<int>(refusals, "get_task", ToolGuard.ReadFailed, () => throw new StoreRefusalException("“Buy milk” is gone.")));
+        Assert.Equal("“Buy milk” is gone.", refused.Message);
+        AssertRefused(refusals, "get_task");
+        AssertNoContent(refusals);
+
+        CapturingLogger failures = new();
+        McpException failed = Assert.Throws<McpException>(() =>
+            ToolGuard.Run<int>(failures, "get_task", ToolGuard.ReadFailed, () => throw new InvalidOperationException("Bad line in “Buy milk”")));
+        Assert.Equal(ToolGuard.ReadFailed, failed.Message);
+        AssertFailed(failures, "get_task", "System.InvalidOperationException");
+        AssertNoContent(failures);
+    }
+
+    private static void AssertRefused(CapturingLogger log, string tool)
+    {
+        Assert.Contains($"Agent call to {tool} refused", log.Messages);
+        Assert.DoesNotContain(log.Messages, m => m.StartsWith($"Agent call to {tool} failed", StringComparison.Ordinal));
+    }
+
+    private static void AssertFailed(CapturingLogger log, string tool, string exceptionType)
+    {
+        Assert.Single(log.Messages, m => m.StartsWith($"Agent call to {tool} failed: {exceptionType} ", StringComparison.Ordinal));
+        Assert.DoesNotContain($"Agent call to {tool} refused", log.Messages);
     }
 
     private static void AssertNoContent(CapturingLogger log)
@@ -82,13 +151,13 @@ public sealed class HuginnLoggingTests
         }
     }
 
-    /// <summary>Every write fails, with messages that quote a task, as a parser's might.</summary>
-    private sealed class FailingWriter : IAgentWriter
+    /// <summary>Every write throws <paramref name="error"/>, whose message may quote a task, as a parser's might.</summary>
+    private sealed class FailingWriter(Exception error) : IAgentWriter
     {
         public async Task<T> WriteAsync<T>(Func<PimStore, T> write)
         {
             await Task.Yield();
-            throw new FormatException("Bad line in “Buy milk”", new InvalidDataException("uid milk"));
+            throw error;
         }
     }
 }

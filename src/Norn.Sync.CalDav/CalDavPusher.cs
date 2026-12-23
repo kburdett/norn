@@ -22,7 +22,7 @@ public sealed record PushReport(int Pushed, int Conflicts, int Failed)
 /// is conditional, so Norn never overwrites a version it hasn't seen: a new task is uploaded only
 /// if nothing is there (If-None-Match: *), and an edit, delete or move only if the server still
 /// has the version the change was based on (If-Match). When it doesn't, the item is marked as a
-/// conflict with the server's copy kept beside the local one, for the three-way merge (M3).
+/// conflict with the server's copy kept beside the local one, for the three-way merge.
 /// The store is only held between requests, so an item can change while it's being sent; what the
 /// server has is then recorded, and the newer change stays pending for the next sync.
 /// </summary>
@@ -252,7 +252,7 @@ public static class CalDavPusher
     private static async Task<(string? ETag, string? CalendarData)> CurrentVersionAsync(
         CalDavClient client, Uri calendarUrl, Uri url, CancellationToken cancellationToken)
     {
-        (IReadOnlyList<CalDavObject>? found, IReadOnlyList<Uri> _) = await CalDavCalendarSync.MultigetAsync(client, calendarUrl, [url], cancellationToken).ConfigureAwait(false);
+        (IReadOnlyList<CalDavObject> found, IReadOnlyList<Uri> _) = await CalDavCalendarSync.MultigetAsync(client, calendarUrl, [url], cancellationToken).ConfigureAwait(false);
         return found.Count > 0 ? (found[0].ETag, found[0].CalendarData) : (null, null);
     }
 

@@ -34,7 +34,7 @@ public sealed record SyncSchedule(TimeSpan Interval, TimeSpan StartupDelay, Time
 }
 
 /// <summary>One sync: why it ran, when, and how it went.</summary>
-public sealed record SyncRun<T>(SyncTrigger Trigger, DateTimeOffset Started, DateTimeOffset Finished, T? Result, Exception? Error, bool Succeeded);
+public sealed record SyncRun<T>(SyncTrigger Trigger, DateTimeOffset Finished, T? Result, Exception? Error, bool Succeeded);
 
 /// <summary>
 /// Muninn's scheduler: decides when to sync, and makes sure only one sync runs at a time.
@@ -61,7 +61,6 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
     private int _failures;
     private List<TaskCompletionSource<SyncRun<T>>> _waiters = [];
     private Task? _loop;
-    private volatile bool _isSyncing;
     private int _disposed;
 
     /// <param name="sync">Runs one sync. Called on a thread-pool thread, never twice at once.</param>
@@ -91,8 +90,6 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
 
     /// <summary>A scheduled sync was skipped because the network is down. Raised on a thread-pool thread.</summary>
     public event EventHandler? WaitingForNetwork;
-
-    public bool IsSyncing => _isSyncing;
 
     /// <summary>Starts scheduling: the first sync runs after <see cref="SyncSchedule.StartupDelay"/>.</summary>
     public void Start()
@@ -290,13 +287,11 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
     /// <summary>Runs one sync; null if it was cancelled because the scheduler is stopping.</summary>
     private async Task<SyncRun<T>?> RunOneAsync(SyncTrigger trigger, CancellationToken stopping)
     {
-        _isSyncing = true;
         Raise(Started, handler => handler(this, trigger));
-        DateTimeOffset started = _clock.GetUtcNow();
         try
         {
             T? result = await _sync(trigger, stopping).ConfigureAwait(false);
-            return new SyncRun<T>(trigger, started, _clock.GetUtcNow(), result, null, _succeeded(result));
+            return new SyncRun<T>(trigger, _clock.GetUtcNow(), result, null, _succeeded(result));
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
@@ -306,11 +301,7 @@ public sealed class SyncScheduler<T> : IAsyncDisposable
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            return new SyncRun<T>(trigger, started, _clock.GetUtcNow(), default, ex, false);
-        }
-        finally
-        {
-            _isSyncing = false;
+            return new SyncRun<T>(trigger, _clock.GetUtcNow(), default, ex, false);
         }
     }
 

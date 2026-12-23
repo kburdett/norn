@@ -5,7 +5,7 @@ namespace Norn.Data;
 
 /// <summary>A reminder of an open task, with what's needed to work out when it fires and to show it.</summary>
 public sealed record ReminderSource(
-    long ItemId, string Uid, string? Summary, string ListName,
+    string Uid, string? Summary, string ListName,
     string? Due, string? DueUtc, string? Start, string? StartUtc, TaskAlarm Alarm)
 {
     /// <summary>When it fires in <paramref name="zone"/>; null if it can't (no date to be relative to).</summary>
@@ -21,7 +21,7 @@ public sealed partial class PimStore
     public IReadOnlyList<ReminderSource> GetReminders()
     {
         using SqliteCommand command = Command("""
-            SELECT i.id, i.uid, t.summary, COALESCE(c.display_name, c.href), t.due, t.due_utc, t.dtstart, t.dtstart_utc,
+            SELECT i.uid, t.summary, COALESCE(c.display_name, c.href), t.due, t.due_utc, t.dtstart, t.dtstart_utc,
                    a.related, a.offset_seconds, a.absolute_utc, a.action
             FROM alarms a
             JOIN items i ON i.id = a.item_id
@@ -35,10 +35,10 @@ public sealed partial class PimStore
         while (reader.Read())
         {
             TaskAlarm alarm = new(
-                NullableString(reader, 8), reader.IsDBNull(9) ? null : reader.GetInt64(9), NullableString(reader, 10), reader.GetString(11));
+                NullableString(reader, 7), reader.IsDBNull(8) ? null : reader.GetInt64(8), NullableString(reader, 9), reader.GetString(10));
             reminders.Add(new ReminderSource(
-                reader.GetInt64(0), reader.GetString(1), NullableString(reader, 2), reader.GetString(3),
-                NullableString(reader, 4), NullableString(reader, 5), NullableString(reader, 6), NullableString(reader, 7), alarm));
+                reader.GetString(0), NullableString(reader, 1), reader.GetString(2),
+                NullableString(reader, 3), NullableString(reader, 4), NullableString(reader, 5), NullableString(reader, 6), alarm));
         }
         return reminders;
     }

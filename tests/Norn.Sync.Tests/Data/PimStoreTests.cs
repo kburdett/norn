@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Norn.Data;
 
@@ -48,6 +49,44 @@ public sealed class PimStoreTests : IDisposable
         }
         InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => PimStore.Open(_db.Path));
         Assert.Contains("newer version of Norn", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RecordsTimesFromTheGivenClock()
+    {
+        DateTimeOffset now = new(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
+        using PimStore store = PimStore.Open(_db.Path, new ManualClock(now));
+
+        store.LogSync(_list.Id, now, "ok", null);
+
+        Assert.Equal("2026-11-28T12:00:00.000Z", Assert.Single(store.GetSyncLog()).Finished);
+    }
+
+    [Fact]
+    public void CategoriesThatDifferOnlyInCaseAreOneInEveryCulture()
+    {
+        CultureInfo before = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR"); // where I and i are different letters
+        try
+        {
+            _store.ApplyPull(_list.Id, [
+                new ItemFromServer("/cal/tasks/a.ics", "1", TestIcs.Todo("a", "A", "CATEGORIES:FILING")),
+                new ItemFromServer("/cal/tasks/b.ics", "1", TestIcs.Todo("b", "B", "CATEGORIES:filing")),
+            ], [], new CollectionSyncState("t1", "c1"));
+
+            Assert.Single(_store.GetCategoryNames());
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
+    }
+
+    [Fact]
+    public void RefusesToChangeATaskThatIsGone()
+    {
+        StoreRefusalException refused = Assert.Throws<StoreRefusalException>(() => _store.RecordLocalDelete(12345));
+        Assert.Equal("This task no longer exists.", refused.Message);
     }
 
     [Fact]

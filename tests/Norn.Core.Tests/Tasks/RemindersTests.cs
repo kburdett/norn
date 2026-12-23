@@ -1,3 +1,4 @@
+using System.Globalization;
 using Norn.Core.Ics;
 using Norn.Core.Tasks;
 
@@ -16,7 +17,7 @@ public class RemindersTests
 
     private static IReadOnlyList<TaskAlarm> Alarms(string ics) => IcsItemParser.Parse(ics).Task!.Alarms;
 
-    private static DateTimeOffset Utc(string iso) => DateTimeOffset.Parse(iso, System.Globalization.CultureInfo.InvariantCulture);
+    private static DateTimeOffset Utc(string iso) => DateTimeOffset.Parse(iso, CultureInfo.InvariantCulture);
 
     [Fact]
     public void ReadsTasksOrgsReminderBeforeTheDueTime()
