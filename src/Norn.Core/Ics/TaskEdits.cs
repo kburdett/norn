@@ -45,12 +45,7 @@ public static class TaskEdits
         if (fields.RepeatFromCompletion) todo.Properties.Add(new CalendarProperty(TaskRecurrence.RepeatFromProperty, "COMPLETION"));
         if (fields.Priority is { } priority) todo.Priority = priority;
         AddCategories(todo, fields.Categories);
-        if (parentUid is not null)
-        {
-            CalendarProperty parent = new("RELATED-TO", parentUid);
-            parent.AddParameter("RELTYPE", "PARENT"); // the default, but Tasks.org writes it out
-            todo.Properties.Add(parent);
-        }
+        if (parentUid is not null) AddParent(todo, parentUid);
         foreach (TaskAlarm reminder in QuickReminders(fields, localTimeZone, now)) todo.Alarms.Add(NewAlarm(reminder, fields.Title));
         calendar.Todos.Add(todo);
         return IcsCodec.Serialize(calendar);
@@ -69,6 +64,13 @@ public static class TaskEdits
             LastModified = stamp,
             Sequence = 0,
         };
+    }
+
+    private static void AddParent(Todo todo, string parentUid)
+    {
+        CalendarProperty parent = new("RELATED-TO", parentUid);
+        parent.AddParameter("RELTYPE", "PARENT"); // the default, but Tasks.org writes it out
+        todo.Properties.Add(parent);
     }
 
     /// <summary>Adds the categories as one CATEGORIES property (none: no property).</summary>
@@ -278,6 +280,21 @@ public static class TaskEdits
             AddCategories(todo, cleaned);
         });
     }
+
+    /// <summary>
+    /// Makes the task a subtask of the one with this UID, which has to be in the same list, or of
+    /// none (null). Links to siblings and children, which other apps write, are kept.
+    /// </summary>
+    public static string SetParent(string rawIcs, string? parentUid, DateTimeOffset now) =>
+        Edit(rawIcs, now, todo =>
+        {
+            // Ical.Net removes by equality, and links that differ only in RELTYPE compare equal, so
+            // it could take the wrong one: take them all out, and put the others back.
+            List<ICalendarProperty> others = todo.Properties.Where(p => p.Name == "RELATED-TO" && !IcsItemParser.IsParentLink(p)).ToList();
+            RemoveAll(todo, "RELATED-TO");
+            foreach (ICalendarProperty link in others) todo.Properties.Add(link);
+            if (parentUid is not null) AddParent(todo, parentUid);
+        });
 
     /// <summary>Sets or clears DUE. See <see cref="SetDate"/>.</summary>
     public static string SetDue(string rawIcs, TaskDate? due, string localTimeZone, DateTimeOffset now) =>

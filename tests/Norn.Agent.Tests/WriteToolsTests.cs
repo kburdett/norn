@@ -26,9 +26,9 @@ public sealed class WriteToolsTests : IAsyncLifetime
     public async Task OffersWriteToolsThatDontDelete()
     {
         IList<McpClientTool> tools = await _session.Client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Equal(["complete_task", "create_task", "get_task", "list_task_lists", "move_task", "search_tasks", "update_task"],
+        Assert.Equal(["complete_task", "create_task", "get_task", "list_task_lists", "move_task", "reopen_task", "search_tasks", "update_task"],
             tools.Select(t => t.Name).Order(StringComparer.Ordinal));
-        foreach (McpClientTool write in tools.Where(t => t.Name is "create_task" or "update_task" or "complete_task" or "move_task"))
+        foreach (McpClientTool write in tools.Where(t => t.Name is "create_task" or "update_task" or "complete_task" or "reopen_task" or "move_task"))
         {
             Assert.False(write.ProtocolTool.Annotations?.ReadOnlyHint);
             Assert.False(write.ProtocolTool.Annotations?.DestructiveHint);

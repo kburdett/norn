@@ -75,7 +75,7 @@ public sealed class CreateTasksTests : IAsyncLifetime
         IList<McpClientTool> tools = await _session.Client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
         JsonElement schema = tools.Single(t => t.Name == "create_tasks").JsonSchema;
         JsonElement task = schema.GetProperty("properties").GetProperty("tasks").GetProperty("items");
-        Assert.Equal(["categories", "due", "key", "notes", "parentKey", "priority", "repeat", "start", "title"],
+        Assert.Equal(["categories", "due", "key", "notes", "parentKey", "priority", "reminders", "repeat", "start", "title"],
             task.GetProperty("properties").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
         Assert.All(task.GetProperty("properties").EnumerateObject(), p => Assert.True(p.Value.TryGetProperty("description", out _), p.Name));
         Assert.Equal(["title"], task.GetProperty("required").EnumerateArray().Select(r => r.GetString()));
