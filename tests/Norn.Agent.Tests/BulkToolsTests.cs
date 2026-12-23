@@ -120,8 +120,15 @@ public sealed class BulkToolsTests : IAsyncLifetime
         TaskCompletionSource withdrawn = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _confirmer.Answer = async (_, token) =>
         {
-            using CancellationTokenRegistration given = token.Register(() => withdrawn.TrySetResult());
-            await Task.Delay(Timeout.Infinite, token);
+            try
+            {
+                await Task.Delay(Timeout.Infinite, token);
+            }
+            catch (OperationCanceledException)
+            {
+                withdrawn.SetResult();
+                throw;
+            }
             return true;
         };
         using CancellationTokenSource agent = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
