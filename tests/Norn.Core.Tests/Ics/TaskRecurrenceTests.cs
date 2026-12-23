@@ -13,6 +13,8 @@ public class TaskRecurrenceTests
     /// <summary>When round 1 was completed on the phone: Nov 27, 3 pm in New York.</summary>
     private static readonly DateTimeOffset s_roundOne = new(2026, 11, 27, 15, 0, 14, TimeSpan.FromHours(-5));
 
+    private static readonly TimeZoneInfo s_newYork = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+
     private static string Task(params string[] lines) => string.Join("\r\n", [
         "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Tasks.org//EN",
         "BEGIN:VTODO", "UID:t@norn.invalid", "DTSTAMP:20261127T200000Z", "SUMMARY:Test", "STATUS:NEEDS-ACTION",
@@ -24,7 +26,7 @@ public class TaskRecurrenceTests
 
     private static bool IsFlagged(string ics) => IcsItemParser.Parse(ics).Task!.SeriesCompletedEarly;
 
-    private static TaskCompletion Complete(string ics, DateTimeOffset? when = null) => TaskEdits.Complete(ics, when ?? s_roundOne);
+    private static TaskCompletion Complete(string ics, DateTimeOffset? when = null) => TaskEdits.Complete(ics, when ?? s_roundOne, s_newYork);
 
     [Fact]
     public void CaseAWeeklyAdvancesOneWeekAndStaysOpen()
@@ -232,7 +234,7 @@ public class TaskRecurrenceTests
 
         Assert.True(IsFlagged(thunderbird));
 
-        string repaired = TaskEdits.RepairEarlyCompletion(thunderbird, s_roundOne);
+        string repaired = TaskEdits.RepairEarlyCompletion(thunderbird, s_roundOne, s_newYork);
         Assert.Equal("DUE;TZID=America/New_York:20270112T130000", Line(repaired, "DUE"));
         Assert.Equal("STATUS:NEEDS-ACTION", Line(repaired, "STATUS"));
         Assert.Null(Line(repaired, "COMPLETED"));
@@ -251,7 +253,7 @@ public class TaskRecurrenceTests
     [Fact]
     public void ReopenClearsTheCompletion()
     {
-        string completed = TaskEdits.Complete(Task("DUE;VALUE=DATE:20261203"), s_roundOne).Ics;
+        string completed = TaskEdits.Complete(Task("DUE;VALUE=DATE:20261203"), s_roundOne, s_newYork).Ics;
         string reopened = TaskEdits.Reopen(completed, s_roundOne);
 
         Assert.Equal("STATUS:NEEDS-ACTION", Line(reopened, "STATUS"));

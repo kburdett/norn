@@ -67,7 +67,7 @@ internal sealed class TaskPrompts(HuginnStore store, TaskTools tools, TimeProvid
                 .Where(t => t.Uid is not null && t.Status == TodoStatus.Completed && string.CompareOrdinal(t.CompletedUtc, since) >= 0)
                 .OrderByDescending(t => t.CompletedUtc, StringComparer.Ordinal)
                 .ToList();
-            List<TaskSummary> shown = finished.Take(MaxTasks).Select(t => TaskTools.Summary(t, now)).ToList();
+            List<TaskSummary> shown = finished.Take(MaxTasks).Select(t => TaskTools.Summary(t, now, clock.LocalTimeZone)).ToList();
             TaskResults completed = new(TaskTools.Iso(DateOnly.FromDateTime(now.DateTime)), shown.Count, finished.Count > shown.Count, shown);
             return (tools.Search(s, null, null, "today", null, false, MaxTasks), completed, tools.Search(s, null, null, "upcoming", null, false, MaxTasks));
         });

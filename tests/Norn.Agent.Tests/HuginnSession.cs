@@ -63,7 +63,7 @@ internal sealed class HuginnSession : IAsyncDisposable
         // Europe/Paris is UTC+1 in December, like the seeded times assume, and has an IANA ID to write.
         clock.SetLocalTimeZone(TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris"));
         string pipeName = "norn-test-" + Guid.NewGuid().ToString("N");
-        DirectWriter? writer = writable ? new DirectWriter(PimStore.Open(database)) : null;
+        DirectWriter? writer = writable ? new DirectWriter(PimStore.Open(database, clock)) : null;
         IAgentWriter? given = writer is null || wrapWriter is null ? writer : wrapWriter(writer);
         Huginn huginn = new(database, pipeName, clock, given, confirmer, logger);
         huginn.Start();

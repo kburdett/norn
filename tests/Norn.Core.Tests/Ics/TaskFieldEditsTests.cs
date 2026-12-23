@@ -109,11 +109,12 @@ public class TaskFieldEditsTests
     }
 
     [Fact]
-    public void ATimeKeepsTheZoneTheTaskAlreadyHad()
+    public void ATimeIsTheUsersAndKeepsTheZoneTheTaskAlreadyHad()
     {
         string ics = TaskEdits.SetStart(Task("DTSTART;TZID=Europe/Berlin:20261204T090000"),
             new TaskDate(new DateOnly(2026, 12, 5), new TimeOnly(10, 0)), Zone, s_now);
-        Assert.Equal("DTSTART;TZID=Europe/Berlin:20261205T100000", Line(ics, "DTSTART"));
+        // 10:00 for the user, in New York, is 16:00 in Berlin.
+        Assert.Equal("DTSTART;TZID=Europe/Berlin:20261205T160000", Line(ics, "DTSTART"));
     }
 
     [Fact]

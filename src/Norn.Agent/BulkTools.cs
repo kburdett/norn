@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using Norn.Core.Ics;
+using Norn.Core.Tasks;
 using Norn.Data;
 
 namespace Norn.Agent;
@@ -174,7 +175,7 @@ internal sealed class BulkTools(HuginnStore store, IAgentWriter writer, IAgentCo
             apply: (s, targets, now) =>
             {
                 List<ItemSnapshot> before = Before(targets);
-                string zone = WriteTools.ZoneIdOf(clock);
+                string zone = LocalTimes.IanaId(clock.LocalTimeZone);
                 foreach (Target target in targets)
                 {
                     string raw = target.Item.RawIcs;
@@ -252,7 +253,7 @@ internal sealed class BulkTools(HuginnStore store, IAgentWriter writer, IAgentCo
                     throw new McpException("The tasks changed while the user was deciding, so nothing was changed. Look at them again before asking.");
                 (string description, AgentUndo undo, IReadOnlyList<ItemSnapshot> before, IReadOnlyList<ItemSnapshot> after) = apply(s, current, now);
                 s.RecordAgentActivity(client, tool, arguments, description, undo, before, after, now);
-                List<TaskSummary> tasks = undo == AgentUndo.RestoreDeleted ? [] : Summaries(s, current, now);
+                List<TaskSummary> tasks = undo == AgentUndo.RestoreDeleted ? [] : Summaries(s, current, now, clock.LocalTimeZone);
                 return new BulkResult(description, current.Count, tasks);
             }).ConfigureAwait(false);
         }).ConfigureAwait(false);
@@ -298,11 +299,11 @@ internal sealed class BulkTools(HuginnStore store, IAgentWriter writer, IAgentCo
     private static List<ItemSnapshot> After(PimStore s, IReadOnlyList<Target> targets) =>
         [.. targets.SelectMany(t => s.Snapshot(t.Item.Id, withSubtasks: t.Snapshot.Count > 1)).DistinctBy(i => i.ItemId)];
 
-    private static List<TaskSummary> Summaries(PimStore s, IReadOnlyList<Target> targets, DateTimeOffset now)
+    private static List<TaskSummary> Summaries(PimStore s, IReadOnlyList<Target> targets, DateTimeOffset now, TimeZoneInfo zone)
     {
         HashSet<long> ids = targets.Select(t => t.Item.Id).ToHashSet();
         Dictionary<long, StoredTask> tasks = s.GetTasks().Where(t => ids.Contains(t.ItemId)).ToDictionary(t => t.ItemId);
-        return [.. targets.Where(t => tasks.ContainsKey(t.Item.Id)).Select(t => TaskTools.Summary(tasks[t.Item.Id], now))];
+        return [.. targets.Where(t => tasks.ContainsKey(t.Item.Id)).Select(t => TaskTools.Summary(tasks[t.Item.Id], now, zone))];
     }
 
     /// <summary>"“Buy milk” · Personal · with 2 subtasks", one per task, for the dialog.</summary>

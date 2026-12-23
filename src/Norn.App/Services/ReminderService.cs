@@ -111,7 +111,8 @@ public sealed partial class ReminderService : IDisposable, IAsyncDisposable
         // First run ever: start from now, so a new install doesn't replay every old reminder.
         DateTimeOffset checkedUntil = _state.CheckedUntilUtc ?? now;
         List<SnoozedReminder> ranOut = _state.Snoozes.Where(s => s.UntilUtc <= now).ToList();
-        TimeZoneInfo zone = TimeZoneInfo.Local;
+        TimeZoneInfo.ClearCachedData(); // .NET keeps the zone it first saw; Windows' may have changed since
+        TimeZoneInfo zone = _clock.LocalTimeZone;
         CultureInfo culture = CultureInfo.CurrentCulture;
         Found found = await _reader.ReadAsync(store => Read(store, checkedUntil, now, ranOut, zone, culture));
 
@@ -167,23 +168,23 @@ public sealed partial class ReminderService : IDisposable, IAsyncDisposable
         // Snoozes that ran out, for tasks still open (completed or deleted since: dropped).
         List<(SnoozedReminder, ReminderNotice)> snoozed = new();
         foreach (SnoozedReminder snooze in ranOut.Where(s => due.All(d => d.Uid != s.Uid)))
-            if (SnoozedNotice(store, snooze.Uid, now, culture) is { } notice) snoozed.Add((snooze, notice));
+            if (SnoozedNotice(store, snooze.Uid, now, zone, culture) is { } notice) snoozed.Add((snooze, notice));
 
-        return new Found(due.Select(s => Notice(s, now, culture)).ToList(), snoozed, store.GetOpenTaskUids(),
+        return new Found(due.Select(s => Notice(s, now, zone, culture)).ToList(), snoozed, store.GetOpenTaskUids(),
             Reminders.Next(sources, s => s.FireAt(zone), now));
     }
 
-    private static ReminderNotice Notice(ReminderSource source, DateTimeOffset now, CultureInfo culture)
+    private static ReminderNotice Notice(ReminderSource source, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture)
     {
-        DateTimeOffset local = now.ToLocalTime();
-        string? due = DueText.Describe(source.Due, source.DueUtc, local, culture)?.Text;
-        string? start = due is null ? DueText.Describe(source.Start, source.StartUtc, local, culture)?.Text : null;
+        DateTimeOffset local = TimeZoneInfo.ConvertTime(now, zone);
+        string? due = DueText.Describe(source.Due, source.DueUtc, local, zone, culture)?.Text;
+        string? start = due is null ? DueText.Describe(source.Start, source.StartUtc, local, zone, culture)?.Text : null;
         string? when = due is not null ? $"Due {due}" : start is not null ? $"Starts {start}" : null;
         return new ReminderNotice(source.Uid, source.Summary ?? "(no title)", when is null ? source.ListName : $"{when} · {source.ListName}");
     }
 
     /// <summary>A snoozed reminder's notification, if its task is still open (it may have no reminder left to schedule).</summary>
-    private static ReminderNotice? SnoozedNotice(PimStore store, string uid, DateTimeOffset now, CultureInfo culture)
+    private static ReminderNotice? SnoozedNotice(PimStore store, string uid, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture)
     {
         IReadOnlyList<StoredItem> items = store.FindItemsByUid(uid);
         StoredItem? item = items.Count > 0 ? items[0] : null;
@@ -191,7 +192,7 @@ public sealed partial class ReminderService : IDisposable, IAsyncDisposable
         if (!task.IsOpen) return null;
         ReminderSource source = new(uid, task.Summary, detail.ListName,
             task.Due?.Value, task.Due?.Utc, task.Start?.Value, task.Start?.Utc, new TaskAlarm(null, null, null, "DISPLAY"));
-        return Notice(source, now, culture);
+        return Notice(source, now, zone, culture);
     }
 
     private Task _closing = Task.CompletedTask;

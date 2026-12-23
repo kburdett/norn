@@ -115,6 +115,12 @@ Each task is stored twice: as the raw iCalendar text exactly as the server sent 
 - Locations are kept as `GEO`. Tasks.org on Android syncs a location reminder as `GEO` only: its place name, radius and arrive/leave setting stay on the phone (confirmed in capture round 4). Norn shows and edits the coordinates (see "Location" under the detail pane) but can't see or disturb the rest. A `LOCATION` place name from another app is shown and kept as written.
 - `tasks.geo_lat`, `geo_lon` and `location` (migration 6) are derived like the other columns; tasks stored earlier are re-parsed during the migration.
 - Store times as UTC instants, plus the original TZID and a floating/all-day flag. Never lose whether something was "date only" versus "date and time."
+- **What a stored time means** is decided in one place (`TaskMoment.Parse`, `LocalTimes.AtWall`), so lists, smart lists, the detail pane, reminders and Huginn always agree:
+  - An instant is shown with the local zone's offset **on that date**, never today's: a 9:00 task in July is at 9:00 in December too.
+  - A floating time is a wall time in the local zone. One that daylight saving skips moves on by the gap; one that happens twice is the first (RFC 5545).
+  - A TZID that isn't a known zone's is read from the item's own VTIMEZONE (`ItemTimes`). With no VTIMEZONE either, it's treated as floating.
+  - DTSTART plus DURATION gives a due date. Changing either date writes DUE instead.
+  - Migration 9 re-parses tasks stored before the last two worked.
 - Schema migrations use a version number in SQLite's `PRAGMA user_version` and forward-only SQL scripts.
 - Use WAL mode, and a single writer connection behind a queue. UI reads use separate read connections.
 - The writer (`StoreWriter`) is held for one database step at a time, never during a request, so an edit doesn't wait for a sync in progress. A task can therefore change while it's being uploaded: recording a push (`PimStore.PushResults.cs`) compares the task with what was sent, and keeps anything newer (an edit, delete, move or undo) as a pending change based on the version the server now has. Syncs and account changes still run one at a time (`AccountsService`).
@@ -201,8 +207,8 @@ Observed in capture rounds 1 and 2 (Nov 27, 2026), using Tasks.org with Nextclou
 *Implemented in M3* (`TaskEdits.Complete`, `TaskRecurrence`, `PimStore.CompleteTask`): all of the above.
 
 - **Anchor and rule.** The due date is the anchor (the start date when there's no due date). Each completion re-anchors the rule at the current occurrence, so COUNT counts what's left. Ical.Net expands the rule (ADR 0003).
-- **Dates.** EXDATEs are matched by start date, shifted when start and due differ. Timed dates keep their wall-clock time and seconds across daylight-saving changes.
-- **Repeat after completion.** It counts from the local day the task was completed, keeping the due time.
+- **Dates.** EXDATEs are matched by start date, shifted when start and due differ. Dates are counted in the task's own wall time, so they keep their time and seconds across daylight-saving changes, and a date that lands on a skipped time (2:30 on the day clocks go from 2:00 to 3:00) is kept as written and doesn't stop the ones after it. An UNTIL that's a plain date, on a task with a time, includes that whole day.
+- **Repeat after completion.** It counts from the user's local day the task was completed, keeping the due time in the task's own zone.
 - **Complete forever** replaces COUNT with UNTIL. UNTIL is a date, a floating time, or UTC, matching DTSTART's type.
 - **Store.** Completing a recurring task and reopening its subtasks is one transaction.
 - **Tests.** The golden tests rebuild corpus tasks A–K from round 1 and check that Norn ends where Tasks.org did, including the series ends from round 2. A live run against Nextcloud matched too.
@@ -265,6 +271,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
   - **Overdue:** a date-only task from the day after its due date; a timed task once its time has passed.
   - **All:** every open task.
   - Order: earliest due first; on the same day, timed tasks before date-only ones; undated last. Days are local days, from the stored UTC instant (or the wall time, for floating times).
+  - Views and counts refresh as time passes: at midnight, when a task's due or start time comes, and when Windows' time zone changes (checked each minute).
 - Search (Ctrl+F, in the title bar) finds tasks whose title, description or categories contain every typed word, as a word or the start of one, ignoring case and accents. Results update as you type; title matches rank first; Esc returns to the previous view.
 - Later modules (Calendar, Contacts, Mail) appear as top-level sidebar entries.
 
@@ -326,7 +333,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 - **Saving.** Each field saves when it's committed (focus leaves it, or Enter) and only if it changed. The edit is applied to the task's current text, so it never overwrites fields a sync changed meanwhile. Saves don't move keyboard focus.
 - **Dates.** Start and due each have a day and an optional time, one compact row each: a button showing the value ("Tue, Dec 8, 1:00 PM", or "None") opens a calendar with a time picker, "No time" and "No … date". Calendars start the week on the day Windows is set to (`GlobalizationPreferences.WeekStartsOn`).
   - A day alone is written as a DATE.
-  - A time keeps the zone the property already had, or else uses the computer's zone as an IANA ID, adding its VTIMEZONE.
+  - Times are shown and picked in the computer's zone. A time is saved in the zone the property already had, converted to it, or else in the computer's zone as an IANA ID, adding its VTIMEZONE. A zone Norn doesn't know is replaced by the computer's.
   - Moving the day keeps the time's seconds, including Tasks.org's `:01`.
   - "No time" and "No … date" clear them explicitly. The calendar's "deselected" events are ignored, since picking a new day first deselects the old one.
   - A start after the due date is refused with a message.
@@ -371,7 +378,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 **Reminders** (Dec 2, 2026: showing them, then editing them). Code: `Reminders`, `TaskAlarm`, `ReminderText`, `TaskEdits.SetReminders`, `PimStore.GetReminders`, `ReminderService`, `ReminderNotifier`, `ReminderState`.
 
 - **What counts.** DISPLAY and AUDIO VALARMs of open tasks, both shown as a notification. A trigger can be relative to the start (the default) or due date (`RELATED=END`, which is what Tasks.org writes), or a fixed time. EMAIL and PROCEDURE alarms aren't Norn's to send. Apple's location alarms are kept but never fire. REPEAT and DURATION are ignored, since snoozing does that job.
-- **When.** Stored as written (`alarms` table, migration 7; backfilled by re-parsing) and worked out at run time in the local zone, so floating times and daylight saving come out right. A date-only start or due date counts as 9:00 (`Reminders.DateOnlyTime`), so "30 minutes before" a task due Friday fires at 8:30 on Friday. A reminder relative to a date the task doesn't have never fires.
+- **When.** Stored as written (`alarms` table, migration 7; backfilled by re-parsing) and worked out at run time in the local zone, so floating times and daylight saving come out right. Whole days before or after are calendar days: "1 day before" 9:00 is 9:00, even if the clocks change in between. A date-only start or due date counts as 9:00 (`Reminders.DateOnlyTime`), so "30 minutes before" a task due Friday fires at 8:30 on Friday. A reminder relative to a date the task doesn't have never fires.
 - **Each fires once.** Norn remembers when it last checked (`reminders.json` next to the database). Each check shows what came due since then, and sets a timer for the next one, or for at most 5 minutes, so sleep and clock changes catch up. On a first run it starts from now, so a new install doesn't replay old reminders.
 - **Missed while closed** (decided Dec 2, 2026): shown at start. The first check waits for the startup sync, or for a minute when offline, so a reminder set on another device meanwhile isn't skipped. More than 3 are grouped into one notification ("4 reminders while Norn was closed") that opens Today.
 - **The notification:**

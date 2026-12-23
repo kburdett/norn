@@ -38,8 +38,8 @@ public static class TaskEdits
         ArgumentException.ThrowIfNullOrEmpty(localTimeZone);
         Calendar calendar = new() { ProductId = ProductId };
         Todo todo = NewTodo(uid, fields.Title, now);
-        if (fields.Start is { } start) todo.DtStart = Written(calendar, start, localTimeZone, seconds: 0);
-        if (fields.Due is { } due) todo.Due = Written(calendar, due, localTimeZone, seconds: 0);
+        if (fields.Start is { } start) todo.DtStart = Written(calendar, start, localTimeZone);
+        if (fields.Due is { } due) todo.Due = Written(calendar, due, localTimeZone);
         if (fields.RecurrenceRule is { } rule) todo.RecurrenceRule = new RecurrenceRule(rule);
         if (fields.RepeatFromCompletion) todo.Properties.Add(new CalendarProperty(TaskRecurrence.RepeatFromProperty, "COMPLETION"));
         if (fields.Priority is { } priority) todo.Priority = priority;
@@ -97,15 +97,43 @@ public static class TaskEdits
     }
 
     /// <summary>
-    /// <paramref name="value"/> as a DATE, or as a time in <paramref name="zone"/>, adding that
-    /// zone's VTIMEZONE to the calendar if it isn't there yet (RFC 5545 requires one per TZID).
+    /// <paramref name="value"/>, in the user's zone, as a DATE or as a time in <paramref name="existing"/>'s
+    /// zone (see <see cref="SetDate"/>).
     /// </summary>
-    private static CalDateTime Written(Calendar calendar, TaskDate value, string zone, int seconds)
+    /// <param name="existing">The value it replaces, if any.</param>
+    private static CalDateTime Written(Calendar calendar, TaskDate value, string localTimeZone, CalDateTime? existing = null)
     {
         if (value.Time is not { } time) return new CalDateTime(value.Day);
+
+        int seconds = 0;
+        string zone = localTimeZone;
+        if (existing is { HasTime: true })
+        {
+            // Same time of day as before: keep the original seconds.
+            DateTime old = ItemTimes.WallTimeLike(new CalDateTime(existing.Value, localTimeZone), existing, calendar);
+            if (old.Hour == time.Hour && old.Minute == time.Minute) seconds = old.Second;
+            if (existing is { IsUtc: false, TzId: { } keep } && ItemTimes.IsKnownZone(existing)) zone = keep;
+        }
+        DateTime wall = value.Day.ToDateTime(new TimeOnly(time.Hour, time.Minute, seconds));
+        if (zone != localTimeZone) wall = ItemTimes.InZone(new CalDateTime(wall, localTimeZone).AsUtc, zone);
+        AddTimeZone(calendar, zone, wall);
+        return new CalDateTime(wall, zone);
+    }
+
+    /// <summary>A worked-out time as it can be written: in its own zone if that's a known one, else in the user's.</summary>
+    private static CalDateTime Rezoned(Calendar calendar, CalDateTime value, string localTimeZone)
+    {
+        if (ItemTimes.IsKnownZone(value) || ItemTimes.ToUtc(value, calendar) is not { } utc) return value;
+        DateTime wall = ItemTimes.InZone(utc, localTimeZone);
+        AddTimeZone(calendar, localTimeZone, wall);
+        return new CalDateTime(wall, localTimeZone);
+    }
+
+    /// <summary>Adds the zone's VTIMEZONE if the calendar doesn't have it yet (RFC 5545 requires one per TZID).</summary>
+    private static void AddTimeZone(Calendar calendar, string zone, DateTime wall)
+    {
         if (!calendar.TimeZones.Any(z => z.TzId == zone))
-            calendar.AddTimeZone(zone, value.Day.AddYears(-1).ToDateTime(TimeOnly.MinValue), includeHistoricalData: false);
-        return new CalDateTime(value.Day.ToDateTime(new TimeOnly(time.Hour, time.Minute, seconds)), zone);
+            calendar.AddTimeZone(zone, wall.Date.AddYears(-1), includeHistoricalData: false);
     }
 
     /// <summary>
@@ -253,28 +281,33 @@ public static class TaskEdits
         SetDate(rawIcs, "DTSTART", start, localTimeZone, now);
 
     /// <summary>
-    /// A date with no time is written as a DATE. A time is written in the zone the property
-    /// already had, or else in <paramref name="localTimeZone"/> (an IANA ID such as
-    /// <c>America/New_York</c>), with its VTIMEZONE added as RFC 5545 requires. Keeping the
-    /// time of day unchanged keeps its seconds too (Tasks.org writes due times with :01).
+    /// <paramref name="value"/> is in the user's zone, <paramref name="localTimeZone"/> (an IANA ID
+    /// such as <c>America/New_York</c>). A date with no time is written as a DATE. A time keeps the
+    /// zone the property already had, converted to it, or else is written in the user's zone; the
+    /// zone's VTIMEZONE is added as RFC 5545 requires. A property's zone that isn't a known one
+    /// can't be converted to, so the user's replaces it. Keeping the time of day unchanged keeps its
+    /// seconds too (Tasks.org writes due times with :01).
     /// </summary>
     private static string SetDate(string rawIcs, string name, TaskDate? value, string localTimeZone, DateTimeOffset now)
     {
         ArgumentException.ThrowIfNullOrEmpty(localTimeZone);
         return Edit(rawIcs, now, (calendar, todo) =>
         {
+            // DURATION would move the due date along with the start: from here on it's a date of its own.
+            if (todo.Duration is not null)
+            {
+                CalDateTime? due = ItemTimes.Due(todo);
+                RemoveAll(todo, "DURATION");
+                if (due is not null) todo.Due = Rezoned(calendar, due, localTimeZone);
+            }
+
             if (value is null)
             {
                 RemoveAll(todo, name);
                 return;
             }
 
-            // Same time of day as before: keep the original seconds. A zoned time keeps its zone.
-            CalDateTime? existing = name == "DUE" ? todo.Due : todo.DtStart;
-            int seconds = value.Time is { } time && existing is { HasTime: true } old && TimeOnly.FromTimeSpan(old.Value.TimeOfDay) is var t
-                && t.Hour == time.Hour && t.Minute == time.Minute ? t.Second : 0;
-            string zone = existing is { HasTime: true, IsUtc: false, TzId: { } keep } ? keep : localTimeZone;
-            CalDateTime written = Written(calendar, value, zone, seconds);
+            CalDateTime written = Written(calendar, value, localTimeZone, name == "DUE" ? todo.Due : todo.DtStart);
             if (name == "DUE") todo.Due = written;
             else todo.DtStart = written;
         });
@@ -283,19 +316,20 @@ public static class TaskEdits
     /// <summary>
     /// Completes the task. A one-off task is marked completed; a recurring one advances to its
     /// next occurrence, or, on its last, completes the series (<see cref="TaskRecurrence"/>).
-    /// <paramref name="now"/>'s offset decides the completion day for repeat-after-completion.
+    /// The completion day, for repeat-after-completion, is <paramref name="now"/>'s in <paramref name="zone"/>, the user's.
     /// </summary>
     /// <remarks>
     /// When the outcome is <see cref="CompletionOutcome.Advanced"/>, the task's subtasks reopen
     /// too (Tasks.org does this); the caller applies <see cref="Reopen"/> to each of them.
     /// </remarks>
-    public static TaskCompletion Complete(string rawIcs, DateTimeOffset now)
+    public static TaskCompletion Complete(string rawIcs, DateTimeOffset now, TimeZoneInfo zone)
     {
+        ArgumentNullException.ThrowIfNull(zone);
         CompletionOutcome outcome = CompletionOutcome.Completed;
         string ics = Edit(rawIcs, now, todo =>
         {
             if (todo.RecurrenceRule is not null
-                && TaskRecurrence.NextOccurrence(todo, DateOnly.FromDateTime(now.DateTime)) is { } next)
+                && TaskRecurrence.NextOccurrence(todo, DayIn(zone, now), zone) is { } next)
             {
                 TaskRecurrence.AdvanceTo(todo, next);
                 outcome = CompletionOutcome.Advanced;
@@ -335,13 +369,13 @@ public static class TaskEdits
     /// <summary>
     /// Repairs a series completed early (<see cref="IsSeriesCompletedEarly"/>): the completion
     /// counts as one, so the task reopens at its next occurrence, as if completed in Tasks.org.
-    /// The completion day is the day it was marked completed, when the task says.
+    /// The completion day is the day it was marked completed, in <paramref name="zone"/>, when the task says.
     /// </summary>
-    public static string RepairEarlyCompletion(string rawIcs, DateTimeOffset now) =>
+    public static string RepairEarlyCompletion(string rawIcs, DateTimeOffset now, TimeZoneInfo zone) =>
         Edit(rawIcs, now, todo =>
         {
-            DateOnly completedOn = todo.Completed is { } done ? DateOnly.FromDateTime(done.AsUtc.Add(now.Offset)) : DateOnly.FromDateTime(now.DateTime);
-            if (TaskRecurrence.NextOccurrence(todo, completedOn) is { } next)
+            DateTimeOffset completed = todo.Completed is { } done && ItemTimes.ToUtc(done, todo.Calendar) is { } utc ? new DateTimeOffset(utc) : now;
+            if (TaskRecurrence.NextOccurrence(todo, DayIn(zone, completed), zone) is { } next)
                 TaskRecurrence.AdvanceTo(todo, next);
             MarkOpen(todo);
         });
@@ -353,6 +387,8 @@ public static class TaskEdits
     /// </summary>
     public static string ConfirmSeriesEnded(string rawIcs, DateTimeOffset now) =>
         Edit(rawIcs, now, TaskRecurrence.EndAtCurrent);
+
+    private static DateOnly DayIn(TimeZoneInfo zone, DateTimeOffset at) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, zone).DateTime);
 
     private static void MarkCompleted(Todo todo, DateTimeOffset now)
     {

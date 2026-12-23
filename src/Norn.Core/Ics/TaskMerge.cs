@@ -77,10 +77,11 @@ public static class TaskMerge
 
     /// <summary>
     /// A field's value in words, for showing a conflict: "Pay water bill", "High priority",
-    /// "Due 2026-12-04 · Every week", "Completed", "2 reminders", "(none)".
+    /// "Due 2026-12-04 · Every week", "Completed", "2 reminders", "(none)". Times are in <paramref name="zone"/>.
     /// </summary>
-    public static string DescribeField(string ics, string field, System.Globalization.CultureInfo culture)
+    public static string DescribeField(string ics, string field, TimeZoneInfo zone, System.Globalization.CultureInfo culture)
     {
+        ArgumentNullException.ThrowIfNull(zone);
         ArgumentNullException.ThrowIfNull(culture);
         TaskFields task;
         Todo todo;
@@ -104,8 +105,8 @@ public static class TaskMerge
             Field.Completion => task.Status switch { TodoStatus.Completed => "Completed", TodoStatus.Cancelled => "Cancelled", _ => "Not completed" },
             Field.Schedule => OrNone(string.Join(" · ", new[]
             {
-                task.Start is { } s ? "Starts " + s.Value.Replace('T', ' ') : null,
-                task.Due is { } d ? "Due " + d.Value.Replace('T', ' ') : null,
+                task.Start is { } s ? "Starts " + DescribeDate(s, zone) : null,
+                task.Due is { } d ? "Due " + DescribeDate(d, zone) : null,
                 task.RecurrenceRule is { } r ? RecurrenceText.Describe(r, culture) : null,
             }.Where(p => p is not null))),
             Field.Reminders => todo.Alarms.Count switch { 0 => "(none)", 1 => "1 reminder", var n => $"{n} reminders" },
@@ -114,6 +115,14 @@ public static class TaskMerge
             _ => OrNone(string.Join(", ", todo.Properties.Where(p => FieldName(p.Name) == field).Select(p => p.Value?.ToString()))),
         };
     }
+
+    /// <summary>"2026-12-04" or "2026-12-04 17:00", with seconds if there are any: they can be all that differs.</summary>
+    private static string DescribeDate(IcsDateValue value, TimeZoneInfo zone) => TaskMoment.Parse(value.Value, value.Utc, zone) switch
+    {
+        null => value.Value,
+        { LocalTime: { } time } => time.ToString(time.Second == 0 ? "yyyy-MM-dd HH:mm" : "yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture),
+        TaskMoment moment => moment.Day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+    };
 
     /// <exception cref="FormatException">One of the versions can't be parsed.</exception>
     public static MergeResult Merge(string? baseIcs, string localIcs, string serverIcs, DateTimeOffset now)
