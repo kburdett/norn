@@ -7,17 +7,20 @@ namespace Norn.App.ViewModels;
 /// <summary>One change an AI agent made, in the agent activity feed (design: "Huginn").</summary>
 public sealed partial class AgentActivityRowViewModel : ObservableObject
 {
-    public AgentActivityRowViewModel(AgentActivity entry, DateTimeOffset now, CultureInfo culture)
+    public AgentActivityRowViewModel(AgentActivity entry, TimeProvider clock, CultureInfo culture)
     {
         ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(clock);
         Id = entry.Id;
         Description = entry.Description;
-        DateTimeOffset at = entry.At.ToLocalTime();
+        DateTimeOffset now = clock.GetLocalNow();
+        DateTimeOffset at = TimeZoneInfo.ConvertTime(entry.At, clock.LocalTimeZone);
         DateOnly day = DateOnly.FromDateTime(at.DateTime);
         DateOnly today = DateOnly.FromDateTime(now.DateTime);
-        string when = day == today ? at.ToString("t", culture)
-            : day == today.AddDays(-1) ? $"Yesterday {at.ToString("t", culture)}"
-            : at.ToString(at.Year == now.Year ? "MMM d, t" : "MMM d yyyy, t", culture);
+        string time = at.ToString("t", culture); // on its own: within a longer format, "t" is just the A or P of AM and PM
+        string when = day == today ? time
+            : day == today.AddDays(-1) ? $"Yesterday {time}"
+            : $"{at.ToString(at.Year == now.Year ? "MMM d" : "MMM d yyyy", culture)}, {time}";
         Header = $"{entry.Client} · {when}";
         IsUndone = entry.UndoneAt is not null;
     }

@@ -44,6 +44,8 @@
 
   <ItemGroup>
     <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+    <!-- norn-mcp is a Windows program; this part of it runs anywhere. -->
+    <Compile Include="..\..\src\Norn.Mcp\Relay.cs" LinkBase="Norn.Mcp" />
     <Compile Include="..\Norn.Core.Tests\**\*.cs" Exclude="..\Norn.Core.Tests\obj\**;..\Norn.Core.Tests\bin\**" LinkBase="Norn.Core.Tests" />
     <Compile Include="..\Norn.Sync.Tests\**\*.cs" Exclude="..\Norn.Sync.Tests\obj\**;..\Norn.Sync.Tests\bin\**" LinkBase="Norn.Sync.Tests" />
     <Compile Include="..\Norn.Agent.Tests\**\*.cs" Exclude="..\Norn.Agent.Tests\obj\**;..\Norn.Agent.Tests\bin\**" LinkBase="Norn.Agent.Tests" />

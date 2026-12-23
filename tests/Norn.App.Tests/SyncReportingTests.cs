@@ -219,9 +219,13 @@ public sealed class SyncReportingTests : AppTestBase
         Task<Norn.Sync.SyncRun<SyncSummary>> sync = Scheduler.SyncNowAsync(TestContext.Current.CancellationToken);
         await UntilAsync(() => main.IsSyncing, "syncing");
         main.Detach();
+        // Listens after the view model did, so by the time this has run on the UI thread, anything
+        // the view model still did about the sync has too.
+        TaskCompletionSource told = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Scheduler.Completed += (_, _) => Ui.Run(told.SetResult);
         result.SetResult(Failed("Too late"));
         await sync;
-        await Task.Delay(50, TestContext.Current.CancellationToken);
+        await told.Task;
         Assert.Equal("Syncing…", main.SyncStatusText);
         Assert.Empty(main.SyncErrors);
     });

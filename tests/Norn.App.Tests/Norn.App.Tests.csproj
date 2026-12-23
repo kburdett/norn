@@ -25,6 +25,8 @@
     <Using Include="Xunit" />
     <Using Include="Norn.Tests" />
     <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+    <!-- A CalDAV server that answers as a test says, from the sync tests. -->
+    <Compile Include="..\Norn.Sync.Tests\CalDav\FakeDavServer.cs" LinkBase="Shared" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.Extensions.Time.Testing;
 using Norn.Core.Ics;
 using Norn.Data;
 using Norn.Sync.CalDav;
@@ -14,6 +15,7 @@ public sealed class SyncRequestTests : IAsyncDisposable
     private static readonly SyncOptions s_interval = new();
     private static readonly SyncOptions s_startup = new(Rediscover: true);
 
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero));
     private readonly TempDatabase _db = new();
     private readonly PimStore _store;
     private readonly StoreWriter _writer;
@@ -23,7 +25,7 @@ public sealed class SyncRequestTests : IAsyncDisposable
 
     public SyncRequestTests()
     {
-        _store = PimStore.Open(_db.Path);
+        _store = PimStore.Open(_db.Path, _clock);
         _writer = new StoreWriter(_store);
         _client = new CalDavClient(new Uri(FakeCalendar.Origin), new CalDavCredentials("norn", "pw"), _server);
         _account = _store.UpsertAccount(new Uri(FakeCalendar.Origin), "norn", null, FakeCalendar.HomeUrl);
@@ -48,7 +50,7 @@ public sealed class SyncRequestTests : IAsyncDisposable
     private async Task<IReadOnlyList<string>> Sync(SyncOptions options)
     {
         _server.Requests.Clear();
-        AccountSyncReport report = await CalDavAccounts.SyncAsync(_client, _writer, _account, options, cancellationToken: Token);
+        AccountSyncReport report = await CalDavAccounts.SyncAsync(_client, _writer, _account, options, _clock, Token);
         Assert.Equal(0, report.Failures);
         return [.. _server.Requests];
     }
@@ -85,7 +87,7 @@ public sealed class SyncRequestTests : IAsyncDisposable
     public async Task AfterAnEditTheListsAreAskedForAfterThePush(bool startup)
     {
         await Sync(s_startup);
-        _store.RecordLocalCreate(List().Id, "new", TaskEdits.NewTask("new", "New", DateTimeOffset.UtcNow));
+        _store.RecordLocalCreate(List().Id, "new", TaskEdits.NewTask("new", "New", _clock.GetUtcNow()));
 
         // At startup the lists are refreshed first too, so a refused sign-in stops before the push.
         string[] first = startup ? ["home"] : [];
@@ -154,7 +156,7 @@ public sealed class SyncRequestTests : IAsyncDisposable
         _server.DeleteList(FakeCalendar.OtherPath);
         _server.Put("a", "A edited");
 
-        AccountSyncReport report = await CalDavAccounts.SyncAsync(_client, _writer, _account, s_interval, cancellationToken: Token);
+        AccountSyncReport report = await CalDavAccounts.SyncAsync(_client, _writer, _account, s_interval, _clock, Token);
 
         Assert.Equal((1, 0), (report.ListsRemoved, report.Failures));
         Assert.Equal(["Tasks"], report.Lists.Select(l => l.Name));
@@ -209,15 +211,15 @@ public sealed class SyncRequestTests : IAsyncDisposable
     public async Task AtStartupARefusedOrFailedListingStopsBeforeThePush(HttpStatusCode status, bool needsSignIn)
     {
         await Sync(s_startup);
-        _store.RecordLocalCreate(List().Id, "new", TaskEdits.NewTask("new", "New", DateTimeOffset.UtcNow));
+        _store.RecordLocalCreate(List().Id, "new", TaskEdits.NewTask("new", "New", _clock.GetUtcNow()));
         _server.HomeFailure = status;
         _server.Requests.Clear();
 
         CalDavException ex = await Assert.ThrowsAsync<CalDavException>(() =>
-            CalDavAccounts.SyncAsync(_client, _writer, _account, s_startup, cancellationToken: Token));
+            CalDavAccounts.SyncAsync(_client, _writer, _account, s_startup, _clock, Token));
 
         Assert.Equal(needsSignIn, ex.NeedsSignIn);
         Assert.Equal(["home"], _server.Requests);
-        Assert.Single(_store.GetPendingChanges(List().Id, DateTimeOffset.UtcNow)); // not held back as a failed upload
+        Assert.Single(_store.GetPendingChanges(List().Id, _clock.GetUtcNow())); // not held back as a failed upload
     }
 }
