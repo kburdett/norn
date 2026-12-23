@@ -48,6 +48,7 @@ public sealed partial class MainWindow : Window
         ViewModel.ListsChanged += (_, _) => BuildSidebar();
         ViewModel.Edited += OnEdited;
         ViewModel.RowsReplaced += (_, _) => ReselectDetailRow();
+        TaskList.ContainerContentChanging += OnTaskContainerChanging;
         TitleContent.Loaded += (_, _) => AlignSearchBox();
         TitleContent.SizeChanged += (_, _) => AlignSearchBox(); // the title comes and goes with the window's width
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -833,6 +834,56 @@ public sealed partial class MainWindow : Window
         if (e.ClickedItem is TaskRowViewModel row) ViewModel.OpenDetail(row.ItemId);
     }
 
+    /// <summary>Date headings are only labels: the arrow keys and clicks pass them by. Containers are reused, so tasks set it back.</summary>
+    private static void OnTaskContainerChanging(ListViewBase sender, ContainerContentChangingEventArgs args) =>
+        args.ItemContainer.IsEnabled = args.Item is not DateHeaderRow;
+
+    // ---- The pane's parent and subtasks ----
+
+    private void OnPaneParentClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.PaneParent is { } parent) OpenFromPane(parent.ItemId);
+    }
+
+    private void OnSubtaskClick(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is { } row) OpenFromPane(row.ItemId);
+    }
+
+    private void OpenFromPane(long itemId)
+    {
+        ViewModel.OpenDetail(itemId);
+        ReselectDetailRow();
+        DetailTitle.Focus(FocusState.Programmatic); // the link that had it is gone
+    }
+
+    private async void OnSubtaskCheckClick(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } row) return;
+        if (sender is Control control) control.IsEnabled = false; // no double toggles while it saves
+        await ViewModel.ToggleCompletedAsync(row, fromList: false);
+        // Its row was replaced by one that looks different: put the focus back on the checkbox.
+        DispatcherQueue.Run(DispatcherQueuePriority.Low, () =>
+        {
+            SubtaskList.UpdateLayout(); // the new row has no checkbox until it's laid out
+            int index = ViewModel.PaneSubtasks.ToList().FindIndex(t => t.ItemId == row.ItemId);
+            if (index >= 0 && SubtaskList.ContainerFromIndex(index) is { } container && FindCheckBox(container) is { } box) box.Focus(FocusState.Programmatic);
+        });
+    }
+
+    private async void OnSubtaskBoxKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Enter) return;
+        e.Handled = true;
+        await ViewModel.AddSubtaskAsync(); // focus stays in the box, ready for the next one
+    }
+
+    private async void OnAddSubtaskClick(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.AddSubtaskAsync();
+        SubtaskBox.Focus(FocusState.Programmatic);
+    }
+
     /// <summary>
     /// Highlights the detail pane's task again after the rows were rebuilt, or with the pane
     /// closed, the task that was selected.
@@ -1262,7 +1313,8 @@ public sealed partial class MainWindow : Window
     {
         ObservableCollection<TaskListRow> tasks = ViewModel.Tasks;
         TaskListRow? row = tasks.OfType<TaskRowViewModel>().FirstOrDefault(t => t.ItemId == itemId)
-            ?? (tasks.Count == 0 ? null : tasks[Math.Min(_editedIndex, tasks.Count - 1)]);
+            ?? tasks.Skip(_editedIndex).FirstOrDefault(t => t is not DateHeaderRow)
+            ?? tasks.LastOrDefault(t => t is not DateHeaderRow);
         if (row is null) return;
         // The selected task left the view: the one in its place is selected, ready for the next key.
         if (!ViewModel.HasDetail && _selectedKey == itemId && row.Key != itemId)

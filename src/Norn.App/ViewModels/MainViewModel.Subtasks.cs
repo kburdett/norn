@@ -1,0 +1,97 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Norn.Core.Tasks;
+using Norn.Data;
+
+namespace Norn.App.ViewModels;
+
+/// <summary>The pane's parent and subtasks (design: "Detail pane").</summary>
+public sealed partial class MainViewModel
+{
+    /// <summary>What's shown, by list and UID, made when first asked for: a subtask names its parent by UID, within its list.</summary>
+    private Dictionary<(long List, string Uid), StoredTask>? _byUid;
+
+    private StoredTask? ParentOf(StoredTask task)
+    {
+        if (task.ParentUid is not { } parent) return null;
+        if (_byUid is null)
+        {
+            _byUid = new();
+            foreach (StoredTask t in _shown.Tasks)
+                if (t.Uid is { } uid) _byUid.TryAdd((t.CalendarId, uid), t);
+        }
+        return _byUid.GetValueOrDefault((task.CalendarId, parent));
+    }
+
+    /// <summary>The task the pane's task is part of; null if it isn't a subtask.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPaneParent), nameof(PaneParentText))]
+    public partial StoredTask? PaneParent { get; private set; }
+
+    public bool HasPaneParent => PaneParent is not null;
+
+    public string PaneParentText => PaneParent is { } parent ? $"Part of “{parent.Summary ?? "(no title)"}”" : "";
+
+    /// <summary>The pane's task's own subtasks (theirs are reached by opening them), as in its list.</summary>
+    public ObservableCollection<TaskRowViewModel> PaneSubtasks { get; } = [];
+
+    /// <summary>There are some, or one can be added.</summary>
+    [ObservableProperty]
+    public partial bool ShowsSubtasks { get; private set; }
+
+    [ObservableProperty]
+    public partial string SubtaskText { get; set; } = "";
+
+    /// <summary>What was understood of <see cref="SubtaskText"/>, as quick add says it.</summary>
+    [ObservableProperty]
+    public partial string SubtaskPreview { get; private set; } = "";
+
+    partial void OnSubtaskTextChanged(string value) =>
+        SubtaskPreview = string.IsNullOrWhiteSpace(value) ? "" : QuickAdd.Describe(ParseSubtask(value), Today, CultureInfo.CurrentCulture);
+
+    /// <summary>A subtask goes in its parent's list, so #List means nothing here and stays in the title.</summary>
+    private QuickAddResult ParseSubtask(string text) => QuickAdd.Parse(text, Today, []);
+
+    partial void OnDetailChanged(TaskDetailViewModel? oldValue, TaskDetailViewModel? newValue)
+    {
+        if (oldValue?.ItemId != newValue?.ItemId && newValue is not null) SubtaskText = ""; // it was for another task
+        ShowFamily();
+    }
+
+    /// <summary>Fills in the parent and subtasks. Rows that look the same stay, so a refresh doesn't take the focus from one.</summary>
+    private void ShowFamily()
+    {
+        StoredTask? task = Detail is { } pane ? _shown.Tasks.FirstOrDefault(t => t.ItemId == pane.ItemId) : null;
+        PaneParent = task is null ? null : ParentOf(task);
+        List<TaskRowViewModel> rows = task?.Uid is not { } uid ? [] : _shown.Tasks
+            .Where(t => t.ParentUid == uid && t.CalendarId == task.CalendarId && t.ItemId != task.ItemId)
+            .Select(t => new TaskRowViewModel(t, 0, _clock.GetLocalNow(), _clock.LocalTimeZone, CultureInfo.CurrentCulture))
+            .ToList();
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if (i >= PaneSubtasks.Count) PaneSubtasks.Add(rows[i]);
+            else if (PaneSubtasks[i].Key != rows[i].Key || !PaneSubtasks[i].LooksLike(rows[i])) PaneSubtasks[i] = rows[i];
+        }
+        while (PaneSubtasks.Count > rows.Count) PaneSubtasks.RemoveAt(PaneSubtasks.Count - 1);
+        ShowsSubtasks = rows.Count > 0 || Detail is { IsEditable: true };
+    }
+
+    /// <summary>Enter in the subtask box: adds it under the pane's task, and clears the box for the next.</summary>
+    public async Task AddSubtaskAsync()
+    {
+        if (Detail is not { IsEditable: true } pane || string.IsNullOrWhiteSpace(SubtaskText)) return;
+        QuickAddResult fields = ParseSubtask(SubtaskText);
+        if (fields.Title.Length == 0)
+        {
+            SubtaskPreview = "Add a title as well";
+            return;
+        }
+        string? uid = null;
+        string parent = pane.Title;
+        if (!await EditAsync(pane.ItemId, "Couldn't add the subtask",
+            async id => uid = await Accounts.AddSubtaskAsync(id, fields, LocalTimes.IanaId(_clock.LocalTimeZone)), fromList: false)) return;
+        if (Detail?.ItemId == pane.ItemId) SubtaskText = ""; // only once it's saved
+        if (uid is { } added) Record($"Added “{fields.Title}” to “{parent}”", null, () => Accounts.DeleteByUidAsync(added));
+    }
+}

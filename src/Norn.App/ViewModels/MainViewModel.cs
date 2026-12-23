@@ -277,6 +277,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private void Apply(StoreSnapshot fresh)
     {
         _shown = fresh;
+        _byUid = null;
         Lists.Clear();
         foreach (TaskListSummary list in fresh.Lists) Lists.Add(new TaskListViewModel(list));
         HasAccounts = fresh.HasAccounts;
@@ -299,6 +300,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         if (Detail is { } shown && _store.GetTaskDetail(shown.ItemId) is null) Detail = null;
         OnPropertyChanged(nameof(CanQuickAdd));
         ShowPendingChanges(fresh.PendingChanges);
+        ShowFamily();
         UnseenAgentActivity = fresh.UnseenAgentActivity;
         HasAgentActivity = fresh.HasAgentActivity;
         // Accounts, pending changes and the sync history may have changed. A page opened during
@@ -364,9 +366,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 IEnumerable<StoredTask> tasks = SmartLists.Order(
                     _shown.Tasks.Where(t => SmartLists.Includes(kind, t.NeedsDoing, Due(t), Start(t), now)),
                     t => Due(t), t => t.Summary);
-                ShowMixed(rows, tasks, now, _clock.LocalTimeZone, culture);
+                int shown = kind is SmartList.Upcoming or SmartList.Started or SmartList.All
+                    ? ShowByDate(rows, tasks, now, _clock.LocalTimeZone, culture)
+                    : ShowMixed(rows, tasks, now, _clock.LocalTimeZone, culture);
                 Heading = kind.ToString();
-                Subheading = Phrases.Count(rows.Count, "open task") + kind switch
+                Subheading = Phrases.Count(shown, "open task") + kind switch
                 {
                     SmartList.Today => " due today or earlier",
                     SmartList.Upcoming => $" due in the next {SmartLists.UpcomingDays} days",
@@ -420,9 +424,26 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         else if (CurrentView is TaskView.Search && _viewBeforeSearch is { } previous) await ShowAsync(previous);
     }
 
-    private static void ShowMixed(List<TaskListRow> rows, IEnumerable<StoredTask> tasks, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture)
+    /// <summary>Tasks from any list, each naming its list and, for a subtask, its parent, which may be far away or not there.</summary>
+    /// <returns>How many.</returns>
+    private int ShowMixed(List<TaskListRow> rows, IEnumerable<StoredTask> tasks, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture)
     {
-        foreach (StoredTask task in tasks) rows.Add(new TaskRowViewModel(task, 0, now, zone, culture, showList: true));
+        int before = rows.Count;
+        foreach (StoredTask task in tasks) rows.Add(new TaskRowViewModel(task, 0, now, zone, culture, showList: true, ParentOf(task)?.Summary));
+        return rows.Count - before;
+    }
+
+    /// <summary>The same, under a heading for each part of the calendar that has any.</summary>
+    /// <returns>How many tasks.</returns>
+    private int ShowByDate(List<TaskListRow> rows, IEnumerable<StoredTask> tasks, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture)
+    {
+        int shown = 0;
+        foreach (IGrouping<DateGroup, StoredTask> group in tasks.GroupBy(t => DateGroups.Of(Due(t), now)).OrderBy(g => g.Key))
+        {
+            rows.Add(new DateHeaderRow(group.Key, group.Count()));
+            shown += ShowMixed(rows, group, now, zone, culture);
+        }
+        return shown;
     }
 
     // ---- Completed section (design: "Completed tasks") ----
@@ -540,14 +561,15 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     /// unchecks a completed one, on the same date. For a series another app completed early,
     /// unchecking is what unticking it in Tasks.org does; Repair is the other option.
     /// </summary>
-    public async Task ToggleCompletedAsync(TaskRowViewModel row)
+    /// <param name="fromList">Ticked in the task list, which then gets the focus back; not in the pane.</param>
+    public async Task ToggleCompletedAsync(TaskRowViewModel row, bool fromList = true)
     {
         ArgumentNullException.ThrowIfNull(row);
         // Completing a repeating task can reopen its subtasks, so they're part of what undo restores.
         IReadOnlyList<ItemSnapshot> before = _store.Snapshot(row.ItemId, withSubtasks: true);
         if (row.IsCompleted)
         {
-            if (await EditAsync(row.ItemId, "Couldn't uncheck the task", id => Accounts.ReopenTaskAsync(id)))
+            if (await EditAsync(row.ItemId, "Couldn't uncheck the task", id => Accounts.ReopenTaskAsync(id), fromList))
             {
                 RecordEdit($"Unchecked “{row.Title}”", row.ItemId, before);
                 RefreshDetail();
@@ -556,7 +578,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         CompletionOutcome outcome = CompletionOutcome.Completed;
-        if (await EditAsync(row.ItemId, "Couldn't complete the task", async id => outcome = await Accounts.CompleteTaskAsync(id)))
+        if (await EditAsync(row.ItemId, "Couldn't complete the task", async id => outcome = await Accounts.CompleteTaskAsync(id), fromList))
         {
             // Where a repeating task went goes in the history and the notice, not a toast (design: "toasts only for major events").
             string? next = outcome == CompletionOutcome.Advanced && _shown.Tasks.FirstOrDefault(t => t.ItemId == row.ItemId) is { } moved
