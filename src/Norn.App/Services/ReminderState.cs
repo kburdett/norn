@@ -23,10 +23,13 @@ public sealed class ReminderState
 
     public List<SnoozedReminder> Snoozes { get; set; } = [];
 
-    public static ReminderState Load()
+    private string _file = "";
+
+    public static ReminderState Load(string file)
     {
-        (ReminderState state, string? problem) = JsonFile.Load(AppPaths.RemindersFile, ReminderStateJson.Default.ReminderState);
-        if (problem is not null) AppLog.For("Norn.Reminders").FileUnreadable(AppPaths.RemindersFile, problem);
+        (ReminderState state, string? problem) = JsonFile.Load(file, ReminderStateJson.Default.ReminderState);
+        if (problem is not null) AppLog.For("Norn.Reminders").FileUnreadable(Path.GetFileName(file), problem);
+        state._file = file;
         return state;
     }
 
@@ -40,14 +43,14 @@ public sealed class ReminderState
     public Task SaveAsync()
     {
         string json = JsonSerializer.Serialize(this, ReminderStateJson.Default.ReminderState);
-        return _saving = _saving.ContinueWith(_ => Write(json), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        return _saving = _saving.ContinueWith(_ => Write(_file, json), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 
     /// <summary>When every save asked for so far has been written.</summary>
     public Task WhenSavedAsync() => _saving;
 
     /// <summary>If it fails (logged), the worst case is a reminder showing twice after a restart.</summary>
-    private static void Write(string json) => JsonFile.Save(AppPaths.RemindersFile, json, AppLog.For("Norn.Reminders"));
+    private static void Write(string file, string json) => JsonFile.Save(file, json, AppLog.For("Norn.Reminders"));
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true)]

@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Tests of the app's view models and services. Norn.App itself is WinUI, which a test can't start,
+    so its UI-free half is compiled in here from source, without WinUI. That's also the check that it
+    stays UI-free: a view model that uses a brush or a dispatcher doesn't build here. It also means
+    these tests run on Linux, like the rest.
+  -->
+  <PropertyGroup>
+    <!-- xUnit v3 test projects are executables. -->
+    <OutputType>Exe</OutputType>
+    <!-- As in xUnit's v3 template: run through Microsoft Testing Platform. -->
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Microsoft.Extensions.Logging" />
+    <PackageReference Include="Microsoft.Extensions.Logging.EventSource" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Norn.Tests" />
+    <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\Norn.App\AppPaths.cs" LinkBase="Norn.App" />
+    <Compile Include="..\..\src\Norn.App\ViewModels\*.cs" LinkBase="Norn.App\ViewModels" />
+    <!-- Services, but for those that are Windows' or WinUI's side of something. -->
+    <Compile Include="..\..\src\Norn.App\Services\*.cs" LinkBase="Norn.App\Services"
+             Exclude="..\..\src\Norn.App\Services\AgentConfirmer.cs;..\..\src\Norn.App\Services\DispatcherUiThread.cs;..\..\src\Norn.App\Services\ReminderNotifier.cs;..\..\src\Norn.App\Services\StartupRegistration.cs;..\..\src\Norn.App\Services\TrayIcon.cs;..\..\src\Norn.App\Services\WindowsCredentialStore.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Norn.Data\Norn.Data.csproj" />
+    <ProjectReference Include="..\..\src\Norn.Diagnostics\Norn.Diagnostics.csproj" />
+    <ProjectReference Include="..\..\src\Norn.Sync.CalDav\Norn.Sync.CalDav.csproj" />
+    <ProjectReference Include="..\..\src\Norn.Agent\Norn.Agent.csproj" />
+  </ItemGroup>
+
+</Project>

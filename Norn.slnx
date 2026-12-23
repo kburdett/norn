@@ -12,6 +12,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Norn.Agent.Tests/Norn.Agent.Tests.csproj" />
+    <Project Path="tests/Norn.App.Tests/Norn.App.Tests.csproj" />
     <Project Path="tests/Norn.Core.Tests/Norn.Core.Tests.csproj" />
     <Project Path="tests/Norn.Diagnostics.Tests/Norn.Diagnostics.Tests.csproj" />
     <Project Path="tests/Norn.Sync.Tests/Norn.Sync.Tests.csproj" />

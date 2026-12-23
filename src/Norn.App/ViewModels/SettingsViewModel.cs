@@ -85,20 +85,22 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly SyncScheduler<SyncSummary> _scheduler;
     private readonly AppSettings _settings;
     private readonly Huginn _huginn;
+    private readonly IStartupRegistration _startup;
 
-    public SettingsViewModel(PimStore store, SyncScheduler<SyncSummary> scheduler, AppSettings settings, Huginn huginn)
+    public SettingsViewModel(PimStore store, SyncScheduler<SyncSummary> scheduler, AppSettings settings, Huginn huginn, IStartupRegistration startup)
     {
         _store = store;
         _scheduler = scheduler;
         _settings = settings;
         _huginn = huginn;
+        _startup = startup;
         AgentAccess = settings.AgentAccess;
         int chosen = IntervalChoices.ToList().IndexOf(settings.SyncIntervalMinutes);
         IntervalIndex = chosen >= 0 ? chosen : 1; // 15 minutes if the file holds something else
         VerboseLogging = settings.VerboseLogging;
         MapIndex = (int)settings.MapProvider;
         CloseToTray = settings.CloseToTray;
-        StartWithWindows = StartupRegistration.IsEnabled;
+        StartWithWindows = startup.IsEnabled;
         SmartListChoices = Enum.GetValues<SmartList>()
             .Select(kind => new SmartListChoice(kind, !settings.HiddenSmartLists.Contains(kind), ShowSmartList))
             .ToList();
@@ -136,7 +138,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     partial void OnStartWithWindowsChanged(bool value)
     {
-        if (value != StartupRegistration.IsEnabled) StartupRegistration.Set(value);
+        if (value != _startup.IsEnabled) _startup.TurnOn(value);
     }
 
     /// <summary>AI agents can read and change tasks through Norn's MCP server; switching it starts or stops the server.</summary>
@@ -239,7 +241,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     public string DiagnosticReport()
     {
         StringBuilder report = new();
-        report.AppendLine(CultureInfo.InvariantCulture, $"Norn {typeof(App).Assembly.GetName().Version}");
+        report.AppendLine(CultureInfo.InvariantCulture, $"Norn {typeof(SettingsViewModel).Assembly.GetName().Version}");
         report.AppendLine(CultureInfo.InvariantCulture, $".NET {Environment.Version}, {RuntimeInformation.OSDescription}, {RuntimeInformation.ProcessArchitecture}");
         report.AppendLine(CultureInfo.InvariantCulture, $"Database schema {_store.SchemaVersion}; logs in {AppPaths.LogFolder}; verbose logging {(AppLog.Verbose ? "on" : "off")}");
         report.AppendLine(CultureInfo.InvariantCulture, $"Sync every {(AppPaths.IntervalOverride?.ToString() ?? $"{_settings.SyncIntervalMinutes} min")}");

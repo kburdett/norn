@@ -1,0 +1,207 @@
+using Norn.App.Services;
+using Norn.App.ViewModels;
+using Norn.Core.Tasks;
+using Norn.Data;
+
+namespace Norn.App.Tests;
+
+/// <summary>What the window shows: views, the completed section, toasts, the pane and settings.</summary>
+public sealed class MainViewModelTests : AppTestBase
+{
+    [Fact]
+    public Task AFirstRunAsksForAnAccount()
+    {
+        Store.DeleteAccount(AccountId);
+        return WithMainAsync(main =>
+        {
+            Assert.True(main.IsFirstRun);
+            Assert.False(main.CanQuickAdd);
+            Assert.Equal("Welcome to Norn", main.Heading);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public Task AnEmptyListOffersToAddATaskUnlessItsReadOnly()
+    {
+        StoredCalendar shared = AddList("Shared", isReadOnly: true);
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Inbox.Id));
+            Assert.Equal(("Inbox", "No tasks in this list.", true), (main.Heading, main.EmptyMessage, main.CanFillList));
+            await main.ShowAsync(new TaskView.List(shared.Id));
+            Assert.False(main.CanFillList);
+            Assert.EndsWith("read-only", main.Subheading, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public Task ARowSaysWhatNeedsAttention()
+    {
+        AddTask(Inbox, "Late", "DUE;VALUE=DATE:20261201", "PRIORITY:1");
+        AddTask(Inbox, "Late but done", "DUE;VALUE=DATE:20261201", "STATUS:COMPLETED");
+        AddTask(Inbox, "Later", "DUE;VALUE=DATE:20261210", "DTSTART;VALUE=DATE:20261208");
+        Settings.ExpandedCompletedLists.Add(Inbox.Id);
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Inbox.Id));
+            TaskRowViewModel late = Row(main, "Late"), done = Row(main, "Late but done"), later = Row(main, "Later");
+            Assert.Equal([true, false, false], new[] { late, done, later }.Select(r => r.IsOverdue));
+            Assert.Equal((Priority.High, "!!!"), (late.PriorityLevel, late.PriorityMark));
+            Assert.True(later.IsNotStarted);
+            Assert.Equal([1.0, 0.65, 0.65], new[] { late, done, later }.Select(r => r.TitleOpacity));
+            Assert.Contains("overdue", late.ToString(), StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public Task TheCompletedSectionOpensPerListAndIsRemembered()
+    {
+        AddTask(Inbox, "Done", "STATUS:COMPLETED", "COMPLETED:20261201T080000Z");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Inbox.Id));
+            Assert.Empty(Titles(main));
+            await main.ToggleCompletedSectionAsync();
+            Assert.Equal(["Done"], Titles(main));
+            Assert.Equal([Inbox.Id], Settings.ExpandedCompletedLists);
+            await main.ToggleCompletedSectionAsync();
+            Assert.Empty(Titles(main));
+        });
+    }
+
+    [Fact]
+    public Task ClearingASearchGoesBack()
+    {
+        AddTask(Work, "Write report");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Inbox.Id));
+            await main.SearchAsync("report");
+            Assert.Equal(["Write report"], Titles(main));
+            await main.SearchAsync("");
+            Assert.Equal(new TaskView.List(Inbox.Id), main.CurrentView);
+        });
+    }
+
+    [Fact]
+    public Task ARefreshKeepsRowsThatLookTheSame()
+    {
+        AddTask(Inbox, "One");
+        AddTask(Inbox, "Two");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Inbox.Id));
+            TaskRowViewModel one = Row(main, "One"), two = Row(main, "Two");
+            main.ListsChanged += (_, _) => RefreshAsync(main).Forget(); // as the window does
+            await main.SetPriorityAsync(two, Priority.High);
+            Assert.Same(one, Row(main, "One"));
+            Assert.NotSame(two, Row(main, "Two"));
+        });
+    }
+
+    [Fact]
+    public Task ATaskBecomesOverdueAsItsTimePasses()
+    {
+        AddTask(Inbox, "Call", "DUE:20261202T120130Z");
+        return WithMainAsync(async main =>
+        {
+            main.ListsChanged += (_, _) => RefreshAsync(main).Forget(); // as the window does
+            await main.ShowAsync(new TaskView.List(Inbox.Id));
+            Assert.False(Row(main, "Call").IsOverdue);
+            Clock.Advance(TimeSpan.FromMinutes(1));
+            await Task.Yield(); // the first minute's tick, which sets the next
+            Clock.Advance(TimeSpan.FromMinutes(1));
+            await UntilAsync(() => Row(main, "Call").IsOverdue, "the row overdue");
+        });
+    }
+
+    [Fact]
+    public Task InformationFadesAndErrorsStay() => WithMainAsync(async main =>
+    {
+        main.OnAccountEdited("Home");
+        await main.RebuildAccountAsync(AccountId, "Home"); // fails: there's no password
+        await main.RemoveAccountAsync(AccountId, "Home");
+        Assert.Equal(["Account updated", "Account removed"], main.Toasts.Select(t => t.Title));
+        Assert.All(main.Toasts, t => Assert.False(t.StaysUntilClosed));
+        Clock.Advance(TimeSpan.FromSeconds(6));
+        await UntilAsync(() => main.Toasts.Count == 0, "the toasts gone");
+        Assert.Equal(["Account removed", "Account updated"], main.Notifications.Select(n => n.Title));
+        main.ClearNotifications();
+        Assert.False(main.HasNotifications);
+    });
+
+    [Fact]
+    public Task AtMostFiveToastsShow() => WithMainAsync(async main =>
+    {
+        for (int i = 0; i < 7; i++) main.OnAccountEdited($"Home {i}");
+        Assert.Equal(5, main.Toasts.Count);
+        Assert.Equal("Home 6 was saved.", main.Toasts[^1].Message);
+        Assert.Equal(7, main.Notifications.Count);
+        await main.LoadAsync();
+    });
+
+    [Fact]
+    public Task ThePanesCommandsSaveAndCanBeUndone()
+    {
+        long id = AddTask(Inbox, "Report", "DTSTART;VALUE=DATE:20261201", "DUE:20261204T170000Z");
+        return WithMainAsync(async main =>
+        {
+            main.OpenDetail(id);
+            await main.Detail!.ClearDueTimeCommand.ExecuteAsync(null);
+            Assert.Equal("2026-12-04", Stored("Report").Due);
+            await main.Detail!.ClearDueCommand.ExecuteAsync(null);
+            Assert.Null(Stored("Report").Due);
+            await main.Detail!.ClearStartCommand.ExecuteAsync(null);
+            Assert.Null(Stored("Report").Start);
+            Assert.Equal(3, main.History.Count);
+            await main.UndoCommand.ExecuteAsync(null);
+            Assert.Equal("2026-12-01", Stored("Report").Start);
+            Assert.True(main.Detail!.HasStartDate); // the pane shows it too
+        });
+    }
+
+    [Fact]
+    public Task SettingsCloseThePaneAndChangeTheSidebar()
+    {
+        long id = AddTask(Inbox, "Report");
+        return WithMainAsync(async main =>
+        {
+            main.OpenDetail(id);
+            main.OpenSettings();
+            Assert.Null(main.Detail);
+            SettingsViewModel settings = main.Settings!;
+            int changed = 0;
+            main.ListsChanged += (_, _) => changed++;
+            settings.SmartListChoices.Single(c => c.Name == "Started").IsShown = false;
+            Assert.Equal([SmartList.Started], Settings.HiddenSmartLists);
+            Assert.Equal(1, changed);
+            settings.DefaultListIndex = 1;
+            Assert.Equal(Work.Id, Settings.DefaultListId);
+
+            AddList("New");
+            await main.LoadAsync(); // the open page is refreshed too
+            Assert.Equal(["Inbox", "New", "Work"], settings.DefaultLists.Select(l => l.Name));
+            Assert.Equal("Work", settings.DefaultLists[settings.DefaultListIndex].Name);
+        });
+    }
+
+    [Fact]
+    public void SettingsAreSavedWhereTheyWereLoadedFrom()
+    {
+        string file = Path.Combine(Path.GetDirectoryName(Database)!, "settings.json");
+        (AppSettings settings, string? problem) = AppSettings.Load(file);
+        Assert.Null(problem);
+        settings.SyncIntervalMinutes = 30;
+        settings.HiddenSmartLists.Add(SmartList.Started);
+        settings.Save();
+        (AppSettings again, _) = AppSettings.Load(file);
+        Assert.Equal(30, again.SyncIntervalMinutes);
+        Assert.Equal([SmartList.Started], again.HiddenSmartLists);
+
+        File.WriteAllText(file, "{ not json");
+        (AppSettings defaults, problem) = AppSettings.Load(file);
+        Assert.NotNull(problem);
+        Assert.Equal(15, defaults.SyncIntervalMinutes);
+    }
+}

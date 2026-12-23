@@ -18,14 +18,19 @@ internal static class AppPaths
     /// <summary>The folder the database is in. Norn's other files go beside it, so a test database has its own.</summary>
     public static string DataFolder => Path.GetDirectoryName(Path.GetFullPath(Database)) ?? ".";
 
-    /// <summary>The app's preferences, in <see cref="DataFolder"/> (see <see cref="AppSettings"/>).</summary>
-    public const string SettingsFile = "settings.json";
+    // The names of what goes beside a database.
+    public const string SettingsName = "settings.json";
+    public const string RemindersName = "reminders.json";
+    public const string LogsName = "logs";
 
-    /// <summary>Which reminders have been shown, in <see cref="DataFolder"/> (see <see cref="ReminderState"/>).</summary>
-    public const string RemindersFile = "reminders.json";
+    /// <summary>The app's preferences (see <see cref="AppSettings"/>).</summary>
+    public static string SettingsFile => Path.Combine(DataFolder, SettingsName);
+
+    /// <summary>Which reminders have been shown (see <see cref="ReminderState"/>).</summary>
+    public static string RemindersFile => Path.Combine(DataFolder, RemindersName);
 
     /// <summary>The folder the log files are in.</summary>
-    public static string LogFolder => Path.Combine(DataFolder, "logs");
+    public static string LogFolder => Path.Combine(DataFolder, LogsName);
 
     /// <summary>Unhandled exceptions, beside the regular logs.</summary>
     public static string CrashLog => Path.Combine(LogFolder, "crash.log");

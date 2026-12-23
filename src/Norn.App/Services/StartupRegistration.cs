@@ -9,7 +9,7 @@ namespace Norn.App.Services;
 /// registry is the record, not Norn's settings, since Windows' own Startup apps page can turn the
 /// entry off too.
 /// </summary>
-internal static class StartupRegistration
+internal sealed class StartupRegistration : IStartupRegistration
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     // Where Settings > Apps > Startup records an entry it turned off (first byte odd: off).
@@ -19,7 +19,7 @@ internal static class StartupRegistration
     private static string Command => $"\"{Environment.ProcessPath}\" {Program.Background}";
 
     /// <summary>Whether Windows starts this copy of Norn at sign-in.</summary>
-    public static bool IsEnabled
+    public bool IsEnabled
     {
         get
         {
@@ -39,12 +39,12 @@ internal static class StartupRegistration
     }
 
     /// <summary>Removes the entry if it starts this copy of Norn (uninstalling one copy leaves another's alone).</summary>
-    public static void RemoveIfThisCopy()
+    public void RemoveIfThisCopy()
     {
         try
         {
             using RegistryKey? run = Registry.CurrentUser.OpenSubKey(RunKey);
-            if (run?.GetValue(Name) is string command && string.Equals(command, Command, StringComparison.OrdinalIgnoreCase)) Set(false);
+            if (run?.GetValue(Name) is string command && string.Equals(command, Command, StringComparison.OrdinalIgnoreCase)) TurnOn(false);
         }
         catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException)
         {
@@ -53,7 +53,7 @@ internal static class StartupRegistration
     }
 
     /// <summary>Turns starting at sign-in on or off; false if the registry refused.</summary>
-    public static bool Set(bool enabled)
+    public bool TurnOn(bool enabled)
     {
         try
         {

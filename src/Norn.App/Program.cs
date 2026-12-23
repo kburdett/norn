@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Windows.AppLifecycle;
+using Microsoft.Windows.AppNotifications;
 using Norn.App.Services;
 
 namespace Norn.App;
@@ -26,7 +27,8 @@ internal static partial class Program
         if (HasArgument(Environment.CommandLine, Uninstaller.Uninstall))
         {
             // The installer's cleanup: never shows anything, and never hands off to a running Norn.
-            Uninstaller.Run(HasArgument(Environment.CommandLine, Uninstaller.DeleteData), inUse: !running.IsCurrent);
+            Uninstaller.Run(Unregister, HasArgument(Environment.CommandLine, Uninstaller.DeleteData), inUse: !running.IsCurrent,
+                AppPaths.Database, () => new WindowsCredentialStore());
             return;
         }
         if (!running.IsCurrent)
@@ -36,6 +38,20 @@ internal static partial class Program
         }
         if (HasArgument(Environment.CommandLine, Quit)) return; // nothing running to quit
         XamlGeneratedProgram.XamlGeneratedMain();
+    }
+
+    /// <summary>Uninstalling: Norn's notifications, and starting it at sign-in.</summary>
+    private static void Unregister()
+    {
+        try
+        {
+            AppNotificationManager.Default.UnregisterAll();
+        }
+        catch (COMException)
+        {
+            // Never registered, or already gone.
+        }
+        new StartupRegistration().RemoveIfThisCopy();
     }
 
     /// <summary>

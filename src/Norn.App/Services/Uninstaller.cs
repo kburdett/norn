@@ -1,6 +1,4 @@
-using System.Runtime.InteropServices;
 using Microsoft.Data.Sqlite;
-using Microsoft.Windows.AppNotifications;
 using Norn.Data;
 using Norn.Sync.CalDav;
 
@@ -18,28 +16,21 @@ internal static class Uninstaller
     public const string Uninstall = "--uninstall";
     public const string DeleteData = "--delete-data";
 
+    /// <param name="unregister">Takes back what's registered with Windows.</param>
     /// <param name="deleteData">Delete passwords and files too.</param>
     /// <param name="inUse">Another Norn has this database open: its data is left alone.</param>
-    public static void Run(bool deleteData, bool inUse)
+    public static void Run(Action unregister, bool deleteData, bool inUse, string database, Func<ICredentialStore> credentials)
     {
-        try
-        {
-            AppNotificationManager.Default.UnregisterAll();
-        }
-        catch (COMException)
-        {
-            // Never registered, or already gone.
-        }
-        StartupRegistration.RemoveIfThisCopy();
-        if (deleteData && !inUse) Delete();
+        ArgumentNullException.ThrowIfNull(unregister);
+        unregister();
+        if (deleteData && !inUse) Delete(Path.GetFullPath(database), credentials);
     }
 
-    private static void Delete()
+    private static void Delete(string database, Func<ICredentialStore> openCredentials)
     {
-        string database = Path.GetFullPath(AppPaths.Database);
         if (File.Exists(database))
         {
-            WindowsCredentialStore credentials = new();
+            ICredentialStore credentials = openCredentials();
             using (PimStore store = PimStore.Open(database))
             {
                 foreach (StoredAccount account in store.GetAccounts())
@@ -49,10 +40,10 @@ internal static class Uninstaller
         }
 
         // Only Norn's own files, then the folder if that leaves it empty: NORN_DB can point anywhere.
-        string folder = AppPaths.DataFolder;
-        foreach (string file in new[] { database, database + "-wal", database + "-shm", Path.Combine(folder, AppPaths.SettingsFile), Path.Combine(folder, AppPaths.RemindersFile) })
+        string folder = Path.GetDirectoryName(database)!;
+        foreach (string file in new[] { database, database + "-wal", database + "-shm", Path.Combine(folder, AppPaths.SettingsName), Path.Combine(folder, AppPaths.RemindersName) })
             TryDelete(() => File.Delete(file));
-        TryDelete(() => Directory.Delete(AppPaths.LogFolder, recursive: true));
+        TryDelete(() => Directory.Delete(Path.Combine(folder, AppPaths.LogsName), recursive: true));
         TryDelete(() =>
         {
             if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
