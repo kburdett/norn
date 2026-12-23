@@ -33,11 +33,11 @@ public sealed class TaskPromptsTests
     }
 
     [Fact]
-    public async Task OffersThreePrompts()
+    public async Task OffersItsPrompts()
     {
         await using HuginnSession session = await HuginnSession.StartAsync();
         IList<McpClientPrompt> prompts = await session.Client.ListPromptsAsync(cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Equal(["plan_my_day", "triage_list", "weekly_review"], prompts.Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(["break_down_project", "plan_my_day", "triage_list", "weekly_review"], prompts.Select(p => p.Name).Order(StringComparer.Ordinal));
         Prompt triage = prompts.Single(p => p.Name == "triage_list").ProtocolPrompt;
         Assert.Equal("Triage a list", triage.Title);
         Assert.True(Assert.Single(triage.Arguments!).Required);
@@ -55,6 +55,37 @@ public sealed class TaskPromptsTests
         Assert.Contains("Norn asks me to confirm those", text, StringComparison.Ordinal);
         Assert.Equal(["taxes", "ship", "milk"], HuginnSession.Uids(Section(text, "Open tasks due today or earlier")));
         Assert.Equal(["review"], HuginnSession.Uids(Section(text, "Open tasks due in the next 7 days")));
+    }
+
+    [Fact]
+    public async Task BreakingDownAProjectAsksFirstThenAddsThePlanAtOnce()
+    {
+        await using HuginnSession session = await HuginnSession.StartAsync(writable: true, new FakeConfirmer());
+        string text = await PromptAsync(session, "break_down_project", """{"project":"Repaint the kitchen by March"}""");
+        Assert.StartsWith("Help me break down a project into tasks. Today is Saturday, 2026-12-19. The project: Repaint the kitchen by March\n", text, StringComparison.Ordinal);
+        Assert.Contains("Ask me which of my lists", text, StringComparison.Ordinal);
+        Assert.Contains("Once I agree, add the whole plan with one create_tasks call.", text, StringComparison.Ordinal);
+        Assert.Contains("Don't change anything until I've agreed.", text, StringComparison.Ordinal);
+        Assert.Equal(3, Section(text, "My task lists").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task BreakingDownAProjectForAListCarriesItsTasks()
+    {
+        await using HuginnSession session = await HuginnSession.StartAsync(writable: true);
+        string text = await PromptAsync(session, "break_down_project", """{"project":"Release 2.0","list":"work"}""");
+        Assert.Contains("It goes in my “Work” list", text, StringComparison.Ordinal);
+        Assert.Contains("add the project's task with create_task, then its subtasks, with parentUid", text, StringComparison.Ordinal); // no create_tasks without a confirmer
+        Assert.DoesNotContain("create_tasks", text, StringComparison.Ordinal);
+        Assert.Equal(["ship"], HuginnSession.Uids(Section(text, "Open tasks in “Work”")));
+    }
+
+    [Fact]
+    public async Task BreakingDownNothingIsRefused()
+    {
+        await using HuginnSession session = await HuginnSession.StartAsync();
+        McpProtocolException error = await Assert.ThrowsAsync<McpProtocolException>(() => PromptAsync(session, "break_down_project", """{"project":" "}"""));
+        Assert.Contains("project is required", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
