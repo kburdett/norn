@@ -114,6 +114,21 @@ public sealed class WriteToolsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task LeavesOutCharactersATaskCantHold()
+    {
+        string uid = (await _session.ResultAsync("create_task", """{"title":"Book\u0007 dentist","notes":"One\u007f\nTwo","categories":["He\u0000alth","\u0001"]}"""))
+            .GetProperty("task").GetProperty("uid").GetString()!;
+        JsonElement task = await GetAsync(uid);
+        Assert.Equal("Book dentist", task.GetProperty("title").GetString());
+        Assert.Equal("One\nTwo", task.GetProperty("notes").GetString());
+        Assert.Equal(["Health"], task.GetProperty("categories").EnumerateArray().Select(c => c.GetString()));
+
+        await _session.ResultAsync("update_task", """{"uid":"milk","title":"Buy\u0007 oat milk","notes":"\u0008Two"}""");
+        Assert.Equal("Buy oat milk", (await GetAsync("milk")).GetProperty("title").GetString());
+        Assert.Contains("title can't be empty", await _session.ErrorAsync("update_task", """{"uid":"milk","title":"\u0007"}"""), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ClearsWithNoneAndAnEmptyList()
     {
         await _session.ResultAsync("update_task", """{"uid":"taxes","due":"none","notes":"none"}""");

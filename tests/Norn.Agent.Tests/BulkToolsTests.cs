@@ -30,7 +30,7 @@ public sealed class BulkToolsTests : IAsyncLifetime
     public async Task OffersConfirmedToolsAndSaysTheyAsk()
     {
         IList<McpClientTool> tools = await _session.Client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Subset(tools.Select(t => t.Name).ToHashSet(), new HashSet<string> { "delete_tasks", "complete_tasks", "move_tasks", "update_tasks" });
+        Assert.Subset(tools.Select(t => t.Name).ToHashSet(), new HashSet<string> { "create_tasks", "delete_tasks", "complete_tasks", "move_tasks", "update_tasks" });
         Assert.True(tools.Single(t => t.Name == "delete_tasks").ProtocolTool.Annotations?.DestructiveHint);
         Assert.Contains("permission", _session.Client.ServerInstructions, StringComparison.Ordinal);
         Assert.DoesNotContain('\n', _session.Client.ServerInstructions!);

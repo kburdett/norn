@@ -12,12 +12,12 @@ namespace Norn.Agent;
 
 /// <summary>
 /// The Tasks module's confirmed tools (design: "Huginn", safety rules: confirmation tier):
-/// deleting, and changing several tasks at once. Each asks the user first, in a dialog Norn
+/// deleting, and adding or changing several tasks at once. Each asks the user first, in a dialog Norn
 /// words from its own data, then checks nothing changed while they decided, and checks every
 /// task before changing any, so a change is made in full or not at all. Like the write tools,
 /// each change goes in the agent activity feed with an Undo.
 /// </summary>
-internal sealed class BulkTools(HuginnStore store, IAgentWriter writer, IAgentConfirmer confirmer, TimeProvider clock, ILogger logger)
+internal sealed partial class BulkTools(HuginnStore store, IAgentWriter writer, IAgentConfirmer confirmer, TimeProvider clock, ILogger logger)
 {
     /// <summary>How many tasks one call may name.</summary>
     internal const int MaxTasks = 100;
@@ -30,6 +30,7 @@ internal sealed class BulkTools(HuginnStore store, IAgentWriter writer, IAgentCo
         JsonSerializerOptions json = HuginnJson.Options;
         McpServerToolCreateOptions Options(string name, string title, bool destructive) =>
             new() { Name = name, Title = title, ReadOnly = false, Destructive = destructive, Idempotent = false, OpenWorld = false, SerializerOptions = json };
+        yield return McpServerTool.Create(CreateTasks, Options("create_tasks", "Add several tasks", destructive: false));
         yield return McpServerTool.Create(DeleteTasks, Options("delete_tasks", "Delete tasks", destructive: true));
         yield return McpServerTool.Create(CompleteTasks, Options("complete_tasks", "Complete several tasks", destructive: false));
         yield return McpServerTool.Create(MoveTasks, Options("move_tasks", "Move several tasks", destructive: false));
@@ -59,7 +60,7 @@ internal sealed class BulkTools(HuginnStore store, IAgentWriter writer, IAgentCo
             {
                 foreach (Target target in targets) s.DeleteTask(target.Item.Id);
                 int subtasks = targets.Sum(t => t.Snapshot.Count - 1);
-                string description = $"Deleted {Names(targets)}" + (subtasks == 0 ? "" : $" (and {Count(subtasks, "subtask")})");
+                string description = $"Deleted {Names(Titles(targets))}" + (subtasks == 0 ? "" : $" (and {Count(subtasks, "subtask")})");
                 List<ItemSnapshot> before = Before(targets);
                 return (description, AgentUndo.RestoreDeleted, before, before);
             });
@@ -85,7 +86,7 @@ internal sealed class BulkTools(HuginnStore store, IAgentWriter writer, IAgentCo
             {
                 List<ItemSnapshot> before = Before(targets);
                 foreach (Target target in targets) s.CompleteTask(target.Item.Id, now);
-                return ($"Completed {Names(targets)}", AgentUndo.RestoreEdits, before, After(s, targets));
+                return ($"Completed {Names(Titles(targets))}", AgentUndo.RestoreEdits, before, After(s, targets));
             });
     }
 
@@ -121,7 +122,7 @@ internal sealed class BulkTools(HuginnStore store, IAgentWriter writer, IAgentCo
                 long listId = TaskTools.ResolveList(s, list);
                 foreach (Target target in targets) s.MoveTask(target.Item.Id, listId);
                 int subtasks = targets.Sum(t => t.Snapshot.Count - 1);
-                string description = $"Moved {Names(targets)} to {listName}" + (subtasks == 0 ? "" : $" (with {Count(subtasks, "subtask")})");
+                string description = $"Moved {Names(Titles(targets))} to {listName}" + (subtasks == 0 ? "" : $" (with {Count(subtasks, "subtask")})");
                 return (description, AgentUndo.MoveBack, before, After(s, targets));
             });
     }
@@ -191,7 +192,7 @@ internal sealed class BulkTools(HuginnStore store, IAgentWriter writer, IAgentCo
                     }
                     if (raw != target.Item.RawIcs) s.RecordLocalEdit(target.Item.Id, raw);
                 }
-                return ($"Changed the {WriteTools.Join(fields)} of {Names(targets)}", AgentUndo.RestoreEdits, before, After(s, targets));
+                return ($"Changed the {WriteTools.Join(fields)} of {Names(Titles(targets))}", AgentUndo.RestoreEdits, before, After(s, targets));
             });
     }
 
@@ -253,7 +254,7 @@ internal sealed class BulkTools(HuginnStore store, IAgentWriter writer, IAgentCo
                     throw new McpException("The tasks changed while the user was deciding, so nothing was changed. Look at them again before asking.");
                 (string description, AgentUndo undo, IReadOnlyList<ItemSnapshot> before, IReadOnlyList<ItemSnapshot> after) = apply(s, current, now);
                 s.RecordAgentActivity(client, tool, arguments, description, undo, before, after, now);
-                List<TaskSummary> tasks = undo == AgentUndo.RestoreDeleted ? [] : Summaries(s, current, now, clock.LocalTimeZone);
+                List<TaskSummary> tasks = undo == AgentUndo.RestoreDeleted ? [] : Summaries(s, [.. current.Select(t => t.Item.Id)], now, clock.LocalTimeZone);
                 return new BulkResult(description, current.Count, tasks);
             }).ConfigureAwait(false);
         }).ConfigureAwait(false);
@@ -299,11 +300,12 @@ internal sealed class BulkTools(HuginnStore store, IAgentWriter writer, IAgentCo
     private static List<ItemSnapshot> After(PimStore s, IReadOnlyList<Target> targets) =>
         [.. targets.SelectMany(t => s.Snapshot(t.Item.Id, withSubtasks: t.Snapshot.Count > 1)).DistinctBy(i => i.ItemId)];
 
-    private static List<TaskSummary> Summaries(PimStore s, IReadOnlyList<Target> targets, DateTimeOffset now, TimeZoneInfo zone)
+    /// <summary>The tasks as they are now, in the order given.</summary>
+    private static List<TaskSummary> Summaries(PimStore s, IReadOnlyList<long> itemIds, DateTimeOffset now, TimeZoneInfo zone)
     {
-        HashSet<long> ids = targets.Select(t => t.Item.Id).ToHashSet();
+        HashSet<long> ids = [.. itemIds];
         Dictionary<long, StoredTask> tasks = s.GetTasks().Where(t => ids.Contains(t.ItemId)).ToDictionary(t => t.ItemId);
-        return [.. targets.Where(t => tasks.ContainsKey(t.Item.Id)).Select(t => TaskTools.Summary(tasks[t.Item.Id], now, zone))];
+        return [.. itemIds.Where(tasks.ContainsKey).Select(id => TaskTools.Summary(tasks[id], now, zone))];
     }
 
     /// <summary>"“Buy milk” · Personal · with 2 subtasks", one per task, for the dialog.</summary>
@@ -312,13 +314,14 @@ internal sealed class BulkTools(HuginnStore store, IAgentWriter writer, IAgentCo
             + (withSubtasks && t.Snapshot.Count > 1 ? $" · with {Count(t.Snapshot.Count - 1, "subtask")}" : ""))];
 
     /// <summary>"“Buy milk”", "2 tasks: “Buy milk” and “Call Mom”", "5 tasks: “A”, “B”, “C” and 2 more".</summary>
-    private static string Names(IReadOnlyList<Target> targets)
+    private static string Names(List<string> names)
     {
-        List<string> names = targets.Select(t => WriteTools.Quoted(t.Item.RawIcs)).ToList();
         if (names.Count == 1) return names[0];
         List<string> shown = names.Count <= 4 ? names : [.. names.Take(3), $"{names.Count - 3} more"];
         return $"{names.Count} tasks: {WriteTools.Join(shown)}";
     }
+
+    private static List<string> Titles(IReadOnlyList<Target> targets) => [.. targets.Select(t => WriteTools.Quoted(t.Item.RawIcs))];
 
     private static string Count(int n, string noun) => n == 1 ? $"1 {noun}" : $"{n} {noun}s";
 

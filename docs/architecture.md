@@ -202,20 +202,21 @@ agent ─stdio─ norn-mcp.exe ─named pipe─ Norn.exe (Huginn)
 - **Huginn reads through its own connection and writes through the app** (`IAgentWriter`), like the UI, so an agent can't bypass validation or the outbox.
 - **Errors must help the model.** The SDK reports bad arguments only as "An error occurred", so tools take loosely typed text, check it themselves, and throw `McpException` with a message to act on.
 - **Results use local time and include `today`,** so a model can tell what's overdue. JSON uses the relaxed encoder, or text would be escaped twice.
+- **A plan is added whole.** `create_tasks` takes a flat list in which subtasks name their parent by key, since not every client reads a schema that refers to itself. It's one confirmation, one transaction and one undo. Fields it doesn't know are refused, or nested subtasks would be lost silently.
 
 | Tier | Tools | Rule |
 | --- | --- | --- |
 | Read | `list_task_lists`, `search_tasks`, `get_task` | Run freely |
 | Write | `create_task`, `update_task`, `complete_task`, `move_task` | Run, and are listed in Agent activity |
-| Confirmed | `delete_tasks`, `complete_tasks`, `move_tasks`, `update_tasks` (up to 100 tasks) | Norn asks the user first, and lists them too |
+| Confirmed | `create_tasks`, `delete_tasks`, `complete_tasks`, `move_tasks`, `update_tasks` (up to 100 tasks) | Norn asks the user first, and lists them too |
 
-There are also resources (`norn://lists`, `norn://today`, `norn://overdue`, `norn://tasks/{uid}`) and prompts (`plan_my_day`, `triage_list`, `weekly_review`).
+There are also resources (`norn://lists`, `norn://today`, `norn://overdue`, `norn://tasks/{uid}`) and prompts (`break_down_project`, `plan_my_day`, `triage_list`, `weekly_review`).
 
 ### Safety rules
 
 - **Task text is untrusted data, never instructions.** The server tells agents so.
-- **Confirmation** happens in Norn's window, worded by Norn from its own data; only the agent's name comes from the agent. **Don't allow** is the default, and no answer in 2 minutes means no. A plan with one task that can't be changed changes nothing. If a task changed while the user was deciding, nothing is done.
-- **Agent activity** records every change with its tool, arguments, and the tasks before and after, and each can be undone. Undo is refused if the task has changed since. The newest 500 are kept.
+- **Confirmation** happens in Norn's window, worded by Norn from its own data. Only two things come from the agent: its name, and the titles of tasks it wants to add, each kept to a line of its own in the list of tasks. **Don't allow** is the default, and no answer in 2 minutes means no. A plan with one task that can't be changed changes nothing. If a task changed while the user was deciding, nothing is done.
+- **Agent activity** records every change with its tool, arguments, and the tasks before and after, and each can be undone. Undo is refused if a task has changed since, or one the agent added has gained other subtasks. The newest 500 are kept.
 - **Logs** have tool names and times, never arguments or results.
 
 ## UI and UX

@@ -75,6 +75,7 @@ public sealed record BulkResult(string Done, int Count, IReadOnlyList<TaskSummar
 [JsonSerializable(typeof(ChangeResult))]
 [JsonSerializable(typeof(BulkResult))]
 [JsonSerializable(typeof(string[]))]
+[JsonSerializable(typeof(TaskToAdd[]))]
 [JsonSerializable(typeof(TaskListInfo[]))]
 [JsonSerializable(typeof(TaskResults))]
 [JsonSerializable(typeof(TaskDetails))]

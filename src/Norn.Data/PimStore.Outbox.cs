@@ -114,28 +114,35 @@ public sealed partial class PimStore
     /// Adds a task created locally. Its href is <c>&lt;list href&gt;&lt;uid&gt;.ics</c>; the push
     /// uploads it with If-None-Match: *.
     /// </summary>
-    public StoredItem RecordLocalCreate(long calendarId, string uid, string rawIcs)
+    public StoredItem RecordLocalCreate(long calendarId, string uid, string rawIcs) => RecordLocalCreates(calendarId, [(uid, rawIcs)])[0];
+
+    /// <summary>Several new tasks in one list (see <see cref="RecordLocalCreate"/>), all or none. They're uploaded in this order.</summary>
+    public IReadOnlyList<StoredItem> RecordLocalCreates(long calendarId, IReadOnlyList<(string Uid, string RawIcs)> tasks)
     {
+        ArgumentNullException.ThrowIfNull(tasks);
         StoredCalendar calendar = GetCalendarById(calendarId);
         EnsureWritable(calendar);
-        string href = calendar.Href.TrimEnd('/') + "/" + SafeResourceName(uid) + ".ics";
-        ParsedItem parsed = IcsItemParser.Parse(rawIcs);
-
-        using SqliteTransaction transaction = _connection.BeginTransaction();
-        long itemId;
-        using (SqliteCommand insert = Command("""
-            INSERT INTO items (collection_id, href, etag, uid, component, raw_ics, local_state)
-            VALUES ($collection, $href, NULL, $uid, $component, $raw, 'new')
-            RETURNING id
-            """, ("$collection", calendarId), ("$href", href), ("$uid", parsed.Uid), ("$component", parsed.Component), ("$raw", rawIcs)))
+        List<long> ids = new();
+        using (SqliteTransaction transaction = _connection.BeginTransaction())
         {
-            insert.Transaction = transaction;
-            itemId = (long)insert.ExecuteScalar()!;
+            foreach ((string uid, string rawIcs) in tasks)
+            {
+                string href = calendar.Href.TrimEnd('/') + "/" + SafeResourceName(uid) + ".ics";
+                ParsedItem parsed = IcsItemParser.Parse(rawIcs);
+                using SqliteCommand insert = Command("""
+                    INSERT INTO items (collection_id, href, etag, uid, component, raw_ics, local_state)
+                    VALUES ($collection, $href, NULL, $uid, $component, $raw, 'new')
+                    RETURNING id
+                    """, ("$collection", calendarId), ("$href", href), ("$uid", parsed.Uid), ("$component", parsed.Component), ("$raw", rawIcs));
+                insert.Transaction = transaction;
+                long itemId = (long)insert.ExecuteScalar()!;
+                WriteTask(transaction, itemId, parsed.Task);
+                InsertOutbox(transaction, itemId, "create", null, null);
+                ids.Add(itemId);
+            }
+            transaction.Commit();
         }
-        WriteTask(transaction, itemId, parsed.Task);
-        InsertOutbox(transaction, itemId, "create", null, null);
-        transaction.Commit();
-        return GetItem(itemId);
+        return [.. ids.Select(GetItem)];
     }
 
     /// <summary>Adds a task under another, in the same list: RELATED-TO only links tasks within one.</summary>

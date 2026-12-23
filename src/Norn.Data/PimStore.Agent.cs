@@ -10,7 +10,7 @@ public enum AgentUndo
     /// <summary>Each task's earlier text is written back (an edit or a completion).</summary>
     RestoreEdits,
 
-    /// <summary>The task the agent added is deleted.</summary>
+    /// <summary>The tasks the agent added are deleted.</summary>
     DeleteCreated,
 
     /// <summary>The tasks go back to the list they were in.</summary>
@@ -155,15 +155,32 @@ public sealed partial class PimStore
                 UndoMove(items.Where(i => i.CalendarBefore is not null).Select(i => new ItemSnapshot(i.ItemId, i.CalendarBefore!.Value, i.Uid, i.RawBefore ?? i.RawAfter)));
                 break;
             case AgentUndo.DeleteCreated:
-                foreach (AgentActivityItem item in items.Where(i => ItemExists(i.ItemId) && GetItem(i.ItemId).LocalState != LocalStates.Deleted))
-                {
-                    if (CountSubtasks(item.ItemId) > 0)
-                        throw new StoreRefusalException($"{Title(item.RawAfter)} has subtasks now, so it isn't deleted. Delete it yourself if you want it gone.");
-                    DeleteTask(item.ItemId);
-                }
+                UndoAgentCreate(items);
                 break;
         }
         MarkUndone(activityId, now);
+    }
+
+    /// <summary>
+    /// Deletes what an agent added. Subtasks it added in the same change go too, but not ones added
+    /// since. Every task is checked before any is deleted, so it's undone in full or not at all.
+    /// </summary>
+    private void UndoAgentCreate(List<AgentActivityItem> items)
+    {
+        HashSet<long> added = [.. items.Select(i => i.ItemId)];
+        bool Remains(AgentActivityItem item) => ItemExists(item.ItemId) && GetItem(item.ItemId).LocalState != LocalStates.Deleted;
+        foreach (AgentActivityItem item in items.Where(Remains))
+        {
+            if (GetItem(item.ItemId).LocalState == LocalStates.Conflict)
+                throw new StoreRefusalException($"{Title(item.RawAfter)} has a conflict with the server's version. Resolve it first, then undo this.");
+            if (item.Uid is { } uid && Descendants(item.CalendarAfter, uid, completedOnly: false, includeConflicts: true).Any(d => !added.Contains(d.Id)))
+                throw new StoreRefusalException($"{Title(item.RawAfter)} has subtasks now, so it isn't deleted. Delete it yourself if you want it gone.");
+        }
+        foreach (AgentActivityItem item in items.Where(Remains)) // what's left: a read-only list, or a move waiting to be sent
+            if (WhyAgentCannot(item.ItemId, AgentChange.Delete) is { } why) throw new StoreRefusalException(why);
+        // Deleting a task takes its subtasks along, so what remains is asked again each time.
+        foreach (AgentActivityItem item in items)
+            if (Remains(item)) DeleteTask(item.ItemId);
     }
 
     /// <summary>
