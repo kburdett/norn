@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Time.Testing;
 using Norn.Core.Ics;
 using Norn.Data;
 using Norn.Sync.CalDav;
@@ -17,7 +18,7 @@ public sealed class ChangesDuringSyncTests : IAsyncDisposable
     private readonly StoreWriter _writer;
     private readonly FakeCalendar _server = new();
     private readonly CalDavClient _client;
-    private readonly ManualClock _clock = new(s_now);
+    private readonly FakeTimeProvider _clock = new(s_now);
     private readonly StoredAccount _account;
     private readonly long _tasks;
     private readonly long _other;

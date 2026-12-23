@@ -20,10 +20,8 @@ public class ItemTimesTests
         "END:VTIMEZONE",
     ];
 
-    private static string Task(string[] zone, params string[] lines) => string.Join("\r\n", [
-        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Test//EN", .. zone,
-        "BEGIN:VTODO", "UID:t@norn.invalid", "DTSTAMP:20261127T200000Z", "SUMMARY:Test",
-        .. lines, "END:VTODO", "END:VCALENDAR", ""]);
+    private static string Task(string[] zone, params string[] lines) => TestIcs.Calendar([
+        .. zone, "BEGIN:VTODO", "UID:t@norn.invalid", "DTSTAMP:20261127T200000Z", "SUMMARY:Test", .. lines, "END:VTODO"]);
 
     private static string Task(params string[] lines) => Task([], lines);
 

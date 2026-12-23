@@ -7,10 +7,8 @@ public class TaskMergeTests
 {
     private static readonly DateTimeOffset s_now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 
-    private static string Task(string summary, int sequence, params string[] lines) => string.Join("\r\n", [
-        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Tasks.org//EN",
-        "BEGIN:VTODO", "UID:t@norn.invalid", "DTSTAMP:20261127T200000Z", $"SEQUENCE:{sequence}",
-        $"SUMMARY:{summary}", .. lines, "END:VTODO", "END:VCALENDAR", ""]);
+    private static string Task(string summary, int sequence, params string[] lines) =>
+        TestIcs.Todo("t@norn.invalid", summary, [$"SEQUENCE:{sequence}", .. lines]);
 
     private static TaskFields Fields(string ics) => IcsItemParser.Parse(ics).Task!;
 

@@ -7,7 +7,7 @@ namespace Norn.Sync.Tests.Fidelity;
 public class IcsComparerTests
 {
     private static string Todo(params string[] properties) =>
-        string.Join("\r\n", ["BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VTODO", "UID:t@norn.invalid", .. properties, "END:VTODO", "END:VCALENDAR", ""]);
+        TestIcs.Calendar(["BEGIN:VTODO", "UID:t@norn.invalid", .. properties, "END:VTODO"]);
 
     private static List<string> Diff(string a, string b) =>
         IcsComparer.Compare(a, b).Select(d => d.ToString()).ToList();

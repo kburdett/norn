@@ -66,8 +66,7 @@ public sealed class WriteToolsTests : IAsyncLifetime
     [Fact]
     public async Task ATaskInAnotherZoneIsReadAndChangedInLocalTime()
     {
-        const string raw = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\nBEGIN:VTODO\r\nUID:call\r\nDTSTAMP:20261127T200000Z\r\n"
-            + "SUMMARY:Call New York\r\nDUE;TZID=America/New_York:20270701T090000\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+        string raw = TestIcs.Todo("call", "Call New York", "DUE;TZID=America/New_York:20270701T090000");
         Store.RecordLocalCreate(_session.WorkId, "call", raw);
 
         // Summer in Paris, though it's winter now.
@@ -302,9 +301,7 @@ public sealed class WriteToolsTests : IAsyncLifetime
     {
         string uid = (await _session.ResultAsync("create_task", """{"title":"Plan the trip"}""")).GetProperty("task").GetProperty("uid").GetString()!;
         long activity = Latest().Id;
-        Store.RecordLocalCreate(_session.PersonalId, "sub", string.Join("\r\n",
-            "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//test//EN", "BEGIN:VTODO", "UID:sub", "DTSTAMP:20261219T090000Z",
-            "SUMMARY:Pack", $"RELATED-TO:{uid}", "END:VTODO", "END:VCALENDAR", ""));
+        Store.RecordLocalCreate(_session.PersonalId, "sub", TestIcs.Todo("sub", "Pack", $"RELATED-TO:{uid}"));
 
         Assert.Contains("has subtasks now", Assert.Throws<StoreRefusalException>(() => Store.UndoAgentActivity(activity, s_later)).Message, StringComparison.Ordinal);
         Assert.Single(Store.FindItemsByUid(uid));

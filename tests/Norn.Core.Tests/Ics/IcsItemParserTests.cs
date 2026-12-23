@@ -5,9 +5,6 @@ namespace Norn.Core.Tests.Ics;
 
 public class IcsItemParserTests
 {
-    private static string Calendar(params string[] lines) =>
-        string.Join("\r\n", ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//test//EN", .. lines, "END:VCALENDAR", ""]);
-
     private const string NewYork = """
         BEGIN:VTIMEZONE
         TZID:America/New_York
@@ -27,12 +24,12 @@ public class IcsItemParserTests
         """;
 
     private static TaskFields Task(params string[] properties) =>
-        IcsItemParser.Parse(Calendar(["BEGIN:VTODO", "UID:t@norn.invalid", "DTSTAMP:20261127T200000Z", .. properties, "END:VTODO"])).Task!;
+        IcsItemParser.Parse(TestIcs.Calendar(["BEGIN:VTODO", "UID:t@norn.invalid", "DTSTAMP:20261127T200000Z", .. properties, "END:VTODO"])).Task!;
 
     [Fact]
     public void ReadsIdentityAndPlainFields()
     {
-        ParsedItem item = IcsItemParser.Parse(Calendar("BEGIN:VTODO", "UID:t@norn.invalid", "SUMMARY:Pay water bill",
+        ParsedItem item = IcsItemParser.Parse(TestIcs.Calendar("BEGIN:VTODO", "UID:t@norn.invalid", "SUMMARY:Pay water bill",
             "DESCRIPTION:Line one\\nLine two", "STATUS:NEEDS-ACTION", "PRIORITY:1", "PERCENT-COMPLETE:40", "END:VTODO"));
 
         Assert.Equal("t@norn.invalid", item.Uid);
@@ -64,7 +61,7 @@ public class IcsItemParserTests
     [Fact]
     public void ZonedTimeKeepsWallTimeZoneAndUtcInstant()
     {
-        ParsedItem item = IcsItemParser.Parse(Calendar(NewYork.Split("\n").Select(l => l.TrimEnd('\r')).Concat(
+        ParsedItem item = IcsItemParser.Parse(TestIcs.Calendar(NewYork.Split("\n").Select(l => l.TrimEnd('\r')).Concat(
             ["BEGIN:VTODO", "UID:t", "DUE;TZID=America/New_York:20261208T130001", "END:VTODO"]).ToArray()));
         IcsDateValue due = item.Task!.Due!;
 
@@ -132,7 +129,7 @@ public class IcsItemParserTests
     [Fact]
     public void PicksTheMasterOverAnOverride()
     {
-        ParsedItem item = IcsItemParser.Parse(Calendar(
+        ParsedItem item = IcsItemParser.Parse(TestIcs.Calendar(
             "BEGIN:VTODO", "UID:r", "RECURRENCE-ID;VALUE=DATE:20261215", "SUMMARY:Override", "END:VTODO",
             "BEGIN:VTODO", "UID:r", "DTSTART;VALUE=DATE:20261208", "RRULE:FREQ=WEEKLY", "SUMMARY:Master", "END:VTODO"));
         Assert.Equal("Master", item.Task!.Summary);
@@ -141,7 +138,7 @@ public class IcsItemParserTests
     [Fact]
     public void EventHasNoTaskFields()
     {
-        ParsedItem item = IcsItemParser.Parse(Calendar("BEGIN:VEVENT", "UID:e@norn.invalid", "DTSTART:20261208T090000Z", "SUMMARY:Meeting", "END:VEVENT"));
+        ParsedItem item = IcsItemParser.Parse(TestIcs.Calendar("BEGIN:VEVENT", "UID:e@norn.invalid", "DTSTART:20261208T090000Z", "SUMMARY:Meeting", "END:VEVENT"));
         Assert.Equal("VEVENT", item.Component);
         Assert.Equal("e@norn.invalid", item.Uid);
         Assert.Null(item.Task);

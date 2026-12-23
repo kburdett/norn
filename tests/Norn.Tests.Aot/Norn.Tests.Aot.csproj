@@ -29,6 +29,7 @@
     <PackageReference Include="xunit.v3.aot" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <Using Include="Xunit" />
+    <Using Include="Norn.Tests" />
   </ItemGroup>
 
   <ItemGroup>
@@ -41,6 +42,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
     <Compile Include="..\Norn.Core.Tests\**\*.cs" Exclude="..\Norn.Core.Tests\obj\**;..\Norn.Core.Tests\bin\**" LinkBase="Norn.Core.Tests" />
     <Compile Include="..\Norn.Sync.Tests\**\*.cs" Exclude="..\Norn.Sync.Tests\obj\**;..\Norn.Sync.Tests\bin\**" LinkBase="Norn.Sync.Tests" />
     <Compile Include="..\Norn.Agent.Tests\**\*.cs" Exclude="..\Norn.Agent.Tests\obj\**;..\Norn.Agent.Tests\bin\**" LinkBase="Norn.Agent.Tests" />

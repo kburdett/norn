@@ -7,11 +7,9 @@ public class TaskEditsTests
 {
     private static readonly DateTimeOffset s_now = new(2026, 11, 28, 12, 30, 45, TimeSpan.Zero);
 
-    private static string Existing(params string[] extra) => string.Join("\r\n", [
-        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Tasks.org//EN",
-        "BEGIN:VTODO", "UID:t@norn.invalid", "DTSTAMP:20261127T200000Z", "SEQUENCE:3",
-        "SUMMARY:Old title", "STATUS:NEEDS-ACTION", "X-TASKS-ORG:keep", .. extra, "END:VTODO",
-        "END:VCALENDAR", ""]);
+    private static string Existing(params string[] extra) =>
+        TestIcs.Todo("t@norn.invalid", "Old title",
+        ["SEQUENCE:3", "STATUS:NEEDS-ACTION", "X-TASKS-ORG:keep", .. extra]);
 
     private static TaskFields Task(string ics) => IcsItemParser.Parse(ics).Task!;
 
@@ -45,7 +43,7 @@ public class TaskEditsTests
         string ics = TaskEdits.Rename(Existing(), "New title", s_now);
 
         Assert.Contains("X-TASKS-ORG:keep", ics, StringComparison.Ordinal);
-        Assert.Contains("PRODID:-//Tasks.org//EN", ics, StringComparison.Ordinal);
+        Assert.Contains("PRODID:-//test//EN", ics, StringComparison.Ordinal);
     }
 
     [Fact]

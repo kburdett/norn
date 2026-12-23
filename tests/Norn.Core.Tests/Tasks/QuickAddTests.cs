@@ -8,6 +8,7 @@ public class QuickAddTests
 {
     /// <summary>Tuesday, Dec 1, 2026.</summary>
     private static readonly DateOnly s_today = new(2026, 12, 1);
+    private static readonly DateTimeOffset s_now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 
     private static readonly string[] s_lists = ["Inbox", "Home Projects", "Homelab"];
 
@@ -220,7 +221,7 @@ public class QuickAddTests
     [Fact]
     public void RepeatAfterCompletionIsWrittenAsNornsMarker()
     {
-        string ics = TaskEdits.NewTask("new@norn.invalid", Parse("Haircut every! 4 weeks"), "America/New_York", DateTimeOffset.UtcNow);
+        string ics = TaskEdits.NewTask("new@norn.invalid", Parse("Haircut every! 4 weeks"), "America/New_York", s_now);
         Assert.Contains($"{TaskRecurrence.RepeatFromProperty}:COMPLETION", ics, StringComparison.Ordinal);
     }
 
@@ -303,7 +304,7 @@ public class QuickAddTests
     [Fact]
     public void AStartOnlyTaskRemindsRelativeToItsStart()
     {
-        string ics = TaskEdits.NewTask("new@norn.invalid", Parse("Review {fri 9am} !15m"), "America/New_York", DateTimeOffset.UtcNow);
+        string ics = TaskEdits.NewTask("new@norn.invalid", Parse("Review {fri 9am} !15m"), "America/New_York", s_now);
         Assert.Equal([new TaskAlarm("START", -900, null, "DISPLAY")], IcsItemParser.Parse(ics).Task!.Alarms);
     }
 }

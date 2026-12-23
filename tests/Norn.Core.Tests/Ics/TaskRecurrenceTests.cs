@@ -15,10 +15,8 @@ public class TaskRecurrenceTests
 
     private static readonly TimeZoneInfo s_newYork = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
 
-    private static string Task(params string[] lines) => string.Join("\r\n", [
-        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Tasks.org//EN",
-        "BEGIN:VTODO", "UID:t@norn.invalid", "DTSTAMP:20261127T200000Z", "SUMMARY:Test", "STATUS:NEEDS-ACTION",
-        .. lines, "END:VTODO", "END:VCALENDAR", ""]);
+    private static string Task(params string[] lines) =>
+        TestIcs.Todo("t@norn.invalid", "Test", ["STATUS:NEEDS-ACTION", .. lines]);
 
     /// <summary>The value of a property line, e.g. <c>DUE;VALUE=DATE:20261207</c>, or null.</summary>
     private static string? Line(string ics, string name) =>

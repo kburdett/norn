@@ -18,7 +18,7 @@ public partial class CorpusRoundFiveTests
         string text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "corpus", "round-5", file));
         return TodoPattern().Matches(text).ToDictionary(
             m => UidPattern().Match(m.Value).Groups["uid"].Value,
-            m => "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n" + m.Value + "END:VCALENDAR\r\n");
+            m => TestIcs.Calendar(m.Value.TrimEnd()));
     }
 
     private static readonly Dictionary<string, string> s_before = Tasks("00-round5-input.ics");

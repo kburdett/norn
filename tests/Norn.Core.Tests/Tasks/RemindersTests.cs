@@ -9,9 +9,8 @@ public class RemindersTests
 {
     private static readonly TimeZoneInfo s_newYork = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
 
-    private static string Task(params string[] lines) => string.Join("\r\n", [
-        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Tasks.org//EN",
-        "BEGIN:VTODO", "UID:r@norn.invalid", "DTSTAMP:20261127T200000Z", "SUMMARY:Test", .. lines, "END:VTODO", "END:VCALENDAR", ""]);
+    private static string Task(params string[] lines) =>
+        TestIcs.Todo("r@norn.invalid", "Test", lines);
 
     private static string Alarm(params string[] lines) => string.Join("\r\n", ["BEGIN:VALARM", .. lines, "END:VALARM"]);
 

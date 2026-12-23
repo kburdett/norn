@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using Microsoft.Extensions.Time.Testing;
 using Norn.Core.Ics;
 using Norn.Data;
 using Norn.Sync.CalDav;
@@ -153,7 +154,7 @@ public sealed class CalDavAccountsTests : IDisposable
         StoredCalendar tasks = _store.UpsertCollection(account.Id, FakeCalendar.Path, "Tasks", null, true, false, false);
         using CalDavClient client = new(new Uri(FakeCalendar.Origin), new CalDavCredentials("norn", "pw"), server);
         StoreWriter writer = new(_store);
-        ManualClock clock = new(new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero));
+        FakeTimeProvider clock = new(new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero));
         _store.RecordLocalCreate(tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", clock.GetUtcNow()));
         server.FailNext("PUT", HttpStatusCode.ServiceUnavailable);
         AccountSyncReport first = await CalDavAccounts.SyncAsync(client, writer, account, new SyncOptions(), clock, Token);
@@ -187,7 +188,7 @@ public sealed class CalDavAccountsTests : IDisposable
         StoredCalendar tasks = _store.UpsertCollection(account.Id, FakeCalendar.Path, "Tasks", null, true, false, false);
         _store.UpsertCollection(account.Id, FakeCalendar.OtherPath, "Other", null, true, false, false);
         _store.UpsertCollection(account.Id, "/remote.php/dav/calendars/norn/personal/", "Personal", null, false, true, false);
-        _store.RecordLocalCreate(tasks.Id, "local", TaskEdits.NewTask("local", "Made in Norn", DateTimeOffset.UtcNow));
+        _store.RecordLocalCreate(tasks.Id, "local", TaskEdits.NewTask("local", "Made in Norn", new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero)));
         using CalDavClient client = new(new Uri(FakeCalendar.Origin), new CalDavCredentials("norn", "pw"), server);
 
         AccountSyncReport report = await CalDavAccounts.SyncAsync(client, new StoreWriter(_store), account, new SyncOptions(), cancellationToken: Token);

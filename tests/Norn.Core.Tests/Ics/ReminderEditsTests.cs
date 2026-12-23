@@ -8,10 +8,9 @@ public class ReminderEditsTests
 {
     private static readonly DateTimeOffset s_now = new(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours(-5));
 
-    private static string Task(params string[] lines) => string.Join("\r\n", [
-        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Tasks.org//EN",
-        "BEGIN:VTODO", "UID:t@norn.invalid", "DTSTAMP:20261127T200000Z", "SEQUENCE:1", "SUMMARY:Pay water bill",
-        "DUE;VALUE=DATE:20261204", "STATUS:NEEDS-ACTION", .. lines, "END:VTODO", "END:VCALENDAR", ""]);
+    private static string Task(params string[] lines) =>
+        TestIcs.Todo("t@norn.invalid", "Pay water bill",
+        ["SEQUENCE:1", "DUE;VALUE=DATE:20261204", "STATUS:NEEDS-ACTION", .. lines]);
 
     private static string[] Alarms(string ics)
     {

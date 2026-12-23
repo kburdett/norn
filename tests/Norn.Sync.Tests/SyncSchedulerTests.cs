@@ -1,5 +1,4 @@
 using System.Threading.Channels;
-using Microsoft.Extensions.Time.Testing;
 
 namespace Norn.Sync.Tests;
 
@@ -17,7 +16,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
 
     private static readonly TimeSpan s_patience = TimeSpan.FromSeconds(10);
 
-    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero));
+    private readonly SchedulerClock _clock = new(new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero));
     private readonly Channel<SyncTrigger> _syncs = Channel.CreateUnbounded<SyncTrigger>();
     private readonly Channel<SyncRun<bool>> _completed = Channel.CreateUnbounded<SyncRun<bool>>();
     private readonly Channel<Exception> _handlerFailures = Channel.CreateUnbounded<Exception>();
@@ -71,10 +70,10 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
         await _scheduler.DisposeAsync().AsTask().WaitAsync(s_patience, Token);
     }
 
-    /// <summary>Gives the loop a moment (real time) to act, then checks it didn't sync.</summary>
-    private async Task AssertNoSync()
+    /// <summary>Waits for the loop to go to sleep, then checks it's until this long from now, and that it didn't sync first.</summary>
+    private async Task AssertNoSyncFor(TimeSpan wait)
     {
-        await Task.Delay(150, Token);
+        await _clock.WaitUntilAsleepUntilAsync(_clock.GetUtcNow() + wait, s_patience, Token);
         Assert.False(_syncs.Reader.TryRead(out SyncTrigger trigger), $"Unexpected sync ({trigger}).");
     }
 
@@ -91,7 +90,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
     public async Task SyncsShortlyAfterStartingNotImmediately()
     {
         _scheduler.Start();
-        await AssertNoSync();
+        await AssertNoSyncFor(s_schedule.StartupDelay);
 
         _clock.Advance(s_schedule.StartupDelay);
 
@@ -125,7 +124,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
         await StartAndSettle();
 
         _clock.Advance(s_schedule.Interval - TimeSpan.FromSeconds(1));
-        await AssertNoSync();
+        await AssertNoSyncFor(TimeSpan.FromSeconds(1));
         _clock.Advance(TimeSpan.FromSeconds(1));
 
         Assert.Equal(SyncTrigger.Interval, await NextSync());
@@ -176,7 +175,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
 
         Assert.Equal(SyncTrigger.Manual, await NextSync());
         await NextCompletion();
-        await AssertNoSync();
+        await AssertNoSyncFor(s_schedule.Interval);
     }
 
     [Fact]
@@ -190,12 +189,12 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
         _clock.Advance(TimeSpan.FromSeconds(2));
         _scheduler.Request(SyncTrigger.LocalChange);
         _clock.Advance(TimeSpan.FromSeconds(2));
-        await AssertNoSync(); // 2 s after the last edit
+        await AssertNoSyncFor(TimeSpan.FromSeconds(1)); // 2 s after the last edit
 
         _clock.Advance(TimeSpan.FromSeconds(1));
         Assert.Equal(SyncTrigger.LocalChange, await NextSync());
         await NextCompletion();
-        await AssertNoSync();
+        await AssertNoSyncFor(s_schedule.Interval);
     }
 
     [Fact]
@@ -208,7 +207,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
 
         _clock.Advance(s_schedule.Interval);
         await waiting.Task.WaitAsync(s_patience, Token);
-        await AssertNoSync();
+        await AssertNoSyncFor(s_schedule.Interval);
 
         _online = true;
         _scheduler.Request(SyncTrigger.NetworkRestored);
@@ -224,7 +223,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
 
         _scheduler.ChangeInterval(TimeSpan.FromMinutes(5));
         _clock.Advance(TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(1));
-        await AssertNoSync();
+        await AssertNoSyncFor(TimeSpan.FromSeconds(1));
         _clock.Advance(TimeSpan.FromSeconds(1));
 
         Assert.Equal(SyncTrigger.Interval, await NextSync());
@@ -255,7 +254,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
         foreach (int minutes in new[] { 1, 2, 4, 8, 15, 15 })
         {
             _clock.Advance(TimeSpan.FromMinutes(minutes) - TimeSpan.FromSeconds(1));
-            await AssertNoSync();
+            await AssertNoSyncFor(TimeSpan.FromSeconds(1));
             _clock.Advance(TimeSpan.FromSeconds(1));
             Assert.Equal(SyncTrigger.Interval, await NextSync());
             await NextCompletion();
@@ -267,7 +266,7 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
         await NextCompletion(); // success resets: the next sync is a full interval away
 
         _clock.Advance(TimeSpan.FromMinutes(1));
-        await AssertNoSync();
+        await AssertNoSyncFor(s_schedule.Interval - TimeSpan.FromMinutes(1));
     }
 
     [Fact]
