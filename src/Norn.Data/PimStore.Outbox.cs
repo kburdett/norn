@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Norn.Core.Ics;
+using Norn.Core.Tasks;
 
 namespace Norn.Data;
 
@@ -135,6 +136,16 @@ public sealed partial class PimStore
         InsertOutbox(transaction, itemId, "create", null, null);
         transaction.Commit();
         return GetItem(itemId);
+    }
+
+    /// <summary>Adds a task under another, in the same list: RELATED-TO only links tasks within one.</summary>
+    /// <exception cref="StoreRefusalException">The parent can't be changed, or has no UID to link to.</exception>
+    public StoredItem CreateSubtask(long parentItemId, string uid, QuickAddResult fields, string localTimeZone, DateTimeOffset now)
+    {
+        StoredItem parent = GetItem(parentItemId);
+        EnsureEditable(parent);
+        if (parent.Uid is not { } parentUid) throw new StoreRefusalException("This task has no ID, so it can't have subtasks.");
+        return RecordLocalCreate(parent.CalendarId, uid, TaskEdits.NewTask(uid, fields, localTimeZone, now, parentUid));
     }
 
     /// <summary>

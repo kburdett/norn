@@ -13,12 +13,15 @@ public sealed partial class TaskRowViewModel : TaskListRow
 
     /// <param name="zone">The user's time zone, which <paramref name="now"/> is in.</param>
     /// <param name="showList">Show which list the task is in (views that mix lists).</param>
-    public TaskRowViewModel(StoredTask task, int depth, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture, bool showList = false)
+    /// <param name="parentTitle">The task it's a subtask of, in views that don't show it under that one.</param>
+    public TaskRowViewModel(StoredTask task, int depth, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture, bool showList = false, string? parentTitle = null)
     {
         ArgumentNullException.ThrowIfNull(task);
         ListName = showList ? task.ListName : "";
         ListBrush = ReadableListBrush(task.ListColor);
         HasListName = showList;
+        ParentTitle = parentTitle ?? "";
+        HasParent = ParentTitle.Length > 0;
         Title = task.ParseError is not null ? $"Couldn't read this task: {task.ParseError}" : task.Summary ?? "(no title)";
         IsCompleted = !task.IsOpen;
         Indent = new Thickness(depth * IndentPerLevel, 0, 0, 0);
@@ -39,7 +42,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
         Categories = task.Categories.Length == 0 ? "" : "%" + task.Categories.Replace("\n", "  %", StringComparison.Ordinal); // as quick add writes them
         HasCategories = Categories.Length > 0;
         HasLocation = task.HasLocation;
-        HasDetails = HasDue || IsRecurring || HasCategories || HasListName || IsNotStarted || HasLocation;
+        HasDetails = HasDue || IsRecurring || HasCategories || HasListName || IsNotStarted || HasLocation || HasParent;
 
         // The priority level: the checkbox's color (none gray, low blue, medium yellow, high red),
         // and marks in the caption, for anyone who can't tell the colors apart.
@@ -89,19 +92,20 @@ public sealed partial class TaskRowViewModel : TaskListRow
             StartText,
             IsRecurring ? "repeats" : "",
             HasLocation ? "has a location" : "",
+            HasParent ? $"part of {ParentTitle}" : "",
             HasListName ? $"in {ListName}" : "",
             task.Categories.Replace("\n", ", ", StringComparison.Ordinal),
             IsCompletedEarly ? "ended early by another app" : "",
             SyncNote,
         }.Where(part => part.Length > 0));
         _look = new Look(Title, IsCompleted, depth, DueText, dueBrush, IsNotStarted, StartText, IsRecurring, Categories,
-            HasLocation, ListName, task.ListColor, level, IsCompletedEarly, CanToggle, CheckBoxTip, SyncNote);
+            HasLocation, ListName, ParentTitle, task.ListColor, level, IsCompletedEarly, CanToggle, CheckBoxTip, SyncNote);
     }
 
     /// <summary>Everything the row shows; brushes by their resource name, the list's color as stored.</summary>
     private readonly record struct Look(
         string Title, bool IsCompleted, int Depth, string DueText, string DueBrush, bool IsNotStarted, string StartText,
-        bool IsRecurring, string Categories, bool HasLocation, string ListName, string? ListColor, int PriorityLevel,
+        bool IsRecurring, string Categories, bool HasLocation, string ListName, string ParentTitle, string? ListColor, int PriorityLevel,
         bool IsCompletedEarly, bool CanToggle, string CheckBoxTip, string SyncNote);
 
     private readonly Look _look;
@@ -136,6 +140,13 @@ public sealed partial class TaskRowViewModel : TaskListRow
     public string ListName { get; }
 
     public bool HasListName { get; }
+
+    /// <summary>The task this is a subtask of; empty if it isn't one, or the view shows it already.</summary>
+    public string ParentTitle { get; }
+
+    public bool HasParent { get; }
+
+    public string ParentTip => $"Part of “{ParentTitle}”";
 
     /// <summary>The list's color for its name, adjusted to stay readable on this theme's background.</summary>
     public Brush ListBrush { get; }

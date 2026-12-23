@@ -1,5 +1,7 @@
+using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Norn.Core.Tasks;
 
 namespace Norn.App.ViewModels;
 
@@ -50,14 +52,37 @@ public sealed class CompletedHeaderRow(int count, int deletable, bool isExpanded
     public override string ToString() => $"{Title}, {(IsExpanded ? "expanded" : "collapsed")}";
 }
 
-/// <summary>Picks the task row or the completed header template.</summary>
+/// <summary>A heading over the tasks due at about the same time, in a long list ("Overdue", "Tomorrow", …). It can't be selected.</summary>
+public sealed class DateHeaderRow(DateGroup group, int count) : TaskListRow
+{
+    public string Title { get; } = DateGroups.Name(group);
+
+    public string CountText { get; } = count.ToString(CultureInfo.CurrentCulture);
+
+    /// <summary>Below the completed header's, and item ids are positive.</summary>
+    public override long Key => -10 - (long)group;
+
+    public override bool LooksLike(TaskListRow other) => other is DateHeaderRow h && h.Key == Key && h.CountText == CountText;
+
+    /// <summary>What screen readers announce for the row.</summary>
+    public override string ToString() => $"{Title}, {Phrases.Count(count, "task")}";
+}
+
+/// <summary>Picks the task row or a header's template.</summary>
 public sealed partial class TaskRowTemplateSelector : DataTemplateSelector
 {
     public DataTemplate? TaskTemplate { get; set; }
 
     public DataTemplate? HeaderTemplate { get; set; }
 
-    protected override DataTemplate? SelectTemplateCore(object item) => item is CompletedHeaderRow ? HeaderTemplate : TaskTemplate;
+    public DataTemplate? DateHeaderTemplate { get; set; }
+
+    protected override DataTemplate? SelectTemplateCore(object item) => item switch
+    {
+        CompletedHeaderRow => HeaderTemplate,
+        DateHeaderRow => DateHeaderTemplate,
+        _ => TaskTemplate,
+    };
 
     protected override DataTemplate? SelectTemplateCore(object item, DependencyObject container) => SelectTemplateCore(item);
 }

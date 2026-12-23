@@ -296,6 +296,8 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 ### Task views (v1)
 
 - **List:** a ListView with checkbox, title, due date, priority color and category chips. Subtasks are indented and collapsible.
+- **Date headings** (Dec 23, 2026; `DateGroups`, `DateHeaderRow`). Upcoming, Started and All are grouped: Overdue, Today, Tomorrow, Next 7 days, Later and No date, each with its count; empty groups are left out. "Next 7 days" ends where Upcoming does. It isn't "This week", which would be empty on a Saturday and depend on the first day of the week. A task with a time counts as overdue once that time has passed, as in the Overdue list. Headings can't be selected, and the arrow keys pass over them.
+- **Subtasks in mixed views** (smart lists, categories, search) name their parent in the caption ("↳ Plan spring trip"), since it may be far away or not shown.
 - **Quick add:** an always-visible input at the top that parses Todoist-style syntax ("Pay water bill fri #Household %Errands p2").
 - **Detail pane:** opens on the right, with description, dates, recurrence editor, reminders, subtasks and category.
 - **Keyboard:** Ctrl+N new task, Space to complete, Ctrl+F search, Ctrl+1–9 to switch lists, Ctrl+K command palette (optional).
@@ -358,6 +360,10 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 
 - **Opening.** Selecting a task opens the pane on the right; Esc or the close button hides it. Switching to a view that doesn't show the task closes it too, saving anything still being typed.
 - **In a small window** the pane goes over the list; see "Window sizes".
+- **Order** (Dec 23, 2026). The title is the heading, without a label; its box shows on hover and focus. Then the parent, list, due and repeat, reminders, priority, categories, subtasks and notes. Start and location, used less often, come last.
+- **Parent and subtasks** (Dec 23, 2026; `MainViewModel.Subtasks`, `PimStore.CreateSubtask`). A subtask shows "Part of “Plan spring trip”", which opens the parent. A task lists its own subtasks, done ones too, each with its checkbox; its name opens it, and that's how deeper levels are reached.
+  - **Adding:** the box under them reads dates, priority, categories and the rest as quick add does, with the same preview. Enter adds the task and keeps the focus for the next one. It goes in its parent's list, so `#List` stays in the title.
+  - **Not built:** making an existing task a subtask, or taking it out.
 - **Resizing.** Drag the grip on the pane's left edge, or focus it and use Left and Right (Home and End for the smallest and largest). The pane is at least 320 px wide and leaves the task list at least 360 px; its width is remembered.
 - **Saving.** Each field saves when it's committed (focus leaves it, or Enter) and only if it changed. The edit is applied to the task's current text, so it never overwrites fields a sync changed meanwhile. Saves don't move keyboard focus.
 - **Dates.** Start and due each have a day and an optional time, one compact row each: a button showing the value ("Tue, Dec 8, 1:00 PM", or "None") opens a calendar with a time picker, "No time" and "No … date". Calendars start the week on the day Windows is set to (`GlobalizationPreferences.WeekStartsOn`).
@@ -379,7 +385,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
   - **Links found in plain text:** web addresses, email addresses (mailto), phone numbers (tel; North American or `+` international) and US-style street addresses, which open a search in the map chosen in settings. Clicking an address sends it to that map's website.
   - **Safety:** notes are untrusted (they come from the server and other apps). Only `http`, `https`, `mailto` and `tel` links are clickable, never `file:`, `javascript:` or custom protocols, and HTML is shown as text.
   - **Switching windows** while editing saves the notes but keeps the box open.
-- **Shown but not editable yet:** the repeat rule, described in words ("Every month on the 2nd Tue · until 12/31/2026"). The recurrence editor is a later slice. (Reminders became editable in M4; see "Reminders".)
+- **Shown but not editable yet:** the repeat rule, described in words ("Every month on the 2nd Tue · until 12/31/2026"). The pane says "Can't be changed in Norn yet" beside it. The recurrence editor is a later slice. (Reminders became editable in M4; see "Reminders".)
 
 ### Background, reminders and Windows integration
 

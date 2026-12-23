@@ -106,6 +106,16 @@ public sealed partial class AccountsService : IAsyncDisposable
             return uid;
         });
 
+    /// <summary>Adds a task under another, in its list (saved locally; the next sync uploads it).</summary>
+    /// <returns>The new task's UID (for undo).</returns>
+    public Task<string> AddSubtaskAsync(long parentItemId, QuickAddResult fields, string localTimeZone) =>
+        _writer.RunAsync(s =>
+        {
+            string uid = Guid.NewGuid().ToString("D");
+            s.CreateSubtask(parentItemId, uid, fields, localTimeZone, _clock.GetLocalNow());
+            return uid;
+        });
+
     // ---- Undo (design: "Undo") ----
 
     /// <summary>Writes earlier versions back, as normal edits.</summary>

@@ -31,7 +31,8 @@ public static class TaskEdits
     /// <paramref name="localTimeZone"/> (an IANA ID) with its VTIMEZONE; a repeat rule needs a
     /// start date (RFC 5545), which <see cref="QuickAdd"/> supplies.
     /// </summary>
-    public static string NewTask(string uid, QuickAddResult fields, string localTimeZone, DateTimeOffset now)
+    /// <param name="parentUid">Makes it a subtask of that task, which has to be in the same list.</param>
+    public static string NewTask(string uid, QuickAddResult fields, string localTimeZone, DateTimeOffset now, string? parentUid = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(uid);
         ArgumentNullException.ThrowIfNull(fields);
@@ -44,6 +45,12 @@ public static class TaskEdits
         if (fields.RepeatFromCompletion) todo.Properties.Add(new CalendarProperty(TaskRecurrence.RepeatFromProperty, "COMPLETION"));
         if (fields.Priority is { } priority) todo.Priority = priority;
         AddCategories(todo, fields.Categories);
+        if (parentUid is not null)
+        {
+            CalendarProperty parent = new("RELATED-TO", parentUid);
+            parent.AddParameter("RELTYPE", "PARENT"); // the default, but Tasks.org writes it out
+            todo.Properties.Add(parent);
+        }
         foreach (TaskAlarm reminder in QuickReminders(fields, localTimeZone, now)) todo.Alarms.Add(NewAlarm(reminder, fields.Title));
         calendar.Todos.Add(todo);
         return IcsCodec.Serialize(calendar);
