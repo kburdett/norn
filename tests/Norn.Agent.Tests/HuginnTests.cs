@@ -71,8 +71,7 @@ public sealed class HuginnTests
         await stop.WaitAsync(s_failAfter, TestContext.Current.CancellationToken);
         Assert.Equal(0, context.Posts);
         Assert.Contains("Huginn stopped", log.Messages);
-        await Assert.ThrowsAnyAsync<Exception>(() => call.WaitAsync(s_failAfter, TestContext.Current.CancellationToken));
-        Assert.Single(session.Store.FindItemsByUid("milk"));
+        await AssertEndedWithoutDeletingAsync(session, call);
     }
 
     [Fact]
@@ -92,7 +91,7 @@ public sealed class HuginnTests
         Assert.Contains("Huginn is stopping with agent sessions still running: 1", log.Messages);
 
         answer.SetResult(false);
-        await Assert.ThrowsAnyAsync<Exception>(() => call.WaitAsync(s_failAfter, TestContext.Current.CancellationToken));
+        await AssertEndedWithoutDeletingAsync(session, call);
     }
 
     [Fact]
@@ -113,7 +112,7 @@ public sealed class HuginnTests
 
         answer.SetResult(false);
         await stop.WaitAsync(s_failAfter, TestContext.Current.CancellationToken);
-        await Assert.ThrowsAnyAsync<Exception>(() => call.WaitAsync(s_failAfter, TestContext.Current.CancellationToken));
+        await AssertEndedWithoutDeletingAsync(session, call);
 
         // The late stop closed its own store and sessions, not the new run's.
         Assert.True(session.Huginn.IsRunning);
@@ -155,7 +154,7 @@ public sealed class HuginnTests
         await Task.WhenAll(first, second).WaitAsync(s_failAfter, TestContext.Current.CancellationToken);
         Assert.False(session.Huginn.IsRunning);
         Assert.Single(log.Messages, m => m == "Huginn stopped");
-        await Assert.ThrowsAnyAsync<Exception>(() => call.WaitAsync(s_failAfter, TestContext.Current.CancellationToken));
+        await AssertEndedWithoutDeletingAsync(session, call);
     }
 
     [Fact]
@@ -177,8 +176,16 @@ public sealed class HuginnTests
         await pipe.ConnectAsync(TestContext.Current.CancellationToken);
         await session.Huginn.StopAsync().WaitAsync(s_failAfter, TestContext.Current.CancellationToken);
 
-        // The end of the stream: Huginn closed its side.
-        int read = await pipe.ReadAsync(new byte[1], TestContext.Current.CancellationToken).AsTask().WaitAsync(s_failAfter, TestContext.Current.CancellationToken);
+        // Huginn closed its side: the end of the stream, or on Linux (where a pipe is a socket) perhaps a reset.
+        int read;
+        try
+        {
+            read = await pipe.ReadAsync(new byte[1], TestContext.Current.CancellationToken).AsTask().WaitAsync(s_failAfter, TestContext.Current.CancellationToken);
+        }
+        catch (IOException) when (!OperatingSystem.IsWindows())
+        {
+            read = 0;
+        }
         Assert.Equal(0, read);
         await session.Client.Completion.WaitAsync(s_failAfter, TestContext.Current.CancellationToken);
     }
@@ -186,6 +193,7 @@ public sealed class HuginnTests
     [Fact]
     public async Task GivesUpWhenThePipesNameIsTaken()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows refuses a pipe name that's in use this way, and Norn only runs there.");
         CapturingLogger log = new();
         await using HuginnSession session = await HuginnSession.StartAsync(logger: log);
         await session.Huginn.StopAsync().WaitAsync(s_failAfter, TestContext.Current.CancellationToken);
@@ -203,6 +211,18 @@ public sealed class HuginnTests
         Assert.True(session.Huginn.IsRunning);
         await using McpClient again = await HuginnSession.ConnectAsync(session.PipeName);
         await AssertReadsAsync(again);
+    }
+
+    /// <summary>
+    /// A delete that a stop interrupted: its caller is told something, and the task is still there.
+    /// Whether that's a refusal or a broken connection depends on which gets to the pipe first.
+    /// </summary>
+    private static async Task AssertEndedWithoutDeletingAsync(HuginnSession session, Task<CallToolResult> call)
+    {
+        Task ended = await Task.WhenAny(call, Task.Delay(s_failAfter, TestContext.Current.CancellationToken));
+        Assert.Same(call, ended);
+        _ = call.Exception; // seen: a broken connection is one of the right answers
+        Assert.Single(session.Store.FindItemsByUid("milk"));
     }
 
     /// <summary>A tool call that needs the run's store, not only its pipe.</summary>

@@ -392,7 +392,9 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
         TaskCompletionSource running = new();
         _behaviour = async (_, ct) =>
         {
-            using CancellationTokenRegistration registration = ct.Register(() => throw error);
+            // Never unregistered: cancelling ends the delay first, and leaving this method would
+            // otherwise race to take the callback away before it's called.
+            ct.Register(() => throw error);
             running.SetResult();
             await Task.Delay(Timeout.Infinite, ct);
             return true;
