@@ -12,18 +12,18 @@
   <ItemGroup Label="Text">
     <!-- Markdown in task notes (BSD-2-Clause). Parsed in Norn.Core into a plain model; the app
          renders that, so no Markdig types reach the UI. -->
-    <PackageVersion Include="Markdig" Version="1.6.0" />
+    <PackageVersion Include="Markdig" Version="1.8.0" />
   </ItemGroup>
 
   <ItemGroup Label="Storage">
-    <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup Label="Diagnostics">
     <!-- Logging: rolling files (Norn's own small provider) and the EventSource provider, for a live
          trace tool. Both are Native AOT-safe; EventSourceSupport is switched on in Norn.App. -->
-    <PackageVersion Include="Microsoft.Extensions.Logging" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.Logging.EventSource" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.EventSource" Version="11.0.1" />
     <!-- Build-time only: enforces Norn.App's BannedSymbols.txt. -->
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
   </ItemGroup>
@@ -31,7 +31,7 @@
   <ItemGroup Label="Analyzers">
     <!-- Build-time only, on every project (Directory.Build.props). -->
     <PackageVersion Include="Roslynator.Analyzers" Version="5.1.0" />
-    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.359" />
+    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.362" />
   </ItemGroup>
 
   <ItemGroup Label="Huginn">
@@ -40,15 +40,15 @@
   </ItemGroup>
 
   <ItemGroup Label="UI">
-    <PackageVersion Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
   </ItemGroup>
 
   <ItemGroup Label="Test">
     <!-- xUnit v3 on Microsoft Testing Platform v2. The .aot package runs the same tests under
          Native AOT (tests/Norn.Tests.Aot). Keep both on the same version. -->
-    <PackageVersion Include="xunit.v3" Version="4.0.3" />
-    <PackageVersion Include="xunit.v3.aot" Version="4.0.3" />
-    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.1" />
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
+    <PackageVersion Include="xunit.v3.aot" Version="4.0.4" />
+    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.1.0" />
   </ItemGroup>
 </Project>
