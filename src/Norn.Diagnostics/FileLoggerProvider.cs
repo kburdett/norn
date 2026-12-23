@@ -36,7 +36,8 @@ public sealed class FileLoggerProvider : ILoggerProvider
     private readonly long _maxBytes;
     private readonly TimeSpan _keepFor;
     private readonly Channel<string> _queue = Channel.CreateBounded<string>(
-        new BoundedChannelOptions(QueueCapacity) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
+        // Wait, so that TryWrite says when the queue is full (it never waits); with DropWrite it claims success.
+        new BoundedChannelOptions(QueueCapacity) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
     private readonly Task _writing;
     private long _dropped;
     private volatile bool _stopped;

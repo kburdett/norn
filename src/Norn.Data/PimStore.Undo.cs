@@ -93,10 +93,12 @@ public sealed partial class PimStore
             if (pending.source == snapshot.CalendarId && !pending.uploaded && pending.sourceHref is { } oldHref)
             {
                 using SqliteTransaction transaction = _connection.BeginTransaction();
+                // Nothing was uploaded, so any conflict was about the new address, which no longer matters.
                 Execute(transaction, """
-                    UPDATE outbox SET op = 'update', source_collection_id = NULL, source_href = NULL, uploaded = 0 WHERE item_id = $id
+                    UPDATE outbox SET op = 'update', source_collection_id = NULL, source_href = NULL, uploaded = 0,
+                        conflict_etag = NULL, conflict_ics = NULL, last_error = NULL, attempts = 0, next_attempt_at = NULL WHERE item_id = $id
                     """, ("$id", snapshot.ItemId));
-                Execute(transaction, "UPDATE items SET collection_id = $list, href = $href WHERE id = $id",
+                Execute(transaction, "UPDATE items SET collection_id = $list, href = $href, local_state = 'dirty' WHERE id = $id",
                     ("$list", snapshot.CalendarId), ("$href", oldHref), ("$id", snapshot.ItemId));
                 transaction.Commit();
             }

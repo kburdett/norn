@@ -182,6 +182,39 @@ public sealed class FileLoggerProviderTests : IDisposable
     }
 
     [Fact]
+    public void SaysHowManyLinesWereDroppedWhenTheDiskFallsBehind()
+    {
+        const int Extra = 500;
+        using ManualResetEventSlim diskIsBack = new();
+        using (FileLoggerProvider provider = new(_folder, new StuckWriterClock(diskIsBack)))
+        {
+            ILogger logger = provider.CreateLogger("Norn");
+            for (int i = 0; i < FileLoggerProvider.QueueCapacity + Extra; i++) logger.LogInformation("Line {Number}", i);
+            diskIsBack.Set();
+        }
+
+        string[] lines = File.ReadAllLines(Path.Combine(_folder, "norn-20261220.log"));
+        int written = lines.Count(l => l.Contains(": Line ", StringComparison.Ordinal));
+        int dropped = FileLoggerProvider.QueueCapacity + Extra - written;
+        Assert.InRange(dropped, Extra - 1, Extra); // the writer may have taken one line off the queue
+        Assert.Contains(lines, l => l.EndsWith($"WRN Norn.Diagnostics: {dropped} log line(s) dropped: logging fell behind", StringComparison.Ordinal));
+    }
+
+    /// <summary>Holds up the writing task, which asks the time to pick its file, but not the thread that logs.</summary>
+    private sealed class StuckWriterClock(ManualResetEventSlim release) : TimeProvider
+    {
+        private readonly int _logging = Environment.CurrentManagedThreadId;
+
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            if (Environment.CurrentManagedThreadId != _logging) release.Wait(TimeSpan.FromSeconds(10));
+            return new DateTimeOffset(2026, 12, 20, 9, 30, 0, TimeSpan.Zero);
+        }
+    }
+
+    [Fact]
     public void ScopesAreIgnored()
     {
         using FileLoggerProvider provider = NewProvider();

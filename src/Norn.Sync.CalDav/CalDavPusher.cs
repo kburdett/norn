@@ -161,7 +161,7 @@ public static class CalDavPusher
         Uri target = new(calendarUrl, entry.Href);
         if (!move.Uploaded)
         {
-            DavResult put = await client.PutAsync(target, entry.RawIcs, ifMatch: null, cancellationToken).ConfigureAwait(false);
+            DavResult put = await client.PutAsync(target, entry.RawIcs, move.ReplaceETag, cancellationToken).ConfigureAwait(false);
             if (put.StatusCode == HttpStatusCode.PreconditionFailed)
                 return await ConflictAsync(client, store, calendarUrl, entry, target, "a task already exists at the new address", cancellationToken).ConfigureAwait(false);
             if (!IsSuccess(put.StatusCode)) return Outcome.Failed(Describe(put, "uploading to the new list"));
