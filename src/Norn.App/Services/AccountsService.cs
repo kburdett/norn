@@ -32,8 +32,8 @@ public sealed record SyncSummary(IReadOnlyList<AccountSyncReport> Accounts, IRea
     /// <summary>Edits merged with the server's changes where both changed a field: the local values were kept aside.</summary>
     public int KeptAside => Accounts.SelectMany(a => a.Lists).Sum(l => l.Push?.KeptAside ?? 0);
 
-    /// <summary>Tasks added, updated, deleted or pushed: zero means the UI has nothing new to show.</summary>
-    public int Changes => Accounts.SelectMany(a => a.Lists).Sum(l =>
+    /// <summary>Tasks added, updated, deleted or pushed, and lists removed: zero means the UI has nothing new to show.</summary>
+    public int Changes => Accounts.Sum(a => a.ListsRemoved) + Accounts.SelectMany(a => a.Lists).Sum(l =>
         (l.Pull is { Applied: var p } ? p.Added + p.Updated + p.Deleted : 0) + (l.Push?.Pushed ?? 0) + (l.Push?.Conflicts ?? 0));
 
     public bool Succeeded => Errors.Count == 0 && Accounts.All(a => a.Failures == 0);
@@ -218,17 +218,33 @@ public sealed partial class AccountsService : IAsyncDisposable
         });
 
     /// <summary>Removes an account, everything Norn holds for it, and its saved password.</summary>
-    public Task RemoveAccountAsync(long accountId) =>
+    /// <returns>False if the account is gone but Credential Manager still has its password.</returns>
+    public Task<bool> RemoveAccountAsync(long accountId) =>
         RunForAccountsAsync(async () =>
         {
-            await _writer.RunAsync(s =>
+            (string? reference, string? userName) = await _writer.RunAsync(s =>
             {
-                StoredAccount? account = s.GetAccounts().FirstOrDefault(a => a.Id == accountId);
-                string? reference = s.DeleteAccount(accountId);
-                if (reference is not null && account is not null) _credentials.Delete(reference, account.UserName);
+                string? user = s.GetAccounts().FirstOrDefault(a => a.Id == accountId)?.UserName;
+                return (s.DeleteAccount(accountId), user);
             }).ConfigureAwait(false);
             _log.AccountRemoved(accountId);
+            return reference is null || userName is null || TryDeletePassword(accountId, reference, userName);
         });
+
+    /// <summary>Deletes a password that's no longer used. Failing is logged and no more: what it was for is already done.</summary>
+    private bool TryDeletePassword(long accountId, string reference, string userName)
+    {
+        try
+        {
+            _credentials.Delete(reference, userName);
+            return true;
+        }
+        catch (CredentialStoreException ex)
+        {
+            _log.PasswordLeftBehind(accountId, ex);
+            return false;
+        }
+    }
 
     /// <summary>
     /// "Test connection": signs in with the details as typed (a blank password means the saved one)
@@ -266,12 +282,12 @@ public sealed partial class AccountsService : IAsyncDisposable
                 if ((userChanged || passwordChanged) && newPassword is not null)
                 {
                     string reference = account.CredentialReference ?? CalDavAccounts.CredentialReference(account.ServerUrl);
-                    _credentials.Save(reference, userName, newPassword);
-                    if (userChanged && account.CredentialReference is not null) _credentials.Delete(account.CredentialReference, account.UserName);
                     s.SetCredentialReference(accountId, reference);
+                    _credentials.Save(reference, userName, newPassword); // last: if it fails, the account stays as it was
                 }
             }).ConfigureAwait(false);
             _log.AccountUpdated(accountId, userChanged, passwordChanged);
+            if (userChanged && account.CredentialReference is { } old) TryDeletePassword(accountId, old, account.UserName);
         });
 
     private async Task<ConnectionCheck> CheckAsync(long accountId, string userName, string? password)
@@ -309,6 +325,7 @@ public sealed partial class AccountsService : IAsyncDisposable
                 using CalDavClient client = CalDavAccounts.Connect(account, _credentials, Handler(account.UserName));
                 AccountSyncReport report = await CalDavAccounts.SyncAsync(client, _writer, account, options, _clock, cancellationToken).ConfigureAwait(false);
                 reports.Add(report);
+                if (report.ListsRemoved > 0) _log.ListsRemoved(account.Id, report.ListsRemoved);
                 if (report.NeedsSignIn) signIn.Add(new SignInProblem(account.Id, account.DisplayName, MissingPassword: false));
             }
             catch (Exception ex) when (ex is CalDavException or CredentialStoreException)

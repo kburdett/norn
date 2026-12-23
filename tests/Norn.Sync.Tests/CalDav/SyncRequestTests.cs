@@ -148,16 +148,16 @@ public sealed class SyncRequestTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task AListDeletedOnTheServerIsReportedAndTheOthersCarryOn()
+    public async Task AListDeletedOnTheServerIsRemovedAndTheOthersCarryOn()
     {
         await Sync(s_startup);
-        _server.Lists.Remove(FakeCalendar.OtherPath);
+        _server.DeleteList(FakeCalendar.OtherPath);
         _server.Put("a", "A edited");
 
         AccountSyncReport report = await CalDavAccounts.SyncAsync(_client, _writer, _account, s_interval, cancellationToken: Token);
 
-        Assert.NotNull(report.Lists.Single(l => l.Name == "Other").Error);
-        Assert.Null(report.Lists.Single(l => l.Name == "Tasks").Error);
+        Assert.Equal((1, 0), (report.ListsRemoved, report.Failures));
+        Assert.Equal(["Tasks"], report.Lists.Select(l => l.Name));
         Assert.Contains("A edited", Summaries);
     }
 

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.Data.Sqlite;
 using Norn.Data;
 using Norn.Sync.CalDav;
@@ -28,16 +29,7 @@ internal static class Uninstaller
 
     private static void Delete(string database, Func<ICredentialStore> openCredentials)
     {
-        if (File.Exists(database))
-        {
-            ICredentialStore credentials = openCredentials();
-            using (PimStore store = PimStore.Open(database))
-            {
-                foreach (StoredAccount account in store.GetAccounts())
-                    credentials.Delete(account.CredentialReference ?? CalDavAccounts.CredentialReference(account.ServerUrl), account.UserName);
-            }
-            SqliteConnection.ClearAllPools();
-        }
+        if (File.Exists(database)) DeletePasswords(database, openCredentials);
 
         // Only Norn's own files, then the folder if that leaves it empty: NORN_DB can point anywhere.
         string folder = Path.GetDirectoryName(database)!;
@@ -48,6 +40,43 @@ internal static class Uninstaller
         {
             if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
         });
+    }
+
+    /// <summary>Deletes what passwords it can: neither a damaged database nor Credential Manager stops the files going.</summary>
+    private static void DeletePasswords(string database, Func<ICredentialStore> openCredentials)
+    {
+        ICredentialStore? credentials = null;
+        foreach (StoredAccount account in ReadAccounts(database))
+        {
+            try
+            {
+                credentials ??= openCredentials();
+                credentials.Delete(account.CredentialReference ?? CalDavAccounts.CredentialReference(account.ServerUrl), account.UserName);
+            }
+            catch (Exception e) when (e is CredentialStoreException or COMException)
+            {
+                // Left behind; the others can still go.
+            }
+        }
+    }
+
+    private static IReadOnlyList<StoredAccount> ReadAccounts(string database)
+    {
+        try
+        {
+            using PimStore store = PimStore.Open(database);
+            return store.GetAccounts();
+        }
+#pragma warning disable CA1031 // Whatever is wrong with it, it's about to be deleted.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return []; // so there's no telling which passwords are Norn's
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+        }
     }
 
     private static void TryDelete(Action delete)

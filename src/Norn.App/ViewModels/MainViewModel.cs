@@ -124,11 +124,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             && !_shown.Tasks.Any(t => t.NeedsDoing && (Changed(Due(t)) || Changed(Start(t))))) return;
 
         LoadAsync().Forget();
-        if (moved && Detail is { } pane)
-        {
-            Detail = null; // its times are in the old zone
-            OpenDetail(pane.ItemId);
-        }
+        if (moved) RenewDetail(); // its times are in the old zone
 
         bool Changed(TaskMoment? moment) => moment?.ChangedBetween(before, now) == true;
     }
@@ -288,6 +284,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 ? "This account has no task lists yet."
                 : "Norn keeps your tasks from Nextcloud, or any CalDAV server, on this PC. View and change them here, even offline, and they sync both ways. Add an account to start.";
         }
+        // The list shown may be gone from the server.
+        CurrentView = StillThere(CurrentView);
+        _viewBeforeSearch = StillThere(_viewBeforeSearch);
         // The pane's task may have been deleted on the server by the sync that caused this reload.
         if (Detail is { } shown && _store.GetTaskDetail(shown.ItemId) is null) Detail = null;
         OnPropertyChanged(nameof(CanQuickAdd));
@@ -300,6 +299,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         if (fresh.Settings is { } settings) Settings?.Refresh(settings);
         ListsChanged?.Invoke(this, EventArgs.Empty); // the window shows the current view again
     }
+
+    /// <summary>The view, or Today if it's of a list Norn no longer has.</summary>
+    private TaskView? StillThere(TaskView? view) =>
+        view is TaskView.List(var id) && Lists.All(l => l.Id != id) ? new TaskView.Smart(SmartList.Today) : view;
 
     // ---- Settings ----
 
@@ -348,9 +351,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     /// <summary>Removes an account, its lists and tasks from Norn, and its saved password.</summary>
     public async Task RemoveAccountAsync(long accountId, string name)
     {
+        bool isPasswordGone;
         try
         {
-            await Accounts.RemoveAccountAsync(accountId);
+            isPasswordGone = await Accounts.RemoveAccountAsync(accountId);
         }
         catch (Exception ex) when (IsEditFailure(ex))
         {
@@ -364,7 +368,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         CurrentView = null;
         await LoadAsync();
         if (_detached) return;
-        ShowStatus(NoticeSeverity.Informational, "Account removed", $"{name} was removed from Norn. Nothing on the server was changed.");
+        if (isPasswordGone)
+        {
+            ShowStatus(NoticeSeverity.Informational, "Account removed", $"{name} was removed from Norn. Nothing on the server was changed.");
+            return;
+        }
+        ShowStatus(NoticeSeverity.Warning, "Account removed, but not its password",
+            $"{name} was removed from Norn, but Windows couldn't delete its saved password. You can delete it in Credential Manager, under Web Credentials.");
     }
 
     /// <summary>An account's details were changed: show its new name, and sync with the new sign-in.</summary>

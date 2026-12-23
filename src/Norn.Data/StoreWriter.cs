@@ -3,9 +3,10 @@ namespace Norn.Data;
 /// <summary>
 /// The app's writer connection to <c>pim.db</c>, shared by the user's edits, agents and sync. Each
 /// operation has the store to itself and runs on the thread pool, so callers (the UI thread
-/// included) wait only for other database work. Sync takes a turn per step and never holds one
-/// during a request, so an edit doesn't wait for the network; an item may therefore change while
-/// it's being uploaded, which <see cref="PimStore"/>'s Complete methods allow for.
+/// included) wait only for other database work. It's one transaction: saved whole or, if it throws,
+/// not at all. Sync takes a turn per step and never holds one during a request, so an edit doesn't
+/// wait for the network; an item may therefore change while it's being uploaded, which
+/// <see cref="PimStore"/>'s Complete methods allow for.
 /// </summary>
 /// <param name="store">The store to write to; the writer owns it from now on.</param>
 public sealed class StoreWriter(PimStore store) : IAsyncDisposable
@@ -25,7 +26,7 @@ public sealed class StoreWriter(PimStore store) : IAsyncDisposable
         {
             ObjectDisposedException.ThrowIf(_closed, this);
             // Not cancellable once started: a write is finished or never begun.
-            return await Task.Run(() => operation(store), CancellationToken.None).ConfigureAwait(false);
+            return await Task.Run(() => store.AllOrNothing(() => operation(store)), CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {

@@ -123,7 +123,7 @@ public sealed partial class PimStore
         StoredCalendar calendar = GetCalendarById(calendarId);
         EnsureWritable(calendar);
         List<long> ids = new();
-        using (SqliteTransaction transaction = _connection.BeginTransaction())
+        using (StoreTransaction transaction = BeginTransaction())
         {
             foreach ((string uid, string rawIcs) in tasks)
             {
@@ -134,7 +134,7 @@ public sealed partial class PimStore
                     VALUES ($collection, $href, NULL, $uid, $component, $raw, 'new')
                     RETURNING id
                     """, ("$collection", calendarId), ("$href", href), ("$uid", parsed.Uid), ("$component", parsed.Component), ("$raw", rawIcs));
-                insert.Transaction = transaction;
+                insert.Transaction = transaction.Sqlite;
                 long itemId = (long)insert.ExecuteScalar()!;
                 WriteTask(transaction, itemId, parsed.Task);
                 InsertOutbox(transaction, itemId, "create", null, null);
@@ -174,7 +174,7 @@ public sealed partial class PimStore
             prepared.Add((item, newRawIcs, IcsItemParser.Parse(newRawIcs), PendingOperation(itemId)));
         }
 
-        using SqliteTransaction transaction = _connection.BeginTransaction();
+        using StoreTransaction transaction = BeginTransaction();
         foreach ((StoredItem item, string raw, ParsedItem parsed, string? pending) in prepared)
         {
             if (pending is null)
@@ -332,26 +332,30 @@ public sealed partial class PimStore
 
     /// <summary>
     /// Deletes a task and its subtasks (as Tasks.org does), locally; the push deletes them on the
-    /// server. Subtasks go first, so a failure part-way never leaves orphans.
+    /// server. All of them, or none if any can't be deleted.
     /// </summary>
     public void DeleteTask(long itemId)
     {
+        using StoreTransaction transaction = BeginTransaction();
         StoredItem item = GetItem(itemId);
         List<StoredItem> subtasks = item.Uid is null ? [] : Descendants(item.CalendarId, item.Uid, completedOnly: false);
         foreach (StoredItem sub in Enumerable.Reverse(subtasks)) RecordLocalDelete(sub.Id);
         RecordLocalDelete(itemId);
+        transaction.Commit();
     }
 
     /// <summary>
-    /// Moves a task and its subtasks to another list of the same account. They move together
-    /// because a subtask's link to its parent (RELATED-TO) only works within one list.
+    /// Moves a task and its subtasks to another list of the same account. They move together, or
+    /// not at all, because a subtask's link to its parent (RELATED-TO) only works within one list.
     /// </summary>
     public void MoveTask(long itemId, long targetCalendarId)
     {
+        using StoreTransaction transaction = BeginTransaction();
         StoredItem item = GetItem(itemId);
         List<StoredItem> subtasks = item.Uid is null ? [] : Descendants(item.CalendarId, item.Uid, completedOnly: false);
         RecordLocalMove(itemId, targetCalendarId);
         foreach (StoredItem sub in subtasks) RecordLocalMove(sub.Id, targetCalendarId);
+        transaction.Commit();
     }
 
     /// <summary>
@@ -365,7 +369,7 @@ public sealed partial class PimStore
         EnsureEditable(item);
 
         string? pending = PendingOperation(itemId);
-        using SqliteTransaction transaction = _connection.BeginTransaction();
+        using StoreTransaction transaction = BeginTransaction();
         switch (pending)
         {
             case "create":
@@ -402,7 +406,7 @@ public sealed partial class PimStore
 
         string newHref = target.Href.TrimEnd('/') + "/" + item.Href[(item.Href.LastIndexOf('/') + 1)..];
         string? pending = PendingOperation(itemId);
-        using SqliteTransaction transaction = _connection.BeginTransaction();
+        using StoreTransaction transaction = BeginTransaction();
         switch (pending)
         {
             case "create":
@@ -478,9 +482,11 @@ public sealed partial class PimStore
     /// <summary>"Use mine": puts the kept local values back for the fields the merge gave to the server.</summary>
     public void ApplyConflictCopy(long itemId, DateTimeOffset now)
     {
+        using StoreTransaction transaction = BeginTransaction();
         ConflictCopy copy = GetConflictCopy(itemId) ?? throw new StoreRefusalException("This task has no conflict copy.");
         RecordLocalEdit(itemId, TaskMerge.ApplyLocal(GetItem(itemId).RawIcs, copy.LocalIcs, copy.Fields, now));
         DiscardConflictCopy(itemId);
+        transaction.Commit();
     }
 
     /// <summary>"Discard": keeps the merged version and forgets the local values.</summary>
@@ -513,7 +519,7 @@ public sealed partial class PimStore
         }
         bool serverGone = conflictIcs is null;
 
-        using SqliteTransaction transaction = _connection.BeginTransaction();
+        using StoreTransaction transaction = BeginTransaction();
         if (keepMine)
         {
             switch (op)
@@ -576,7 +582,7 @@ public sealed partial class PimStore
     }
 
     /// <summary>Points the pending change at the server's current version, so the next push is accepted.</summary>
-    private void Rebase(SqliteTransaction transaction, long itemId, string? etag, string? ics, string state)
+    private void Rebase(StoreTransaction transaction, long itemId, string? etag, string? ics, string state)
     {
         Execute(transaction, """
             UPDATE outbox SET base_etag = $etag, base_ics = $ics, conflict_etag = NULL, conflict_ics = NULL,
@@ -648,7 +654,7 @@ public sealed partial class PimStore
         return command.ExecuteScalar() as string;
     }
 
-    private void InsertOutbox(SqliteTransaction transaction, long itemId, string op, string? baseETag, string? baseIcs,
+    private void InsertOutbox(StoreTransaction transaction, long itemId, string op, string? baseETag, string? baseIcs,
         long? sourceCalendarId = null, string? sourceHref = null)
     {
         Execute(transaction, """
@@ -700,10 +706,10 @@ public sealed partial class PimStore
     private static string SafeResourceName(string uid) =>
         string.Concat(uid.Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' ? c : '_'));
 
-    private void Execute(SqliteTransaction transaction, string sql, params (string Name, object? Value)[] parameters)
+    private void Execute(StoreTransaction transaction, string sql, params (string Name, object? Value)[] parameters)
     {
         using SqliteCommand command = Command(sql, parameters);
-        command.Transaction = transaction;
+        command.Transaction = transaction.Sqlite;
         command.ExecuteNonQuery();
     }
 }

@@ -61,10 +61,20 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(UndoLabel));
     }
 
-    /// <summary>Undoes the newest change not yet undone (Ctrl+Z, or the history's Undo button).</summary>
+    private Task _undoing = Task.CompletedTask;
+
+    /// <summary>
+    /// Undoes the newest change not yet undone (Ctrl+Z, or the history's Undo button). One at a
+    /// time: asked again meanwhile, it goes on to the change before.
+    /// </summary>
     [RelayCommand(AllowConcurrentExecutions = true)]
-    public async Task UndoAsync()
+    public Task UndoAsync() => _undoing = UndoAfterAsync(_undoing);
+
+    private async Task UndoAfterAsync(Task earlier)
     {
+        // Whoever asked for the earlier one hears if it failed.
+        await earlier.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+        if (_detached) return;
         if (NextUndo is not { } entry) return;
         CompletedNotice = "";
         try
@@ -84,11 +94,6 @@ public sealed partial class MainViewModel
         _scheduler.Request(SyncTrigger.LocalChange);
         await LoadAsync();
         if (_detached) return;
-        if (Detail is { } pane) // show the pane's task as it is now (or close it, if it's gone)
-        {
-            long id = pane.ItemId;
-            Detail = null;
-            OpenDetail(id);
-        }
+        RenewDetail();
     }
 }

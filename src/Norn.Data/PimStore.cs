@@ -301,7 +301,7 @@ public sealed partial class PimStore : IDisposable
         int added = 0, updated = 0, deleted = 0, skipped = 0, parseErrors = 0;
         string now = Now();
 
-        using SqliteTransaction transaction = _connection.BeginTransaction();
+        using StoreTransaction transaction = BeginTransaction();
         foreach (ItemFromServer item in changed)
         {
             existing.TryGetValue(item.Href, out ItemState? current);
@@ -328,7 +328,7 @@ public sealed partial class PimStore : IDisposable
                 ("$uid", parsed?.Uid), ("$component", parsed?.Component), ("$raw", item.RawIcs),
                 ("$error", parseError), ("$now", now)))
             {
-                upsert.Transaction = transaction;
+                upsert.Transaction = transaction.Sqlite;
                 itemId = (long)upsert.ExecuteScalar()!;
             }
 
@@ -346,7 +346,7 @@ public sealed partial class PimStore : IDisposable
                 continue;
             }
             using SqliteCommand delete = Command("DELETE FROM items WHERE id = $id", ("$id", current.Id));
-            delete.Transaction = transaction;
+            delete.Transaction = transaction.Sqlite;
             deleted += delete.ExecuteNonQuery();
         }
 
@@ -354,7 +354,7 @@ public sealed partial class PimStore : IDisposable
             UPDATE collections SET sync_token = $token, ctag = $ctag, last_synced_at = $now WHERE id = $id
             """, ("$token", newState.SyncToken), ("$ctag", newState.CTag), ("$now", now), ("$id", collectionId)))
         {
-            state.Transaction = transaction;
+            state.Transaction = transaction.Sqlite;
             state.ExecuteNonQuery();
         }
 
@@ -531,17 +531,17 @@ public sealed partial class PimStore : IDisposable
         }
     }
 
-    private void WriteTask(SqliteTransaction transaction, long itemId, TaskFields? task)
+    private void WriteTask(StoreTransaction transaction, long itemId, TaskFields? task)
     {
         if (task is null)
         {
             using SqliteCommand delete = Command("DELETE FROM tasks WHERE item_id = $id", ("$id", itemId));
-            delete.Transaction = transaction;
+            delete.Transaction = transaction.Sqlite;
             delete.ExecuteNonQuery();
-            WriteAlarms(_connection, transaction, itemId, []);
+            WriteAlarms(_connection, transaction.Sqlite, itemId, []);
             return;
         }
-        WriteAlarms(_connection, transaction, itemId, task.Alarms);
+        WriteAlarms(_connection, transaction.Sqlite, itemId, task.Alarms);
 
         // An upsert, not INSERT OR REPLACE: REPLACE deletes without firing DELETE triggers, which
         // would leave stale entries in the full-text index (tasks_fts).
@@ -572,7 +572,7 @@ public sealed partial class PimStore : IDisposable
             ("$categories", task.Categories.Count == 0 ? null : string.Join('\n', task.Categories)),
             ("$sort", task.SortOrder), ("$early", task.SeriesCompletedEarly ? 1 : 0),
             ("$lat", task.Geo?.Latitude), ("$lon", task.Geo?.Longitude), ("$location", task.Location));
-        command.Transaction = transaction;
+        command.Transaction = transaction.Sqlite;
         command.ExecuteNonQuery();
     }
 

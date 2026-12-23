@@ -314,6 +314,7 @@ public sealed partial class MainWindow : Window
         {
             case VirtualKey.Space when row.CanToggle:
                 e.Handled = true;
+                if (e.KeyStatus.WasKeyDown) break; // held down: once is enough
                 _editedIndex = Math.Max(0, ViewModel.Tasks.IndexOf(row));
                 await ViewModel.ToggleCompletedAsync(row);
                 break;

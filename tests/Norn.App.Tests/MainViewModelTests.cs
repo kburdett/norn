@@ -165,6 +165,50 @@ public sealed class MainViewModelTests : AppTestBase
     });
 
     [Fact]
+    public async Task AnAccountGoesEvenIfItsPasswordCant()
+    {
+        SavePassword();
+        Credentials.Fails = true;
+        await WithMainAsync(async main =>
+        {
+            await main.RemoveAccountAsync(AccountId, "Home");
+            Assert.Empty(Store.GetAccounts());
+            Assert.False(main.HasAccounts);
+            NotificationViewModel notice = Assert.Single(main.Toasts);
+            Assert.Equal((NoticeSeverity.Warning, "Account removed, but not its password"), (notice.Severity, notice.Title));
+        });
+    }
+
+    private void SavePassword()
+    {
+        Store.SetCredentialReference(AccountId, "kept-here");
+        Credentials.Save("kept-here", "norn", "test");
+    }
+
+    [Fact]
+    public Task AListThatsGoneGivesWayToToday()
+    {
+        AddTask(Work, "Report");
+        AddTask(Inbox, "Call", "DUE;VALUE=DATE:20261202");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Work.Id));
+            main.OpenDetail(Stored("Report").ItemId);
+            await main.ShowAsync(new TaskView.Search("Report"));
+            Assert.True(Store.RemoveGoneList(Work.Id)); // as a sync does
+            await main.LoadAsync();
+            Assert.Null(main.Detail);
+            Assert.Equal(new TaskView.Search("Report"), main.CurrentView);
+
+            await main.ShowAsync(new TaskView.List(Work.Id));
+            await main.LoadAsync();
+            Assert.Equal(new TaskView.Smart(SmartList.Today), main.CurrentView);
+            await RefreshAsync(main);
+            Assert.Equal(["Call"], Titles(main));
+        });
+    }
+
+    [Fact]
     public Task AtMostFiveToastsShow() => WithMainAsync(async main =>
     {
         for (int i = 0; i < 7; i++) main.OnAccountEdited($"Home {i}");

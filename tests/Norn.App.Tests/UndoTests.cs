@@ -49,6 +49,41 @@ public sealed class UndoTests : AppTestBase
     }
 
     [Fact]
+    public Task UndoTwiceInARowUndoesTwoChanges()
+    {
+        AddTask(Inbox, "One");
+        AddTask(Inbox, "Two");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Inbox.Id));
+            await main.ToggleCompletedAsync(Row(main, "One"));
+            await main.ToggleCompletedAsync(Row(main, "Two"));
+            await Task.WhenAll(main.UndoAsync(), main.UndoAsync());
+            Assert.True(Stored("One").IsOpen);
+            Assert.True(Stored("Two").IsOpen);
+            Assert.False(main.CanUndo);
+        });
+    }
+
+    [Fact]
+    public Task CompletingAgainBeforeItsSavedDoesNothing()
+    {
+        AddTask(Inbox, "Take out bins", "DTSTART;VALUE=DATE:20261202", "DUE;VALUE=DATE:20261202", "RRULE:FREQ=WEEKLY");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Inbox.Id));
+            TaskRowViewModel row = Row(main, "Take out bins");
+            await Task.WhenAll(main.ToggleCompletedAsync(row), main.ToggleCompletedAsync(row), main.ToggleCompletedAsync(row));
+            Assert.Equal("2026-12-09", Stored("Take out bins").Due);
+            Assert.Single(main.History);
+
+            await RefreshAsync(main);
+            await main.ToggleCompletedAsync(Row(main, "Take out bins")); // once it's shown, it can be again
+            Assert.Equal("2026-12-16", Stored("Take out bins").Due);
+        });
+    }
+
+    [Fact]
     public Task ARepeatingTaskSaysWhereItWent()
     {
         AddTask(Inbox, "Take out bins", "DUE;VALUE=DATE:20261202", "RRULE:FREQ=WEEKLY");

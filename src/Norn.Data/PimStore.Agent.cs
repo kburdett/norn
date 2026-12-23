@@ -59,7 +59,7 @@ public sealed partial class PimStore
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
         Dictionary<long, ItemSnapshot> earlier = before.ToDictionary(s => s.ItemId);
-        using SqliteTransaction transaction = _connection.BeginTransaction();
+        using StoreTransaction transaction = BeginTransaction();
         long id;
         using (SqliteCommand insert = Command("""
             INSERT INTO agent_activity (at, client, tool, arguments, description, undo)
@@ -68,7 +68,7 @@ public sealed partial class PimStore
             """, ("$at", Format(at)), ("$client", client), ("$tool", tool), ("$arguments", arguments),
             ("$description", description), ("$undo", UndoName(undo))))
         {
-            insert.Transaction = transaction;
+            insert.Transaction = transaction.Sqlite;
             id = (long)insert.ExecuteScalar()!;
         }
         for (int i = 0; i < after.Count; i++)
@@ -127,11 +127,13 @@ public sealed partial class PimStore
             ?? throw new StoreRefusalException("That change is no longer in the activity list.");
         if (entry.UndoneAt is not null) throw new StoreRefusalException("That change has already been undone.");
 
+        using StoreTransaction transaction = BeginTransaction();
         List<AgentActivityItem> items = GetAgentActivityItems(activityId);
         if (entry.Undo == AgentUndo.RestoreDeleted)
         {
             UndoAgentDelete(items, now);
             MarkUndone(activityId, now);
+            transaction.Commit();
             return;
         }
         foreach (AgentActivityItem item in items)
@@ -159,6 +161,7 @@ public sealed partial class PimStore
                 break;
         }
         MarkUndone(activityId, now);
+        transaction.Commit();
     }
 
     /// <summary>

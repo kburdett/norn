@@ -54,6 +54,18 @@ public class ItemTimesTests
     }
 
     [Fact]
+    public void AZoneWhoseRuleMatchesNothingIsNotUnderstood()
+    {
+        string[] zone =
+        [
+            "BEGIN:VTIMEZONE", "TZID:Custom",
+            "BEGIN:STANDARD", "DTSTART:20250101T000000", "RRULE:FREQ=SECONDLY;BYMONTH=2;BYMONTHDAY=30", "TZOFFSETFROM:+0200", "TZOFFSETTO:+0100", "END:STANDARD",
+            "END:VTIMEZONE",
+        ];
+        Assert.Null(Fields(Task(zone, "DUE;TZID=Custom:20260701T090000")).Due!.Utc);
+    }
+
+    [Fact]
     public void AZonesRulesCanEndInUtcOrBeAListOfDates()
     {
         string[] zone =

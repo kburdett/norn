@@ -31,15 +31,32 @@ public sealed partial class MainViewModel
         return true;
     }
 
+    /// <summary>The tasks whose checkbox was used and whose change is still being saved or shown.</summary>
+    private readonly HashSet<long> _toggling = [];
+
     /// <summary>
     /// The checkbox: completes an open task (a repeating one moves on to its next date), or
     /// unchecks a completed one, on the same date. For a series another app completed early,
-    /// unchecking is what unticking it in Tasks.org does; Repair is the other option.
+    /// unchecking is what unticking it in Tasks.org does; Repair is the other option. Asked again
+    /// before that's done, it does nothing: a repeating task would move on twice.
     /// </summary>
     /// <param name="fromList">Ticked in the task list, which then gets the focus back; not in the pane.</param>
     public async Task ToggleCompletedAsync(TaskRowViewModel row, bool fromList = true)
     {
         ArgumentNullException.ThrowIfNull(row);
+        if (!_toggling.Add(row.ItemId)) return;
+        try
+        {
+            await ToggleAsync(row, fromList);
+        }
+        finally
+        {
+            _toggling.Remove(row.ItemId);
+        }
+    }
+
+    private async Task ToggleAsync(TaskRowViewModel row, bool fromList)
+    {
         // Completing a repeating task can reopen its subtasks, so they're part of what undo restores.
         IReadOnlyList<ItemSnapshot> before = _store.Snapshot(row.ItemId, withSubtasks: true);
         if (row.IsCompleted)
@@ -145,11 +162,7 @@ public sealed partial class MainViewModel
         IReadOnlyList<ItemSnapshot> before = _store.Snapshot(itemId, withSubtasks: true);
         if (await EditAsync(itemId, "Couldn't move the task", id => Accounts.MoveTaskAsync(id, targetListId), fromList))
         {
-            if (Detail?.ItemId == itemId)
-            {
-                Detail = null;
-                OpenDetail(itemId);
-            }
+            if (Detail?.ItemId == itemId) RenewDetail();
             Record($"Moved “{title}” to {target?.Name ?? "another list"}", itemId, () => Accounts.UndoMoveAsync(before));
         }
     }
