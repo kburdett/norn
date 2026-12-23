@@ -17,6 +17,10 @@ updates:
       xunit:
         patterns:
           - xunit.v3*
+      # The parts of one Windows App SDK release.
+      windows-app-sdk:
+        patterns:
+          - Microsoft.WindowsAppSDK*
       minor-and-patch:
         patterns:
           - "*"

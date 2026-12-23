@@ -40,7 +40,12 @@
   </ItemGroup>
 
   <ItemGroup Label="UI">
-    <PackageVersion Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
+    <!-- Parts of one release: keep them on the same version (see Norn.App.csproj). -->
+    <PackageVersion Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.Foundation" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.DWrite" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.2" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
   </ItemGroup>
 
