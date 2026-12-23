@@ -1,0 +1,45 @@
+# The CalDAV servers Norn.Compat.Tests runs against (see docs/compatibility.md).
+#
+#   docker compose -f tests/compat/compose.yaml up -d --build --wait
+#   docker compose -f tests/compat/compose.yaml down
+#
+# Each container sets itself up with one user, norn, and keeps nothing: `down` forgets everything.
+# The password is in the open because it protects nothing: made-up tasks, on loopback only.
+name: norn-compat
+
+services:
+  baikal:
+    build: baikal
+    ports: ["127.0.0.1:8181:80"]
+    healthcheck:
+      # 401: it's set up, and asks who's there. Before that it redirects to its installer.
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' -X PROPFIND http://localhost/dav.php/ | grep -q 401"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  radicale:
+    image: ghcr.io/kozea/radicale:3.9.4
+    command: ["--config", "/etc/radicale/config"]
+    ports: ["127.0.0.1:8182:5232"]
+    volumes:
+      - ./radicale:/etc/radicale:ro
+    tmpfs:
+      - /var/lib/radicale:uid=1000,gid=1000
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-u", "norn:norn-compat", "-X", "PROPFIND", "-H", "Depth: 0", "-o", "/dev/null", "http://localhost:5232/norn/"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  stalwart:
+    build: stalwart
+    ports: ["127.0.0.1:8183:8080"]
+    # In memory, all together: a new container must not find the data of one already set up.
+    tmpfs: ["/etc/stalwart:mode=1777", "/var/lib/stalwart:mode=1777", "/tmp:mode=1777"]
+    healthcheck:
+      # Written by setup.sh once the user exists, just before the server starts for real.
+      test: ["CMD-SHELL", "test -f /tmp/ready && curl -fsS -u norn@compat.test:norn-compat -X PROPFIND -H 'Depth: 0' -o /dev/null http://localhost:8080/dav/cal/"]
+      interval: 2s
+      timeout: 5s
+      retries: 45

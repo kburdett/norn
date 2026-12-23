@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Norn's sync against real CalDAV servers in Docker. docs/compatibility.md says how to run it.
+    Skipped unless NORN_COMPAT=1, so a plain `dotnet test` needs no Docker.
+  -->
+  <PropertyGroup>
+    <!-- xUnit v3 test projects are executables. -->
+    <OutputType>Exe</OutputType>
+    <!-- As in xUnit's v3 template: run through Microsoft Testing Platform. -->
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <Using Include="Xunit" />
+    <Using Include="Norn.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+    <Compile Include="..\Norn.Sync.Tests\Fidelity\IcsComparer.cs;..\Norn.Sync.Tests\Fidelity\KnownLosses.cs" LinkBase="Fidelity" />
+    <None Include="..\corpus\**\*.ics" LinkBase="corpus" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\fixtures\**\*.ics" LinkBase="fixtures" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\compat\**\*" LinkBase="compat" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\docs\compatibility.md" LinkBase="compat" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Norn.Sync.CalDav\Norn.Sync.CalDav.csproj" />
+  </ItemGroup>
+
+</Project>

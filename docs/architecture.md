@@ -130,10 +130,12 @@ The rule: never overwrite a version Norn hasn't seen. Every write is conditional
 
 Ask `/.well-known/caldav`, then the URL as given, for the user's principal; the principal for the calendar home; and the home for its collections. Collections that accept VTODO become task lists. Others are recorded but hidden.
 
+Norn signs in with Basic, or with Digest if that's all the server offers. A server that answers in HTTP/1.0 gets a new connection for each request (`CalDavHttpHandler`).
+
 ### Pull
 
 1. Ask the calendar home once for every list with its sync token and ctag. A list whose token matches the stored one hasn't changed and isn't asked anything else, so most syncs take one request, however many lists there are.
-2. For a list that changed, use `sync-collection` (RFC 6578) to get what's new since the stored token. An expired token restarts as a full listing. Without `sync-collection`, compare the ctag, then list and compare ETags.
+2. For a list that changed, use `sync-collection` (RFC 6578) to get what's new since the stored token. An expired token restarts as a full listing, and so does one the server hasn't reached yet, because it was restored from a backup. Without `sync-collection`, compare the ctag, then list and compare ETags.
 3. Download what changed with `calendar-multiget`, 50 at a time.
 4. Leave alone any item with unpushed local changes; pushing it sorts out the conflict.
 
@@ -150,7 +152,7 @@ If the home can't be listed, or leaves out a token a list used to have, each lis
 
 - One entry per item: later changes fold into it.
 - All lists push before any pull, so a moved task's new copy exists before its old list is read.
-- **412 means the server's copy changed or is gone**, so Norn fetches it to find out. Gone is success for a delete.
+- **412 means the server's copy changed or is gone**, so Norn fetches it to find out. Gone is success for a delete. The exception is a task too big for the server, which some refuse with 412 too: that's a failure.
 - Failures retry after 1, 2, 4… minutes, up to an hour.
 
 ### Conflicts
@@ -342,7 +344,7 @@ WinUI alone can't do this: under Native AOT, an exception in a `DispatcherQueue`
 ## Security
 
 - Passwords are kept only in Windows Credential Manager.
-- HTTPS is required, except to `localhost`. The password is sent only to the server the user entered, never to one it redirects to.
+- HTTPS is required, except to `localhost`. The password, or a Digest answer made from it, is sent only to the server the user entered, never to one it redirects to.
 - No telemetry. Besides the user's CalDAV server, Norn contacts only GitHub, for updates: anonymously, and only from an installed copy or when asked.
 
 ## Packaging and updates
@@ -371,21 +373,23 @@ Pushing a tag such as `v1.2.3` runs `release.yml`: it builds, smoke-tests, packa
 | --- | --- |
 | Parsing, recurrence, merge, quick add, reminders | `Norn.Core.Tests` |
 | Store, sync against simulated servers, fidelity | `Norn.Sync.Tests` |
+| Sync against real servers: Baïkal, Radicale and Stalwart, in Docker | `Norn.Compat.Tests` |
 | Huginn, with a real MCP client over a real pipe | `Norn.Agent.Tests` |
 | View models and app services, without a window | `Norn.App.Tests` |
 | Logging; updates | `Norn.Diagnostics.Tests`; `Norn.Updates.Tests` |
-| All of the above except the app's, compiled as Native AOT | `Norn.Tests.Aot` |
+| All of the above except the app's and real servers, compiled as Native AOT | `Norn.Tests.Aot` |
 
 - **`tests/corpus`** has real files from Tasks.org, Thunderbird and Nextcloud, exported from a list of made-up tasks. `tests/fixtures` has hand-written edge cases.
 - **CI** checks formatting, builds and tests on Windows and Linux, runs the Native AOT tests, checks the published app's size, and starts it once (`NORN_SMOKE_TEST=1`). The smoke test fails if any error was reported, even one Norn survived.
-- **Not automated:** sync against a real server, and the UI itself.
+- **Not in CI:** the [compatibility matrix](compatibility.md), sync against real servers. Run it after changing sync; without `NORN_COMPAT=1` it's skipped.
+- **Not automated:** the UI itself.
 
 ## Not built
 
 Planned, roughly in order:
 
 - **WinGet:** submit a manifest that points at the releases.
-- **Other CalDAV servers:** Norn is used with Nextcloud. A [parked proposal](https://github.com/kburdett/norn/blob/6f7f396/docs/proposals/0001-caldav-server-compatibility.md) covers testing Baïkal, Radicale, Stalwart and Cyrus.
+- **More servers in the [compatibility matrix](compatibility.md):** Nextcloud, which is used daily but only tested by hand, and Cyrus.
 - **Touch:** larger targets and room for the on-screen keyboard. See the [December 2026 audit](reviews/touch-audit-2026-12.md).
 - **Calendar, contacts, then mail.** Accounts are already separate from what they provide, and collections record whether they hold events. Mail would get its own database, so its volume never slows down tasks.
 

@@ -5,7 +5,7 @@ Thanks for your interest. Norn is a small project with one maintainer, so replie
 ## Ways to help
 
 - **Report a problem**, especially a task that looks different in another app after Norn changed it.
-- **Try another CalDAV server.** Norn is used with Nextcloud. Whether it works for you elsewhere is useful either way.
+- **Try another CalDAV server** than [the ones Norn is tested with](docs/compatibility.md). Whether it works for you is useful either way.
 - **Share a task file from another app.** Norn's tests use real `.ics` files. Ones from apps they don't cover yet (Apple Reminders, Evolution, jtx Board) are welcome. Use made-up tasks: the files are public.
 - **Fix something.** For anything larger than a small fix, please open an issue first, so you don't spend time on something that doesn't fit.
 
@@ -72,6 +72,10 @@ dotnet run --project src/Norn.Sync.Harness -- help
 ```
 
 It asks for the password, or reads `NORN_PASSWORD`.
+
+### Test sync against real servers
+
+If you change how Norn syncs, run the [compatibility matrix](docs/compatibility.md#run-it) too. It needs Docker, and CI doesn't run it.
 
 ## Make a change
 
