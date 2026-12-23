@@ -563,7 +563,8 @@ Credentials stay in Credential Manager, the app ships as a per-user installer th
 - **Releases:** pushing a tag `v1.2.3` builds Norn 1.2.3 (Native AOT, `-p:Version`), smoke-tests it, builds `Norn-1.2.3-setup-x64.exe`, and publishes a GitHub release with it and its SHA-256. Run by hand, the workflow builds the installer as an artifact only.
 - **WinGet:** a manifest (installer type `inno`, scope `user`) pointing at the release, submitted to `microsoft/winget-pkgs`. WinGet knows Inno's silent switches and finds the installed version by the `AppId`, which must never change.
 - **Unsigned:** a browser download gets SmartScreen's "unknown publisher" warning. Signing (for example Azure Trusted Signing) can be added later without changing the installer.
-- Native AOT with trimming. Startup time, memory and install size are tracked in CI, and a regression fails the build.
+- Native AOT with trimming. Only the parts of the Windows App SDK that Norn uses are referenced; the rest (AI, search, widgets) would add about 58 MB.
+- **Size budget:** CI fails if the published app, or `Norn.exe` alone, is larger than `tools/size-budget.json` allows (`tools/check-size.ps1`, which also runs locally). If growth is worth it, raise the limit in the same PR and say why. Memory and startup time aren't tracked in CI: they vary too much from run to run for a tight limit.
 - The database lives in `%LOCALAPPDATA%\Norn`, with a simple export and backup of `pim.db`.
 
 ### Testing

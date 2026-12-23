@@ -90,6 +90,11 @@ jobs:
       - name: Publish app (Native AOT)
         run: dotnet publish src/Norn.App -c Release -o out/app
 
+      - name: Check size budget
+        # Fails if the app outgrew tools/size-budget.json, e.g. because of a package update.
+        shell: pwsh
+        run: ./tools/check-size.ps1 -Path out/app
+
       - name: Smoke-test app
         # NORN_SMOKE_TEST=1: the app renders its window, then exits 0. A crash exits non-zero.
         shell: pwsh
