@@ -3,7 +3,7 @@
   <!--
     Every test in the other test projects, compiled and run as a
     Native AOT app (xunit.v3.aot discovers tests with a source generator instead of reflection).
-    This is how Norn ships, so it's where trimming and AOT problems show up: Ical.Net (ADR 0003),
+    This is how Norn ships, so it's where trimming and AOT problems show up: Ical.Net,
     SQLite, XML, HTTP and MCP.
 
       dotnet publish tests/Norn.Tests.Aot -c Release -r win-x64 -o out/tests-aot
@@ -17,7 +17,7 @@
     <!-- As in xUnit's v3 template: run through Microsoft Testing Platform. -->
     <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
     <PublishAot>true</PublishAot>
-    <!-- Ical.Net's known trim warnings (ADR 0003) arrive as one IL2104: visible, not fatal.
+    <!-- Ical.Net's known trim warnings (design: "Ical.Net") arrive as one IL2104: visible, not fatal.
          Every other trim/AOT warning is still an error. -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2104</WarningsNotAsErrors>
     <!-- CA1822 doesn't recognise some xunit.v3.aot test methods and asks to make them static.
@@ -38,7 +38,7 @@
     <ProjectReference Include="..\..\src\Norn.Agent\Norn.Agent.csproj" />
     <ProjectReference Include="..\..\src\Norn.Diagnostics\Norn.Diagnostics.csproj" />
     <ProjectReference Include="..\..\src\Norn.Updates\Norn.Updates.csproj" />
-    <!-- ADR 0003: Ical.Net creates types by reflection and breaks when trimmed. -->
+    <!-- Design, "Ical.Net": it creates types by reflection and breaks when trimmed. -->
     <TrimmerRootAssembly Include="Ical.Net" />
   </ItemGroup>
 

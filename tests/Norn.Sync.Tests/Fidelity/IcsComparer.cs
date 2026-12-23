@@ -16,7 +16,7 @@ public sealed record IcsDifference(string Path, char Change, string Property)
 
 /// <summary>
 /// Compares two iCalendar texts by meaning. It does not use Ical.Net, so Ical.Net never grades
-/// its own output (ADR 0003).
+/// its own output (design: "Ical.Net").
 /// </summary>
 /// <remarks>
 /// <para>Each property is reduced to a canonical form; anything that differs after that is

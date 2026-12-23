@@ -1,8 +1,8 @@
 namespace Norn.Core.Tasks;
 
 /// <summary>
-/// A task's due or start date, in the user's local time (design: "never lose whether something
-/// was date only versus date and time"). A date-only value has no <see cref="LocalTime"/>.
+/// A task's due or start date, in the user's local time (design: "What a stored time
+/// means"). A date-only value has no <see cref="LocalTime"/>.
 /// </summary>
 /// <param name="Day">The local day.</param>
 /// <param name="At">When it is, for a timed value, with the local zone's offset on that date.</param>

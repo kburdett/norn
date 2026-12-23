@@ -86,7 +86,7 @@ internal static class HuginnJson
     /// <summary>
     /// The SDK's options with Huginn's types first. The relaxed encoder keeps apostrophes and
     /// accents as they are: results are embedded in JSON again, and escaping them twice costs
-    /// the model tokens (spikes/McpAot).
+    /// the model tokens.
     /// </summary>
     public static readonly JsonSerializerOptions Options = Create();
 

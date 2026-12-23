@@ -12,7 +12,7 @@ namespace Norn.Agent;
 /// The Tasks module's read tools and resources (design: "Huginn"). Read tools run freely; they
 /// change nothing. Inputs a model can get wrong (list names, views) are strings checked here, so
 /// a mistake comes back as a sentence the model can act on, not the SDK's bare "An error
-/// occurred" (spikes/McpAot).
+/// occurred".
 /// </summary>
 internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
 {

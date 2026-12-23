@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Huginn: Norn's MCP server (design: "Huginn"). Native AOT-clean; see spikes/McpAot. -->
+  <!-- Huginn: Norn's MCP server (design: "Huginn"). Works under Native AOT as is. -->
   <PropertyGroup>
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>

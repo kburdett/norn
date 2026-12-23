@@ -109,8 +109,8 @@ internal static class Migrations
         CREATE INDEX outbox_source ON outbox(source_collection_id, source_href);
         """,
 
-        // 3: full-text search over tasks (design: "Full-text search over summary and description
-        // uses an FTS5 table, kept up to date by triggers"). External content: the text lives in
+        // 3: full-text search over tasks (design: "Data model and local storage"),
+        // in an FTS5 table kept up to date by triggers. External content: the text lives in
         // `tasks`; the index holds only tokens. unicode61 with remove_diacritics finds "café"
         // from "cafe". Rows already present are indexed by 'rebuild'.
         """

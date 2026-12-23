@@ -8,8 +8,8 @@ using TodoStatus = Norn.Core.Tasks.TodoStatus;
 namespace Norn.Core.Ics;
 
 /// <summary>
-/// A date or date-time as the item wrote it (design: "never lose whether something was date
-/// only versus date and time").
+/// A date or date-time as the item wrote it (design: "What a stored time means"): whether
+/// it was a date only, or a date and time, is never lost.
 /// </summary>
 /// <param name="Value">
 /// <c>2026-12-08</c> for a date, <c>2026-12-08T13:00:00</c> for a local or floating date-time,

@@ -18,7 +18,7 @@
     <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
   </ItemGroup>
 
-  <!-- Real-world VTODO captures from Tasks.org / Nextcloud / Thunderbird (see docs/design.md). -->
+  <!-- Real-world VTODO captures from Tasks.org / Nextcloud / Thunderbird (see docs/architecture.md). -->
   <ItemGroup>
     <None Include="..\corpus\**\*.ics" LinkBase="corpus" CopyToOutputDirectory="PreserveNewest" />
     <!-- Hand-written edge cases, not captured from any client. -->

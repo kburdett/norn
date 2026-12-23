@@ -4,7 +4,7 @@ using Ical.Net.Serialization;
 namespace Norn.Core.Ics;
 
 /// <summary>
-/// The one place Norn turns iCalendar text into Ical.Net objects and back (ADR 0003).
+/// The one place Norn turns iCalendar text into Ical.Net objects and back (design: "Ical.Net").
 /// Serialized output keeps the meaning of every property Norn didn't change, but not the
 /// original formatting; the fidelity tests in Norn.Sync.Tests enforce this.
 /// </summary>
