@@ -6,6 +6,9 @@
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <!-- Style (IDE) severities come from .editorconfig alone. Unset, an SDK quirk makes an editor's second
+         load of a project use the "recommended" ones, showing errors that a build doesn't have. -->
+    <AnalysisLevelStyle>latest-default</AnalysisLevelStyle>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <IsPackable>false</IsPackable>
