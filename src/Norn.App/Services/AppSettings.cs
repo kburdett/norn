@@ -17,6 +17,9 @@ public sealed class AppSettings
     /// <summary>The detail pane's width, as last resized; null for the default.</summary>
     public double? DetailPaneWidth { get; set; }
 
+    /// <summary>The window's size and position, as last left; null until it's first closed.</summary>
+    public WindowPlacement? Window { get; set; }
+
     /// <summary>Minutes between regular syncs (15 by default). <c>NORN_SYNC_INTERVAL_SECONDS</c> overrides it, for testing.</summary>
     public int SyncIntervalMinutes { get; set; } = 15;
 
@@ -67,6 +70,24 @@ public sealed class AppSettings
     /// <summary>Saves the settings. Preferences are a convenience: not saving one is logged, not worth interrupting the user.</summary>
     public void Save() =>
         JsonFile.Save(AppPaths.SettingsFile, JsonSerializer.Serialize(this, SettingsJson.Default.AppSettings), AppLog.For("Norn"));
+}
+
+/// <summary>
+/// Where the window was. The position is in the desktop's pixels; the size is in effective pixels, so
+/// it looks the same on a screen with another scale.
+/// </summary>
+public sealed record WindowPlacement
+{
+    /// <summary>Null for wherever Windows puts it.</summary>
+    public int? X { get; init; }
+
+    public int? Y { get; init; }
+
+    public double Width { get; init; } = 1200;
+
+    public double Height { get; init; } = 780;
+
+    public bool IsMaximized { get; init; }
 }
 
 /// <summary>Source-generated JSON for <see cref="AppSettings"/> (Native AOT can't serialize by reflection).</summary>

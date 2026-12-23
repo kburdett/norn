@@ -162,8 +162,9 @@
           <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
 
-        <TextBlock Text="{x:Bind ViewModel.Heading, Mode=OneWay}" Style="{StaticResource TitleTextBlockStyle}" />
-        <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.Subheading, Mode=OneWay}"
+        <TextBlock Text="{x:Bind ViewModel.Heading, Mode=OneWay}" Style="{StaticResource TitleTextBlockStyle}"
+                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+        <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.Subheading, Mode=OneWay}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                    Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
         <!-- Accounts that can't sign in: nothing of theirs syncs until the user fixes it, so it's said
@@ -307,18 +308,25 @@
            field saves when focus leaves it (or on Enter); Esc or the close button hides it. -->
       <!-- Drag (or focus and use the arrow keys) to resize the pane; the width is remembered. -->
       <local:PaneSizer x:Name="DetailSizer" Grid.Column="1" HorizontalAlignment="Left" Canvas.ZIndex="1" Margin="-4,0,0,0"
-                       Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasDetail), Mode=OneWay}" />
+                       Visibility="Collapsed" />
+      <!-- In a small window it goes over the list instead (MainWindow.Layout.cs). -->
       <Border x:Name="DetailPane" Grid.Column="1" Width="380" BorderThickness="1,0,0,0" KeyboardAcceleratorPlacementMode="Hidden"
               Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
               Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasDetail), Mode=OneWay}">
+        <Border.Shadow>
+          <ThemeShadow />
+        </Border.Shadow>
         <Border.KeyboardAccelerators>
           <KeyboardAccelerator Key="Escape" Invoked="OnDetailEscape" />
         </Border.KeyboardAccelerators>
+        <Grid>
+        <!-- The pane's own background lets the window's show through; over the list it can't. -->
+        <Rectangle x:Name="DetailBacking" Fill="{ThemeResource SolidBackgroundFillColorTertiaryBrush}" Visibility="Collapsed" />
         <ScrollViewer>
           <StackPanel x:Name="DetailPanel" Padding="20,16,20,24" Spacing="14" AutomationProperties.Name="Task details">
             <Grid>
               <TextBlock Text="Details" Style="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center" />
-              <Button HorizontalAlignment="Right" Click="OnDetailCloseClick" Padding="6" Background="Transparent" BorderThickness="0"
+              <Button HorizontalAlignment="Right" x:Name="DetailCloseButton" Click="OnDetailCloseClick" Padding="6" Background="Transparent" BorderThickness="0"
                       ToolTipService.ToolTip="Close (Esc)" AutomationProperties.Name="Close details">
                 <SymbolIcon Symbol="Cancel" />
               </Button>
@@ -612,6 +620,7 @@
             </Button>
           </StackPanel>
         </ScrollViewer>
+        </Grid>
       </Border>
       </Grid>
     </NavigationView>
