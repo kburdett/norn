@@ -197,6 +197,27 @@ public sealed partial class DetailPane : UserControl
         await detail.CommitCategoryListAsync(chosen);
     }
 
+    // ---- Repeat (design: "Repeat") ----
+
+    private void OnRepeatOpening(object sender, object e)
+    {
+        if (ViewModel.Detail is not { } detail) return;
+        // Windows' own weekdays are numbered as .NET's are, from Sunday.
+        DayOfWeek weekStartsOn = (DayOfWeek)(int)Windows.System.UserProfile.GlobalizationPreferences.WeekStartsOn;
+        RepeatEditor editor = new(detail.EditRepeat(weekStartsOn), canStop: detail.HasRepeat);
+        editor.SaveRequested += async (_, _) =>
+        {
+            RepeatFlyout.Hide();
+            await detail.SaveRepeatAsync(editor.ViewModel);
+        };
+        editor.StopRequested += async (_, _) =>
+        {
+            RepeatFlyout.Hide();
+            await detail.StopRepeatingAsync();
+        };
+        RepeatFlyout.Content = editor;
+    }
+
     // ---- Reminders (design: "Reminders") ----
 
     private void OnRemindersOpening(object sender, object e)

@@ -40,8 +40,6 @@ public sealed record QuickReminder(long? OffsetSeconds, TimeOnly? At);
 /// </summary>
 public static class QuickAdd
 {
-    private static readonly string[] s_dayCodes = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
-
     /// <summary>Parses <paramref name="text"/>, resolving dates against <paramref name="today"/>.</summary>
     /// <param name="listNames">The writable lists, for <c>#List</c> (longest name wins, case-insensitive).</param>
     public static QuickAddResult Parse(string text, DateOnly today, IReadOnlyList<string> listNames)
@@ -177,7 +175,7 @@ public static class QuickAdd
         if (result.Due is { } due) parts.Add("Due " + DateText(due, today, culture));
         if (result.Start is { } start && result.Start != result.Due) parts.Add("Starts " + DateText(start, today, culture));
         if (result.RecurrenceRule is { } rule)
-            parts.Add(RecurrenceText.Describe(rule, culture) + (result.RepeatFromCompletion ? " after completion" : ""));
+            parts.Add(RecurrenceText.Describe(rule, culture, afterCompletion: result.RepeatFromCompletion));
         parts.AddRange(result.Categories.Select(c => "%" + c));
         if (result.Priority is { } p) parts.Add(Priority.Describe(Priority.Level(p)));
         string? anchor = result.Due is not null ? "due" : result.Start is not null ? "start" : null;
@@ -482,7 +480,7 @@ public static class QuickAdd
         if (picked.Count == 0) return false;
 
         days = picked.Distinct().ToArray();
-        string byDay = string.Join(',', days.OrderBy(d => ((int)d + 6) % 7).Select(d => s_dayCodes[(int)d]));
+        string byDay = string.Join(',', days.OrderBy(d => ((int)d + 6) % 7).Select(d => RecurrenceText.DayCodes[(int)d]));
         consumed = at - index;
         rule = "FREQ=WEEKLY" + (interval > 1 ? $";INTERVAL={interval}" : "") + ";BYDAY=" + byDay;
         return true;

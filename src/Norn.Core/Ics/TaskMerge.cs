@@ -107,7 +107,7 @@ public static class TaskMerge
             {
                 task.Start is { } s ? "Starts " + DescribeDate(s, zone) : null,
                 task.Due is { } d ? "Due " + DescribeDate(d, zone) : null,
-                task.RecurrenceRule is { } r ? RecurrenceText.Describe(r, culture) : null,
+                task.RecurrenceRule is { } r ? RecurrenceText.Describe(r, culture, zone, task.RepeatsFromCompletion) : null,
             }.Where(p => p is not null))),
             Field.Reminders => todo.Alarms.Count switch { 0 => "(none)", 1 => "1 reminder", var n => $"{n} reminders" },
             Field.Parent => OrNone(task.ParentUid),

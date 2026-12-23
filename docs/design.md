@@ -217,6 +217,7 @@ Observed in capture rounds 1 and 2 (Nov 27, 2026), using Tasks.org with Nextclou
 - **Anchor and rule.** The due date is the anchor (the start date when there's no due date). Each completion re-anchors the rule at the current occurrence, so COUNT counts what's left. Ical.Net expands the rule (ADR 0003).
 - **Dates.** EXDATEs are matched by start date, shifted when start and due differ. Dates are counted in the task's own wall time, so they keep their time and seconds across daylight-saving changes, and a date that lands on a skipped time (2:30 on the day clocks go from 2:00 to 3:00) is kept as written and doesn't stop the ones after it. An UNTIL that's a plain date, on a task with a time, includes that whole day.
 - **Repeat after completion.** It counts from the user's local day the task was completed, keeping the due time in the task's own zone.
+- **The last one.** COUNT=1 is always the last, even when the current date isn't one of the rule's days. A rule that never comes round (every 12 months from February, on the 31st) has no next date, so completing the task ends the series.
 - **Complete forever** replaces COUNT with UNTIL. UNTIL is a date, a floating time, or UTC, matching DTSTART's type.
 - **Store.** Completing a recurring task and reopening its subtasks is one transaction.
 - **Tests.** The golden tests rebuild corpus tasks A–K from round 1 and check that Norn ends where Tasks.org did, including the series ends from round 2. A live run against Nextcloud matched too.
@@ -367,7 +368,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 
 - **Opening.** Selecting a task opens the pane on the right; Esc or the close button hides it. Switching to a view that doesn't show the task closes it too, saving anything still being typed.
 - **In a small window** the pane goes over the list; see "Window sizes".
-- **Order** (Dec 23, 2026). The title is the heading, without a label; its box shows on hover and focus. Then the parent, list, due and repeat, reminders, priority, categories, subtasks and notes. Start and location, used less often, come last.
+- **Order** (Dec 23, 2026). The title is the heading, without a label; its box shows on hover and focus. Then the parent, list, due, repeat, reminders, priority, categories, subtasks and notes. Start and location, used less often, come last.
 - **Parent and subtasks** (Dec 23, 2026; `MainViewModel.Subtasks`, `PimStore.CreateSubtask`). A subtask shows "Part of “Plan spring trip”", which opens the parent. A task lists its own subtasks, done ones too, each with its checkbox; its name opens it, and that's how deeper levels are reached.
   - **Adding:** the box under them reads dates, priority, categories and the rest as quick add does, with the same preview. Enter adds the task and keeps the focus for the next one. It goes in its parent's list, so `#List` stays in the title.
   - **Not built:** making an existing task a subtask, or taking it out.
@@ -392,7 +393,14 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
   - **Links found in plain text:** web addresses, email addresses (mailto), phone numbers (tel; North American or `+` international) and US-style street addresses, which open a search in the map chosen in settings. Clicking an address sends it to that map's website.
   - **Safety:** notes are untrusted (they come from the server and other apps). Only `http`, `https`, `mailto` and `tel` links are clickable, never `file:`, `javascript:` or custom protocols, and HTML is shown as text.
   - **Switching windows** while editing saves the notes but keeps the box open.
-- **Shown but not editable yet:** the repeat rule, described in words ("Every month on the 2nd Tue · until 12/31/2026"). The pane says "Can't be changed in Norn yet" beside it. The recurrence editor is a later slice. (Reminders became editable in M4; see "Reminders".)
+- **Repeat** (Dec 23, 2026; `RepeatRule`, `RepeatEditorViewModel`, `RepeatEditor`, `TaskEdits.SetRepeat`). One row shows the rule in words ("Every month on the 2nd Tue · until 12/31/2026"), or "None", and opens an editor. Nothing is saved until **Save**; "Don't repeat" removes the rule.
+  - **What it edits:** daily, weekly, monthly or yearly; every 1 to 999; the weekdays; the day of the month, as a number, the nth weekday or the last; an end (never, a last day, or a number of times left, the current one included); and whether to count from the day it's completed.
+  - **The preview** says the rule in words and lists the next three dates, worked out by the same code that completes a task. It also says what's missing or wrong, and then Save is off.
+  - **Dates.** A task with no date becomes due on the rule's first day, as in quick add. One with only a due date gets the same start date (RFC 5545). A date it already has is never moved, even if it isn't one of the rule's days: the preview shows where it goes next. While a repeating task's start and due dates are the same, changing the due date moves both. Its last date can't be removed.
+  - **The end** is a day in the user's zone. It's written as a date, or for a task with a time, as the end of that day (UTC, or floating if the task is), and is rewritten if the task's date gains or loses its time.
+  - **Rules it can't show** (BYSETPOS, several days of the month, hourly, …) are described as before. The editor says that saving replaces them; until then they're kept.
+  - **Stopping** also removes RDATE, EXDATE and Norn's repeat-from marker. The start date stays, since it may be the user's own. Changing a rule keeps EXDATEs.
+  - **Completed tasks** can't have their repeat edited: a new rule would make one look like a series ended early.
 
 ### Background, reminders and Windows integration
 

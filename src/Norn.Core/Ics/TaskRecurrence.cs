@@ -1,6 +1,8 @@
 using Ical.Net;
 using Ical.Net.CalendarComponents;
 using Ical.Net.DataTypes;
+using Ical.Net.Evaluation;
+using Norn.Core.Tasks;
 
 namespace Norn.Core.Ics;
 
@@ -52,6 +54,7 @@ public static class TaskRecurrence
         RecurrenceRule? rule = todo.RecurrenceRule;
         CalDateTime? current = todo.Due ?? todo.DtStart;
         if (rule is null || current is null) return null;
+        if (rule.Count == 1) return null; // this is the last, even on a day that isn't one of the rule's
 
         // Re-anchor at the current occurrence (Tasks.org semantics): the rule's COUNT includes it.
         DateTime anchor = current.Value;
@@ -70,10 +73,17 @@ public static class TaskRecurrence
 
         Calendar calendar = new();
         calendar.Todos.Add(probe);
-        CalDateTime? next = probe.GetOccurrences(from)
-            .Select(o => o.Period.StartTime)
-            .FirstOrDefault(t => t.Value > anchor);
-        return next is null ? null : Rebuild(current, next.Value);
+        try
+        {
+            CalDateTime? next = probe.GetOccurrences(from)
+                .Select(o => o.Period.StartTime)
+                .FirstOrDefault(t => t.Value > anchor);
+            return next is null ? null : Rebuild(current, next.Value);
+        }
+        catch (EvaluationOutOfRangeException)
+        {
+            return null; // it never comes round: every 12 months from February, on the 31st
+        }
     }
 
     /// <summary>The user's day at <paramref name="value"/>; a date, a floating time or one in an unknown zone is that day anywhere.</summary>
@@ -134,7 +144,7 @@ public static class TaskRecurrence
         CalDateTime? current = todo.Due ?? todo.DtStart;
         if (todo.RecurrenceRule is not { } rule || current is null) return;
 
-        // RFC 5545: UNTIL has DTSTART's value type: a date, a floating time, or UTC when zoned.
+        // As UntilFor, but exactly at the current occurrence.
         CalDateTime until = !current.HasTime ? new CalDateTime(DateOnly.FromDateTime(current.Value))
             : current.TzId is null ? new CalDateTime(current.Value, null)
             : new CalDateTime(current.AsUtc, "UTC");
@@ -142,6 +152,43 @@ public static class TaskRecurrence
         ended.Count = null;
         ended.Until = until;
         todo.RecurrenceRule = ended;
+    }
+
+    /// <summary>
+    /// The end of <paramref name="day"/> in the user's zone, as an UNTIL for a task whose date is
+    /// <paramref name="current"/>. RFC 5545: it has DTSTART's value type: a date, a floating time, or UTC when zoned.
+    /// </summary>
+    internal static CalDateTime UntilFor(DateOnly day, CalDateTime current, string localTimeZone)
+    {
+        if (!current.HasTime) return new CalDateTime(day);
+        DateTime end = day.ToDateTime(new TimeOnly(23, 59, 59));
+        return current.TzId is null ? new CalDateTime(end, null) : new CalDateTime(new CalDateTime(end, localTimeZone).AsUtc, "UTC");
+    }
+
+    /// <summary>After the task's date gained or lost its time: UNTIL follows, still ending on the same day.</summary>
+    internal static void MatchUntil(Todo todo, string localTimeZone)
+    {
+        if (todo.RecurrenceRule is not { Until: { } until } rule || (todo.Due ?? todo.DtStart) is not { } current || until.HasTime == current.HasTime) return;
+        DateTime wall = until.HasTime && until.TzId is not null && ItemTimes.ToUtc(until, todo.Calendar) is { } utc
+            ? ItemTimes.InZone(utc, localTimeZone)
+            : until.Value;
+        RecurrenceRule matched = Copy(rule);
+        matched.Until = UntilFor(DateOnly.FromDateTime(wall), current, localTimeZone);
+        todo.RecurrenceRule = matched;
+    }
+
+    /// <summary>The dates after <paramref name="current"/>, at most <paramref name="most"/>, if each is completed: what the repeat editor shows.</summary>
+    public static IReadOnlyList<DateOnly> Upcoming(RepeatRule rule, DateOnly current, int most)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        Todo todo = new() { Due = new CalDateTime(current), RecurrenceRule = new RecurrenceRule(rule.ToRuleText()) };
+        List<DateOnly> days = [];
+        while (days.Count < most && NextOccurrence(todo, completedOn: null, TimeZoneInfo.Utc) is { } next)
+        {
+            days.Add(DateOnly.FromDateTime(next.Value));
+            AdvanceTo(todo, next);
+        }
+        return days;
     }
 
     internal static bool RepeatsFromCompletion(Todo todo) =>

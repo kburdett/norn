@@ -1,0 +1,86 @@
+<UserControl
+    x:Class="Norn.App.RepeatEditor"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:Norn.App.ViewModels"
+    xmlns:local="using:Norn.App">
+
+  <!-- The repeat editor (design: "Repeat"), in the detail pane's flyout. -->
+  <StackPanel Width="300" Spacing="12">
+    <TextBlock Text="This task's own rule has parts Norn can't show here. Saving replaces it." TextWrapping="Wrap"
+               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource SystemFillColorCautionBrush}"
+               Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.ReplacesRule)}" />
+
+    <ComboBox x:Name="UnitPicker" HorizontalAlignment="Stretch" AutomationProperties.Name="Repeats"
+              SelectedIndex="{x:Bind ViewModel.UnitIndex, Mode=TwoWay}">
+      <ComboBoxItem Content="Daily" />
+      <ComboBoxItem Content="Weekly" />
+      <ComboBoxItem Content="Monthly" />
+      <ComboBoxItem Content="Yearly" />
+    </ComboBox>
+
+    <StackPanel Orientation="Horizontal" Spacing="8">
+      <TextBlock Text="Every" VerticalAlignment="Center" />
+      <NumberBox Minimum="1" Maximum="999" SmallChange="1" SpinButtonPlacementMode="Compact" Width="88"
+                 Value="{x:Bind ViewModel.Interval, Mode=TwoWay}" AutomationProperties.Name="Repeat every" />
+      <TextBlock Text="{x:Bind ViewModel.UnitText, Mode=OneWay}" VerticalAlignment="Center" />
+    </StackPanel>
+
+    <ItemsControl ItemsSource="{x:Bind ViewModel.Days}" IsTabStop="False" AutomationProperties.Name="Days of the week"
+                  Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.IsWeekly), Mode=OneWay}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <StackPanel Orientation="Horizontal" Spacing="4" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:RepeatDayViewModel">
+          <ToggleButton Content="{x:Bind ShortName}" IsChecked="{x:Bind IsOn, Mode=TwoWay}" Width="39" Height="36" Padding="0" FontSize="12"
+                        ToolTipService.ToolTip="{x:Bind Name}" AutomationProperties.Name="{x:Bind Name}" />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <ComboBox HorizontalAlignment="Stretch" AutomationProperties.Name="Day of the month"
+              ItemsSource="{x:Bind ViewModel.MonthlyChoices}" SelectedIndex="{x:Bind ViewModel.MonthlyIndex, Mode=TwoWay}"
+              Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.IsMonthly), Mode=OneWay}" />
+
+    <Grid ColumnSpacing="8" RowSpacing="8">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+      </Grid.RowDefinitions>
+      <TextBlock Text="Ends" VerticalAlignment="Center" />
+      <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Ends"
+                SelectedIndex="{x:Bind ViewModel.EndIndex, Mode=TwoWay}">
+        <ComboBoxItem Content="Never" />
+        <ComboBoxItem Content="On a date" />
+        <ComboBoxItem Content="After a number of times" />
+      </ComboBox>
+      <CalendarDatePicker x:Name="EndDatePicker" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="Last day"
+                          Date="{x:Bind ViewModel.EndDate, Mode=TwoWay}"
+                          Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.EndsOnDate), Mode=OneWay}" />
+      <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                  Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.EndsAfterCount), Mode=OneWay}">
+        <NumberBox Minimum="1" Maximum="999" SmallChange="1" SpinButtonPlacementMode="Compact" Width="88"
+                   Value="{x:Bind ViewModel.EndCount, Mode=TwoWay}" AutomationProperties.Name="Times left, this one included" />
+        <TextBlock Text="times left" VerticalAlignment="Center" />
+      </StackPanel>
+    </Grid>
+
+    <CheckBox Content="Count from the day it's completed" IsChecked="{x:Bind ViewModel.AfterCompletion, Mode=TwoWay}"
+              ToolTipService.ToolTip="The next date is worked out from when you complete the task, not from when it was due. Other apps ignore this." />
+
+    <TextBlock Text="{x:Bind ViewModel.Preview, Mode=OneWay}" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
+               Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+
+    <StackPanel Orientation="Horizontal" Spacing="12">
+      <Button Content="Save" Style="{StaticResource AccentButtonStyle}" Click="OnSaveClick" IsEnabled="{x:Bind ViewModel.CanSave, Mode=OneWay}" />
+      <HyperlinkButton Content="Don't repeat" Click="OnStopClick" IsEnabled="{x:Bind CanStop}" />
+    </StackPanel>
+  </StackPanel>
+</UserControl>
