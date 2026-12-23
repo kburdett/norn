@@ -145,6 +145,22 @@ public sealed class CalDavAccountsTests : IDisposable
         Assert.Equal(["Personal", "Tasks"], _store.GetCalendars(account.Id).Select(c => c.DisplayName).Order());
     }
 
+    [Theory]
+    [InlineData("/remote.php/dav/calendars/norn/", 1)] // still there: no need to look the account up
+    [InlineData("/old/calendars/norn/", 5)] // moved: the old address, then a full discovery (one redirect)
+    public async Task RediscoveringLooksTheAccountUpAgainOnlyIfItsListsHaveMoved(string storedHome, int requests)
+    {
+        StoredAccount account = _store.UpsertAccount(new Uri(Server), "norn", null, new Uri(Server + storedHome));
+        FakeDavServer server = Nextcloud();
+        using CalDavClient client = new(new Uri(Server), new CalDavCredentials("norn", "pw"), server);
+
+        await CalDavAccounts.SyncAsync(client, new StoreWriter(_store), account, new SyncOptions(Push: false, Pull: false, Rediscover: true), cancellationToken: Token);
+
+        Assert.Equal(["Personal", "Tasks"], _store.GetCalendars(account.Id).Select(l => l.DisplayName).Order());
+        Assert.Equal(new Uri($"{Server}/remote.php/dav/calendars/norn/"), _store.GetCalendarHomeUrl(account.Id));
+        Assert.Equal(requests, server.Requests.Count);
+    }
+
     [Fact]
     public async Task AFullSyncListsEverythingAgainAndRetriesWhatFailed()
     {

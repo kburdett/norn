@@ -11,7 +11,10 @@ public enum PullMethod
     /// <summary>sync-collection without a usable token: every member was listed.</summary>
     FullSync,
 
-    /// <summary>The ctag hadn't changed, so nothing was listed.</summary>
+    /// <summary>The sync token hadn't changed, so nothing was listed.</summary>
+    TokenUnchanged,
+
+    /// <summary>No sync-collection support, and the ctag hadn't changed, so nothing was listed.</summary>
     CTagUnchanged,
 
     /// <summary>No sync-collection support: every ETag was listed and compared.</summary>
@@ -28,9 +31,14 @@ public sealed record PullReport(PullMethod Method, int Listed, int Downloaded, P
 /// </summary>
 public static class CalDavPuller
 {
+    /// <param name="fromHome">
+    /// The collection's state as the calendar home listed it, if it did: saves asking the
+    /// collection itself. It may be older than a change made since; the next pull finds that.
+    /// </param>
+    /// <exception cref="CalDavException">The pull failed; the message says why.</exception>
     public static async Task<PullReport> PullAsync(
         CalDavClient client, StoreWriter store, StoredCalendar calendar, Uri calendarUrl,
-        TimeProvider? clock = null, CancellationToken cancellationToken = default)
+        TimeProvider? clock = null, CalDavCollectionState? fromHome = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(store);
@@ -40,7 +48,7 @@ public static class CalDavPuller
         DateTimeOffset started = (clock ?? TimeProvider.System).GetUtcNow();
         try
         {
-            PullReport report = await PullCoreAsync(client, store, calendar, calendarUrl, cancellationToken).ConfigureAwait(false);
+            PullReport report = await PullCoreAsync(client, store, calendar, calendarUrl, fromHome, cancellationToken).ConfigureAwait(false);
             await store.RunAsync(s => s.LogSync(calendar.Id, started, "ok",
                 $"{report.Method}: listed {report.Listed}, downloaded {report.Downloaded}, "
                 + $"added {report.Applied.Added}, updated {report.Applied.Updated}, deleted {report.Applied.Deleted}, "
@@ -55,11 +63,20 @@ public static class CalDavPuller
     }
 
     private static async Task<PullReport> PullCoreAsync(
-        CalDavClient client, StoreWriter store, StoredCalendar calendar, Uri calendarUrl, CancellationToken cancellationToken)
+        CalDavClient client, StoreWriter store, StoredCalendar calendar, Uri calendarUrl, CalDavCollectionState? fromHome, CancellationToken cancellationToken)
     {
-        IReadOnlyDictionary<string, ItemState> known = await store.RunAsync(s => s.GetItemStates(calendar.Id), cancellationToken).ConfigureAwait(false);
+        CalDavCollectionState state = fromHome is not null && CanRelyOn(fromHome, calendar)
+            ? fromHome
+            : await CalDavCalendarSync.GetStateAsync(client, calendarUrl, cancellationToken).ConfigureAwait(false);
 
-        CalDavCollectionState state = await CalDavCalendarSync.GetStateAsync(client, calendarUrl, cancellationToken).ConfigureAwait(false);
+        // The property is the token sync-collection would return now (RFC 6578 section 4), so if
+        // it's the one Norn has, there's nothing to ask for.
+        if (state.SyncToken is not null && state.SyncToken == calendar.SyncToken)
+            return await UnchangedAsync(store, calendar, state, PullMethod.TokenUnchanged, cancellationToken).ConfigureAwait(false);
+        if (state.SyncToken is null && state.CTag is not null && state.CTag == calendar.CTag)
+            return await UnchangedAsync(store, calendar, state, PullMethod.CTagUnchanged, cancellationToken).ConfigureAwait(false);
+
+        IReadOnlyDictionary<string, ItemState> known = await store.RunAsync(s => s.GetItemStates(calendar.Id), cancellationToken).ConfigureAwait(false);
         if (state.SyncToken is not null)
         {
             CalDavChanges changes = await CalDavCalendarSync.SyncCollectionAsync(client, calendarUrl, calendar.SyncToken, cancellationToken).ConfigureAwait(false);
@@ -79,18 +96,28 @@ public static class CalDavPuller
                 cancellationToken).ConfigureAwait(false);
         }
 
-        if (state.CTag is not null && state.CTag == calendar.CTag)
-        {
-            PullApplied unchanged = await store.RunAsync(s => s.ApplyPull(calendar.Id, [], [], new CollectionSyncState(null, state.CTag)), cancellationToken).ConfigureAwait(false);
-            return new PullReport(PullMethod.CTagUnchanged, 0, 0, unchanged);
-        }
-
         IReadOnlyList<CalDavMember> members = await CalDavCalendarSync.ListMembersAsync(client, calendarUrl, cancellationToken).ConfigureAwait(false);
         HashSet<string> memberPaths = members.Select(m => m.Url.AbsolutePath).ToHashSet(StringComparer.Ordinal);
         List<string> gone = known.Keys.Where(href => !memberPaths.Contains(href)).ToList();
         return await DownloadAndApplyAsync(
             client, store, calendar, calendarUrl, known, members, gone,
             new CollectionSyncState(null, state.CTag), PullMethod.ETagListing, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A server may leave the sync token out of the home's listing though the collection has one.
+    /// Taking that for "no sync-collection support" would list every task, so ask the collection.
+    /// </summary>
+    private static bool CanRelyOn(CalDavCollectionState fromHome, StoredCalendar calendar) =>
+        fromHome.SyncToken is not null || (fromHome.CTag is not null && calendar is { SyncToken: null, CTag: not null });
+
+    /// <summary>Nothing to download: records that the list was checked.</summary>
+    private static async Task<PullReport> UnchangedAsync(
+        StoreWriter store, StoredCalendar calendar, CalDavCollectionState state, PullMethod method, CancellationToken cancellationToken)
+    {
+        PullApplied nothing = await store.RunAsync(
+            s => s.ApplyPull(calendar.Id, [], [], new CollectionSyncState(state.SyncToken, state.CTag)), cancellationToken).ConfigureAwait(false);
+        return new PullReport(method, 0, 0, nothing);
     }
 
     private static async Task<PullReport> DownloadAndApplyAsync(

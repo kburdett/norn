@@ -101,9 +101,10 @@ public sealed class CalDavPullerTests : IDisposable
 
         PullReport report = await Pull();
 
-        Assert.Equal(PullMethod.Incremental, report.Method);
-        Assert.Equal(0, report.Downloaded);
-        Assert.DoesNotContain(_server.Requests, r => r.StartsWith("multiget", StringComparison.Ordinal) && r != "multiget 0");
+        Assert.Equal((PullMethod.TokenUnchanged, 0, 0), (report.Method, report.Listed, report.Downloaded));
+        Assert.Equal(["PROPFIND"], _server.Requests);
+        Assert.Equal(["A"], Summaries);
+        Assert.Equal(_server.CurrentToken, List.SyncToken);
     }
 
     [Fact]

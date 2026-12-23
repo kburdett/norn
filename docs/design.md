@@ -147,10 +147,13 @@ Muninn is a background service inside Norn. It pulls server changes into SQLite 
 
 ### Pull
 
-1. Use the `sync-collection` REPORT (RFC 6578) with the stored sync token. It returns only the items changed or deleted since the last sync.
-2. If the server lacks it, fall back to comparing `getctag`, then listing ETags with a `calendar-query` and diffing them locally.
-3. Fetch changed items in batches with `calendar-multiget`. Parse each one, upsert it, and store the new ETag.
-4. Never overwrite an item that has unpushed local changes; send it to conflict handling instead.
+1. One PROPFIND on the calendar home returns every list with its sync token and ctag. A list whose token is the stored one hasn't changed, so it isn't asked anything else: that property is the token `sync-collection` would return (RFC 6578 section 4). Most syncs find nothing, and take this one request however many lists there are.
+2. For a list that changed, use the `sync-collection` REPORT (RFC 6578) with the stored sync token. It returns only the items changed or deleted since the last sync.
+3. If the server lacks it, fall back to comparing `getctag`, then listing ETags with a `calendar-query` and diffing them locally.
+4. Fetch changed items in batches with `calendar-multiget`. Parse each one, upsert it, and store the new ETag.
+5. Never overwrite an item that has unpushed local changes; send it to conflict handling instead.
+
+*Implemented* (Dec 23, 2026; `CalDavAccounts.SyncAsync`). The home's address is kept from discovery (`accounts.calendar_home_url`). If it can't be listed, or leaves out a token a list used to have, each list is asked for its own state, as before. After a push the home is listed again, since pushing changes the tokens (a move changes two lists). `SyncRequestTests` holds the number of requests to a budget.
 
 ### Push (outbox)
 
@@ -229,7 +232,7 @@ Observed in capture rounds 1 and 2 (Nov 27, 2026), using Tasks.org with Nextclou
 - At startup, a few seconds after any local edit (debounced), on a configurable interval (default 15 minutes), when the network comes back, and on manual refresh.
 - It runs one collection at a time per account, with HTTP/2 connection reuse.
 
-*Implemented in M2* (`SyncScheduler` in Norn.Sync): one sync at a time, and requests made during a sync fold into one follow-up. Startup and manual syncs also refresh the account's lists; interval syncs skip that, to stay light. Scheduled syncs wait while offline (manual ones still run, so the user sees the real error). After a failed sync it retries sooner: 1, 2, 4 … minutes, at most the interval. In the app, background syncs only update a "Synced at …" caption, and the list reloads only when something changed. The interval is set by `NORN_SYNC_INTERVAL_SECONDS` until there's a settings page.
+*Implemented in M2* (`SyncScheduler` in Norn.Sync): one sync at a time, and requests made during a sync fold into one follow-up. Every sync that pulls also refreshes the account's lists, as the request that finds changes returns them. Startup and manual syncs do so before pushing, and look the account up again if its lists have moved. Scheduled syncs wait while offline (manual ones still run, so the user sees the real error). After a failed sync it retries sooner: 1, 2, 4 … minutes, at most the interval. In the app, background syncs only update a "Synced at …" caption, and the list reloads only when something changed. The interval is set by `NORN_SYNC_INTERVAL_SECONDS` until there's a settings page.
 
 ## Huginn: AI agent integration
 

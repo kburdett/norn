@@ -83,9 +83,9 @@ public sealed partial class AccountsService : IAsyncDisposable
         });
 
     /// <summary>
-    /// Syncs every account: push, then pull. At startup and on a manual sync it also refreshes
-    /// each account's lists (new lists, renames, colors); a manual sync also retries failed
-    /// uploads at once. Regular background syncs skip both, to stay light.
+    /// Syncs every account: push, then pull. At startup and on a manual sync it also looks an
+    /// account up again if its lists have moved on the server; a manual sync also retries failed
+    /// uploads at once. Regular background syncs do neither.
     /// </summary>
     public Task<SyncSummary> SyncAllAsync(SyncTrigger trigger, CancellationToken cancellationToken = default)
     {

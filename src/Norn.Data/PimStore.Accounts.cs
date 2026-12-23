@@ -68,6 +68,13 @@ public sealed partial class PimStore
         return command.ExecuteScalar() is string url ? new Uri(url) : null;
     }
 
+    /// <summary>Where the server keeps the account's lists, from discovery; null if unknown.</summary>
+    public Uri? GetCalendarHomeUrl(long accountId)
+    {
+        using SqliteCommand command = Command("SELECT calendar_home_url FROM accounts WHERE id = $id", ("$id", accountId));
+        return command.ExecuteScalar() is string url ? new Uri(url) : null;
+    }
+
     /// <summary>Renames an account, or changes the user name it signs in with (same server).</summary>
     /// <exception cref="StoreRefusalException">Another account already uses that server and user name.</exception>
     public void UpdateAccount(long accountId, string displayName, string userName)

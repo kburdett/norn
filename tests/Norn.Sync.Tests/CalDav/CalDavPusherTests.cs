@@ -46,7 +46,7 @@ public sealed class CalDavPusherTests : IDisposable
         CalDavPusher.PushAsync(_client, _writer, list ?? Tasks, list == Other ? FakeCalendar.OtherUrl : FakeCalendar.Url, _clock, Token);
 
     private Task<PullReport> Pull(StoredCalendar? list = null) =>
-        CalDavPuller.PullAsync(_client, _writer, list ?? Tasks, list == Other ? FakeCalendar.OtherUrl : FakeCalendar.Url, _clock, Token);
+        CalDavPuller.PullAsync(_client, _writer, list ?? Tasks, list == Other ? FakeCalendar.OtherUrl : FakeCalendar.Url, _clock, cancellationToken: Token);
 
     private StoredItem Item(string uid) => Assert.Single(_store.FindItemsByUid(uid));
 

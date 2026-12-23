@@ -108,8 +108,15 @@ public static class CalDavDiscovery
             ?? throw new CalDavException($"The server didn't say where the calendars are (no calendar-home-set on {principal}).");
     }
 
-    private static async Task<IReadOnlyList<CalDavCalendar>> ListCalendarsAsync(CalDavClient client, Uri home, CancellationToken cancellationToken)
+    /// <summary>
+    /// Every collection in a calendar home already known from discovery, each with its sync token
+    /// and ctag: one request that says which lists have changed.
+    /// </summary>
+    /// <exception cref="CalDavException">The home couldn't be listed; the message says why.</exception>
+    public static async Task<IReadOnlyList<CalDavCalendar>> ListCalendarsAsync(CalDavClient client, Uri home, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(home);
         DavResult result = await client.PropfindAsync(home, depth: 1, s_calendarsQuery, cancellationToken).ConfigureAwait(false);
         EnsureMultiStatus(client, result, "listing calendars");
 
