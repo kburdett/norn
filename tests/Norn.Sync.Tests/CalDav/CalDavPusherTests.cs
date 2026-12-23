@@ -387,6 +387,207 @@ public sealed class CalDavPusherTests : IDisposable
     }
 
     [Fact]
+    public async Task TheDelayBetweenRetriesNeverPassesAnHour()
+    {
+        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", s_now));
+        for (int i = 0; i < 10; i++)
+        {
+            _server.FailNext("PUT", HttpStatusCode.ServiceUnavailable);
+            Assert.Equal(1, (await Push()).Failed);
+            _clock.Advance(TimeSpan.FromHours(1));
+        }
+
+        Assert.Equal(1, (await Push()).Pushed);
+    }
+
+    [Fact]
+    public async Task RetryNowDoesntWaitOutTheDelay()
+    {
+        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", s_now));
+        _server.FailNext("PUT", HttpStatusCode.ServiceUnavailable);
+        await Push();
+        Assert.Equal(new PushReport(0, 0, 0), await Push());
+
+        _store.RetryNow();
+
+        Assert.Equal(new PushReport(1, 0, 0), await Push());
+    }
+
+    [Fact]
+    public async Task AnUnreachableServerFailsEachChangeAndKeepsItForLater()
+    {
+        _server.Put("a", "A");
+        await Pull();
+        Rename("a", "A renamed");
+        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", s_now));
+        _server.During("PUT a.ics", () => throw new HttpRequestException("No such host is known."));
+        _server.During("PUT new.ics", () => throw new TaskCanceledException("The request timed out."));
+
+        Assert.Equal(new PushReport(0, 0, 2), await Push());
+
+        Assert.Equal(["dirty", "new"], new[] { Item("a"), Item("new") }.Select(i => i.LocalState));
+        Assert.Collection(_store.GetOutbox(),
+            a => Assert.StartsWith($"Couldn't reach {FakeCalendar.Origin}", a.LastError, StringComparison.Ordinal),
+            b => Assert.Contains("didn't respond", b.LastError, StringComparison.Ordinal));
+
+        _store.RetryNow();
+        Assert.Equal(new PushReport(2, 0, 0), await Push());
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, "is the list read-only?")]
+    [InlineData(HttpStatusCode.InsufficientStorage, "507")]
+    public async Task ARefusedDeleteSaysWhyAndTriesAgain(HttpStatusCode status, string expected)
+    {
+        _server.Put("a", "A");
+        await Pull();
+        _store.RecordLocalDelete(Item("a").Id);
+        _server.FailNext("DELETE", status);
+
+        Assert.Equal(1, (await Push()).Failed);
+        Assert.Contains(expected, Assert.Single(_store.GetOutbox()).LastError, StringComparison.Ordinal);
+
+        _store.RetryNow();
+        Assert.Equal(1, (await Push()).Pushed);
+        Assert.False(_server.Has("a"));
+    }
+
+    [Fact]
+    public async Task AServerThatChangesTheTaskAgainDuringAMergeIsMergedNextTime()
+    {
+        _server.Put("a", "A");
+        await Pull();
+        _server.PutWith("a", "A", "PRIORITY:1");
+        Rename("a", "Changed in Norn");
+        // The first upload is refused, so Norn reads the server's version; before the merge arrives, it changes again.
+        _server.During("multiget", () => _server.During("PUT a.ics", () => _server.PutWith("a", "A", "PRIORITY:1", "DESCRIPTION:From the phone")));
+
+        Assert.Equal(new PushReport(0, 0, 1), await Push());
+        Assert.Contains("merged again on the next sync", Assert.Single(_store.GetOutbox()).LastError, StringComparison.Ordinal);
+
+        _store.RetryNow();
+        Assert.Equal(new PushReport(1, 0, 0) { Merged = 1 }, await Push());
+        foreach (string line in new[] { "SUMMARY:Changed in Norn", "PRIORITY:1", "DESCRIPTION:From the phone" })
+            Assert.Contains(line, _server.Data("a"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AServerVersionThatCantBeReadWaitsAsAConflictAndMineCanReplaceIt()
+    {
+        _server.Put("a", "A");
+        await Pull();
+        _server.PutRaw("a", "not a calendar");
+        Rename("a", "Changed in Norn");
+
+        Assert.Equal(new PushReport(0, 1, 0), await Push());
+        Assert.Equal("not a calendar", _server.Data("a")); // never overwritten without asking
+        Assert.Equal("not a calendar", _store.GetConflict(Item("a").Id)!.ServerIcs);
+
+        _store.ResolveConflict(Item("a").Id, keepMine: true);
+        Assert.Equal(new PushReport(1, 0, 0), await Push());
+        Assert.Contains("SUMMARY:Changed in Norn", _server.Data("a"), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, "Mine")]
+    [InlineData(false, "Theirs")]
+    public async Task ANewTaskWhoseAddressIsTakenIsAConflictToDecide(bool keepMine, string expected)
+    {
+        _server.Put("same", "Theirs");
+        _store.RecordLocalCreate(Tasks.Id, "same", TaskEdits.NewTask("same", "Mine", s_now));
+
+        Assert.Equal(new PushReport(0, 1, 0), await Push());
+        Assert.Contains("already exists", Assert.Single(_store.GetOutbox()).LastError, StringComparison.Ordinal);
+        Assert.Equal("create", _store.GetConflict(Item("same").Id)!.Operation);
+        Assert.Contains("SUMMARY:Theirs", _server.Data("same"), StringComparison.Ordinal);
+
+        _store.ResolveConflict(Item("same").Id, keepMine);
+        Assert.Equal(new PushReport(keepMine ? 1 : 0, 0, 0), await Push());
+
+        Assert.Equal(expected, LocalSummary("same"));
+        Assert.Contains($"SUMMARY:{expected}", _server.Data("same"), StringComparison.Ordinal);
+        Assert.Equal(("clean", _server.ETagOf("same")), (Item("same").LocalState, Item("same").ETag));
+    }
+
+    [Fact]
+    public async Task AMoveOntoATakenAddressIsAConflictAndTheOldCopyStays()
+    {
+        _server.Put("a", "A");
+        await Pull();
+        _server.Put("a", "Someone else's", FakeCalendar.OtherPath);
+        _store.RecordLocalMove(Item("a").Id, Other.Id);
+
+        Assert.Equal(new PushReport(0, 1, 0), await Push(Other));
+
+        Assert.Contains("already exists at the new address", Assert.Single(_store.GetOutbox()).LastError, StringComparison.Ordinal);
+        Assert.True(_server.Has("a"));
+        Assert.Contains("SUMMARY:Someone else's", _server.Data("a", FakeCalendar.OtherPath), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AnOldCopyChangedAfterTheMoveIsOnlyDeletedOnceTheUserSaysTo()
+    {
+        _server.Put("a", "A");
+        await Pull();
+        _store.RecordLocalMove(Item("a").Id, Other.Id);
+        _server.During("DELETE a.ics", () => _server.Put("a", "Changed on the phone"));
+
+        Assert.Equal(new PushReport(0, 1, 0), await Push(Other));
+        long id = Item("a").Id;
+        Assert.Equal("move", _store.GetConflict(id)!.Operation);
+        Assert.Contains("SUMMARY:Changed on the phone", _server.Data("a"), StringComparison.Ordinal);
+        Assert.Contains("can only be finished", Assert.Throws<StoreRefusalException>(() => _store.ResolveConflict(id, keepMine: false)).Message, StringComparison.Ordinal);
+
+        _store.ResolveConflict(id, keepMine: true); // "Finish the move"
+        _server.Requests.Clear();
+        Assert.Equal(new PushReport(1, 0, 0), await Push(Other));
+
+        Assert.Equal(["DELETE a.ics"], Writes); // the new copy was there already
+        Assert.Equal((false, true), (_server.Has("a"), _server.Has("a", FakeCalendar.OtherPath)));
+        Assert.Equal(("Other", "clean"), (Item("a").ListName, Item("a").LocalState));
+    }
+
+    [Fact]
+    public async Task AnEditedTaskThatIsMovedTakesTheEditAlong()
+    {
+        _server.Put("a", "A");
+        await Pull();
+        Rename("a", "Edited and moved");
+        _store.RecordLocalMove(Item("a").Id, Other.Id);
+
+        Assert.Equal("move", Assert.Single(_store.GetOutbox()).Operation);
+        Assert.Equal(1, (await Push(Other)).Pushed);
+        Assert.Contains("SUMMARY:Edited and moved", _server.Data("a", FakeCalendar.OtherPath), StringComparison.Ordinal);
+        Assert.False(_server.Has("a"));
+    }
+
+    [Fact]
+    public async Task AnEditedTaskThatIsDeletedIsOnlyDeleted()
+    {
+        _server.Put("a", "A");
+        await Pull();
+        Rename("a", "Edited and deleted");
+        _store.RecordLocalDelete(Item("a").Id);
+
+        Assert.Equal("delete", Assert.Single(_store.GetOutbox()).Operation);
+        Assert.Equal(1, (await Push()).Pushed);
+        Assert.Equal(["DELETE a.ics"], Writes);
+        Assert.False(_server.Has("a"));
+    }
+
+    [Fact]
+    public async Task ANewTaskMovedBeforePushingIsOnlyCreatedInTheNewList()
+    {
+        _store.RecordLocalCreate(Tasks.Id, "new", TaskEdits.NewTask("new", "Pay water bill", s_now));
+        _store.RecordLocalMove(Item("new").Id, Other.Id);
+
+        Assert.Equal(new PushReport(0, 0, 0), await Push());
+        Assert.Equal(new PushReport(1, 0, 0), await Push(Other));
+        Assert.Equal(["PUT new.ics"], Writes);
+        Assert.True(_server.Has("new", FakeCalendar.OtherPath));
+    }
+
+    [Fact]
     public async Task AServerThatRewritesUploadsIsReadBack()
     {
         _server.RewritesUploads = true;

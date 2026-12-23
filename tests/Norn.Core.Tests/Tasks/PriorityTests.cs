@@ -26,6 +26,13 @@ public class PriorityTests
         Assert.Equal(level, Priority.Level(rfc));
     }
 
+    [Theory]
+    [InlineData(Priority.None, "No priority")]
+    [InlineData(Priority.Low, "Low priority")]
+    [InlineData(Priority.Medium, "Medium priority")]
+    [InlineData(Priority.High, "High priority")]
+    public void LevelsInWords(int level, string text) => Assert.Equal(text, Priority.Describe(level));
+
     [Fact]
     public void OnlyFourLevels() => Assert.Throws<ArgumentOutOfRangeException>(() => Priority.ToRfc(5));
 }

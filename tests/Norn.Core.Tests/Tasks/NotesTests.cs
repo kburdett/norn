@@ -129,5 +129,85 @@ public class NotesTests
     }
 
     [Fact]
+    public void ABlockOfHtmlIsShownAsTypedNeverInterpreted()
+    {
+        const string Html = "<div onclick=\"steal()\">\n<img src=x onerror=alert(1)>\n</div>";
+        NoteBlock block = Assert.Single(Notes.Parse(Html));
+        Assert.Equal(NoteBlockKind.Paragraph, block.Kind);
+        Assert.Equal(Html, Text(block));
+        Assert.All(block.Inlines, i => Assert.Null(i.Link));
+    }
+
+    [Fact]
+    public void HtmlInsideASentenceIsShownAsTyped()
+    {
+        NoteBlock block = Assert.Single(Notes.Parse("Click <a href=\"javascript:alert(1)\">here</a> now"));
+        Assert.Equal("Click <a href=\"javascript:alert(1)\">here</a> now", Text(block));
+        Assert.All(block.Inlines, i => Assert.Null(i.Link));
+    }
+
+    [Fact]
+    public void AListItemsOwnBlocksAreIndentedUnderIt()
+    {
+        IReadOnlyList<NoteBlock> blocks = Notes.Parse("- Pack\n  - Socks\n  - Shirts\n\n  More about packing\n- Leave");
+        Assert.Equal(
+            [("Pack", 1, "•"), ("Socks", 2, "•"), ("Shirts", 2, "•"), ("More about packing", 1, null), ("Leave", 1, "•")],
+            blocks.Select(b => (Text(b), b.Level, b.Marker)));
+    }
+
+    [Fact]
+    public void CheckboxesShowWhetherTheyreTicked()
+    {
+        IReadOnlyList<NoteBlock> blocks = Notes.Parse("- [ ] to do\n- [x] done");
+        Assert.Equal(["☐", "☑"], blocks.Select(b => b.Marker));
+        Assert.Equal(["to do", "done"], blocks.Select(b => Text(b).Trim()));
+    }
+
+    [Theory]
+    [InlineData("See <https://example.com/a> soon", "https://example.com/a", "https://example.com/a", NoteLinkKind.Web)]
+    [InlineData("Ask <ana@example.org> soon", "ana@example.org", "mailto:ana@example.org", NoteLinkKind.Email)]
+    public void AddressesInAngleBracketsAreLinks(string markdown, string shown, string target, NoteLinkKind kind)
+    {
+        NoteInline link = Assert.Single(Notes.Parse(markdown)[0].Inlines, i => i.Link is not null);
+        Assert.Equal((shown, new Uri(target), kind), (link.Text, link.Link, link.LinkKind));
+    }
+
+    [Fact]
+    public void AnUnsafeAddressInAngleBracketsIsOnlyText()
+    {
+        NoteBlock block = Assert.Single(Notes.Parse("Open <file:///C:/Windows/System32/calc.exe> now"));
+        Assert.Contains("calc.exe", Text(block), StringComparison.Ordinal);
+        Assert.All(block.Inlines, i => Assert.Equal((null, NoteLinkKind.None), (i.Link, i.LinkKind)));
+    }
+
+    [Fact]
+    public void APictureIsOnlyItsDescription()
+    {
+        NoteBlock block = Assert.Single(Notes.Parse("Map: ![the *route*](https://tracker.example.com/pixel.png)"));
+        Assert.Equal("Map: [the route]", Text(block));
+        Assert.All(block.Inlines, i => Assert.Null(i.Link)); // nothing to fetch or open
+    }
+
+    [Fact]
+    public void ALinkWithNoTextShowsItsAddress()
+    {
+        NoteInline link = Assert.Single(Notes.Parse("[](https://example.com/x)")[0].Inlines);
+        Assert.Equal(("https://example.com/x", new Uri("https://example.com/x")), (link.Text, link.Link));
+    }
+
+    [Fact]
+    public void EntitiesAreShownAsTheCharacterTheyMean() =>
+        Assert.Equal("Fish & chips © 2026", Text(Assert.Single(Notes.Parse("Fish &amp; chips &copy; 2026"))));
+
+    [Fact]
+    public void ARuleIsShownAsALine()
+    {
+        IReadOnlyList<NoteBlock> blocks = Notes.Parse("Before\n\n***\n\nAfter");
+        Assert.Equal(["Before", "———", "After"], blocks.Select(Text));
+    }
+
+    private static string Text(NoteBlock block) => string.Concat(block.Inlines.Select(i => i.Text));
+
+    [Fact]
     public void NoNotesNoBlocks() => Assert.Empty(Notes.Parse("  "));
 }

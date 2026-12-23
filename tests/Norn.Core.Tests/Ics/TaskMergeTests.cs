@@ -132,6 +132,69 @@ public class TaskMergeTests
     }
 
     [Fact]
+    public void CoordinatesAndPlaceNameAreOneLocation()
+    {
+        string baseTask = Task("Visit", 1, "GEO:40.5;-73.25", "LOCATION:Old office");
+        string local = Task("Visit", 2, "GEO:41.5;-74.25", "LOCATION:Old office");
+        string server = Task("Visit", 2, "GEO:40.5;-73.25", "LOCATION:New office");
+
+        MergeResult merged = TaskMerge.Merge(baseTask, local, server, s_now);
+
+        // Not the new coordinates under the other place's name.
+        Assert.Equal("Location", Assert.Single(merged.Conflicts).Field);
+        Assert.Equal("New office", Fields(merged.Ics).Location);
+        Assert.Equal(new GeoPoint(40.5, -73.25), Fields(merged.Ics).Geo);
+
+        TaskFields mine = Fields(TaskMerge.ApplyLocal(merged.Ics, local, ["Location"], s_now));
+        Assert.Equal(("Old office", new GeoPoint(41.5, -74.25)), (mine.Location, mine.Geo));
+    }
+
+    [Theory]
+    [InlineData("Title", "Pay bill")]
+    [InlineData("Notes", "Account 42")]
+    [InlineData("Priority", "High priority")]
+    [InlineData("Categories", "Home, Money")]
+    [InlineData("Completion", "Completed")]
+    [InlineData("Dates and repeat", "Starts 2026-12-01 · Due 2026-12-04 · Every week")]
+    [InlineData("Reminders", "2 reminders")]
+    [InlineData("Parent task", "p@norn.invalid")]
+    [InlineData("X-APPLE-SORT-ORDER", "12")]
+    public void AFieldIsDescribedInWords(string field, string expected)
+    {
+        string task = Task("Pay bill", 1, "DESCRIPTION:Account 42", "PRIORITY:1", "CATEGORIES:Home,Money", "STATUS:COMPLETED",
+            "DTSTART;VALUE=DATE:20261201", "DUE;VALUE=DATE:20261204", "RRULE:FREQ=WEEKLY", "RELATED-TO:p@norn.invalid", "X-APPLE-SORT-ORDER:12",
+            "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:x", "TRIGGER:-PT15M", "END:VALARM",
+            "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:x", "TRIGGER:-PT1H", "END:VALARM");
+        Assert.Equal(expected, Describe(task, field));
+    }
+
+    [Theory]
+    [InlineData("Title", "(none)")]
+    [InlineData("Notes", "(none)")]
+    [InlineData("Priority", "No priority")]
+    [InlineData("Categories", "(none)")]
+    [InlineData("Completion", "Not completed")]
+    [InlineData("Dates and repeat", "(none)")]
+    [InlineData("Reminders", "(none)")]
+    [InlineData("Parent task", "(none)")]
+    [InlineData("Location", "(none)")]
+    [InlineData("X-APPLE-SORT-ORDER", "(none)")]
+    public void AFieldThatIsntSetSaysSo(string field, string expected) => Assert.Equal(expected, Describe(Task("", 1), field));
+
+    [Fact]
+    public void DescriptionsOfTheRemainingCases()
+    {
+        Assert.Equal("Cancelled", Describe(Task("A", 1, "STATUS:CANCELLED"), "Completion"));
+        Assert.Equal("1 reminder", Describe(Task("A", 1, "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:x", "TRIGGER:-PT15M", "END:VALARM"), "Reminders"));
+        Assert.EndsWith(" · Old office", Describe(Task("A", 1, "GEO:40.5;-73.25", "LOCATION:Old office"), "Location"), StringComparison.Ordinal);
+        Assert.Equal(new string('n', 80) + "…", Describe(Task("A", 1, "DESCRIPTION:" + new string('n', 81)), "Notes"));
+        Assert.Equal("(unreadable)", Describe("not a calendar", "Title"));
+    }
+
+    private static string Describe(string ics, string field) =>
+        TaskMerge.DescribeField(ics, field, TimeZoneInfo.Utc, System.Globalization.CultureInfo.InvariantCulture);
+
+    [Fact]
     public void WithoutABaseFieldsSetDifferentlyConflictAndFieldsOnOneSideAreAdded()
     {
         string local = Task("Mine", 0, "PRIORITY:1");

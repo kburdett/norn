@@ -115,6 +115,29 @@ public sealed class BulkToolsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AnAgentThatGivesUpWithdrawsTheQuestion()
+    {
+        TaskCompletionSource withdrawn = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _confirmer.Answer = async (_, token) =>
+        {
+            using CancellationTokenRegistration given = token.Register(() => withdrawn.TrySetResult());
+            await Task.Delay(Timeout.Infinite, token);
+            return true;
+        };
+        using CancellationTokenSource agent = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        Dictionary<string, object?> arguments = new() { ["uids"] = JsonElement.Parse("""["milk"]""") };
+        ValueTask<CallToolResult> call = _session.Client.CallToolAsync("delete_tasks", arguments, cancellationToken: agent.Token);
+        await _confirmer.Asked.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        await agent.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await call);
+        await withdrawn.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken); // the dialog closes
+        Assert.True(Exists("milk"));
+        Assert.Empty(Store.GetAgentActivity());
+    }
+
+    [Fact]
     public async Task ChangesNothingIfATaskChangesWhileTheUserDecides()
     {
         _confirmer.Answer = async (_, _) =>
@@ -160,6 +183,24 @@ public sealed class BulkToolsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task WontMoveBetweenAccountsOrTouchATaskWithAMoveWaiting()
+    {
+        // The other account's list is seeded read-only; make it writable, so only the account is in the way.
+        long homeAccount = Store.GetTaskDetail(Store.FindItemsByUid("plants").Single().Id)!.AccountId;
+        Store.UpsertCollection(homeAccount, "/cal/personal/", "Personal", null, true, false, false);
+        Assert.Contains("“Buy milk” is in another account; tasks can only move between lists of the same account. Nothing was changed.",
+            await _session.ErrorAsync("move_tasks", $$"""{"uids":["milk","mom"],"list":"{{_session.HomePersonalId}}"}"""), StringComparison.Ordinal);
+
+        Store.MoveTask(Store.FindItemsByUid("mom").Single().Id, _session.WorkId);
+        Assert.Contains("“Call Mom” has a move waiting to be sent to the server", await _session.ErrorAsync("delete_tasks", """{"uids":["milk","mom"]}"""), StringComparison.Ordinal);
+        Assert.Contains("“Call Mom” has a move waiting to be sent to the server", await _session.ErrorAsync("move_tasks", $$"""{"uids":["mom"],"list":"{{_session.PersonalId}}"}"""), StringComparison.Ordinal);
+
+        Assert.Empty(_confirmer.Requests);
+        Assert.True(Exists("milk"));
+        Assert.Empty(Store.GetAgentActivity());
+    }
+
+    [Fact]
     public async Task UndoPutsDeletedTasksBack()
     {
         await _session.ResultAsync("delete_tasks", """{"uids":["taxes","mom"]}""");
@@ -181,6 +222,22 @@ public sealed class BulkToolsTests : IAsyncLifetime
         Store.RestoreDeleted(milk, s_later); // the user's own undo, say
         StoreRefusalException error = Assert.Throws<StoreRefusalException>(() => Store.UndoAgentActivity(Latest().Id, s_later));
         Assert.Equal("“Buy milk” is back already, so there's nothing to undo.", error.Message);
+    }
+
+    [Fact]
+    public async Task UndoOfADeleteIsRefusedOnceTheListIsReadOnlyOrGone()
+    {
+        long accountId = Store.GetTaskDetail(Store.FindItemsByUid("milk").Single().Id)!.AccountId;
+        await _session.ResultAsync("delete_tasks", """{"uids":["milk"]}""");
+
+        Store.UpsertCollection(accountId, "/cal/personal/", "Personal", null, true, false, true);
+        Assert.Equal("“Personal” is read-only now, so “Buy milk” can't be put back.",
+            Assert.Throws<StoreRefusalException>(() => Store.UndoAgentActivity(Latest().Id, s_later)).Message);
+
+        Store.DeleteAccount(accountId);
+        Assert.Equal("The list “Buy milk” was in is gone, so it can't be put back.",
+            Assert.Throws<StoreRefusalException>(() => Store.UndoAgentActivity(Latest().Id, s_later)).Message);
+        Assert.Null(Latest().UndoneAt);
     }
 
     [Fact]
