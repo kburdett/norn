@@ -10,10 +10,9 @@ public class TaskFieldEditsTests
     private static readonly DateTimeOffset s_now = new(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours(-5));
     private const string Zone = "America/New_York";
 
-    private static string Task(params string[] lines) => string.Join("\r\n", [
-        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Tasks.org//EN",
-        "BEGIN:VTODO", "UID:t@norn.invalid", "DTSTAMP:20261127T200000Z", "SEQUENCE:1", "SUMMARY:Test",
-        "STATUS:NEEDS-ACTION", "X-TASKS-ORG:keep", .. lines, "END:VTODO", "END:VCALENDAR", ""]);
+    private static string Task(params string[] lines) =>
+        TestIcs.Todo("t@norn.invalid", "Test",
+        ["SEQUENCE:1", "STATUS:NEEDS-ACTION", "X-TASKS-ORG:keep", .. lines]);
 
     private static string? Line(string ics, string name) =>
         ics.Split("\r\n").FirstOrDefault(l => l.StartsWith(name + ":", StringComparison.Ordinal) || l.StartsWith(name + ";", StringComparison.Ordinal));

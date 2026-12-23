@@ -18,9 +18,9 @@ internal sealed class HuginnSession : IAsyncDisposable
     /// <summary>Saturday, Dec 19, 2026, 10:00, in a UTC+1 zone.</summary>
     public static readonly DateTimeOffset Now = new(2026, 12, 19, 10, 0, 0, TimeSpan.FromHours(1));
 
-    private readonly string _database;
+    private readonly TempDatabase _database;
 
-    private HuginnSession(string database, string pipeName, Huginn huginn, McpClient client, DirectWriter? writer, FakeTimeProvider clock)
+    private HuginnSession(TempDatabase database, string pipeName, Huginn huginn, McpClient client, DirectWriter? writer, FakeTimeProvider clock)
     {
         Clock = clock;
         _database = database;
@@ -57,15 +57,15 @@ internal sealed class HuginnSession : IAsyncDisposable
     public static async Task<HuginnSession> StartAsync(
         bool writable = false, FakeConfirmer? confirmer = null, ILogger? logger = null, Func<IAgentWriter, IAgentWriter>? wrapWriter = null)
     {
-        string database = Path.Combine(Path.GetTempPath(), "norn-tests", Guid.NewGuid().ToString("N") + ".db");
-        (long Personal, long Work, long HomePersonal) ids = Seed(database);
+        TempDatabase database = new();
+        (long Personal, long Work, long HomePersonal) ids = Seed(database.Path);
         FakeTimeProvider clock = new(Now.ToUniversalTime());
         // Europe/Paris is UTC+1 in December, like the seeded times assume, and has an IANA ID to write.
         clock.SetLocalTimeZone(TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris"));
         string pipeName = "norn-test-" + Guid.NewGuid().ToString("N");
-        DirectWriter? writer = writable ? new DirectWriter(PimStore.Open(database, clock)) : null;
+        DirectWriter? writer = writable ? new DirectWriter(PimStore.Open(database.Path, clock)) : null;
         IAgentWriter? given = writer is null || wrapWriter is null ? writer : wrapWriter(writer);
-        Huginn huginn = new(database, pipeName, clock, given, confirmer, logger);
+        Huginn huginn = new(database.Path, pipeName, clock, given, confirmer, logger);
         huginn.Start();
         McpClient client = await ConnectAsync(pipeName);
         return new HuginnSession(database, pipeName, huginn, client, writer, clock)
@@ -120,17 +120,8 @@ internal sealed class HuginnSession : IAsyncDisposable
         await Client.DisposeAsync();
         await Huginn.DisposeAsync();
         Writer?.Dispose();
-        SqliteCleanup();
-    }
-
-    private void SqliteCleanup()
-    {
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        foreach (string suffix in new[] { "", "-wal", "-shm" })
-        {
-            try { File.Delete(_database + suffix); }
-            catch (IOException) { /* best effort */ }
-        }
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); // or the file is still in use
+        _database.Dispose();
     }
 
     private static (long Personal, long Work, long HomePersonal) Seed(string database)
@@ -161,10 +152,7 @@ internal sealed class HuginnSession : IAsyncDisposable
             new CollectionSyncState("t", null));
 
     private static (string, string) Todo(string uid, string summary, params string[] extra) =>
-        (uid, string.Join("\r\n", [
-            "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//test//EN",
-            "BEGIN:VTODO", $"UID:{uid}", "DTSTAMP:20261127T200000Z", $"SUMMARY:{summary}", .. extra, "END:VTODO",
-            "END:VCALENDAR", ""]));
+        (uid, TestIcs.Todo(uid, summary, extra));
 }
 
 /// <summary>Stands in for the app's writer: its own connection, one write at a time.</summary>

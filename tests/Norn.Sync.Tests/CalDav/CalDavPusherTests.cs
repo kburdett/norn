@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.Extensions.Time.Testing;
 using Norn.Core.Ics;
 using Norn.Data;
 using Norn.Sync.CalDav;
@@ -15,7 +16,7 @@ public sealed class CalDavPusherTests : IDisposable
     private readonly StoreWriter _writer;
     private readonly FakeCalendar _server = new();
     private readonly CalDavClient _client;
-    private readonly ManualClock _clock = new(s_now);
+    private readonly FakeTimeProvider _clock = new(s_now);
     private readonly long _accountId;
 
     public CalDavPusherTests()

@@ -78,6 +78,7 @@ norn/
     Norn.Agent.Tests/    Huginn over a real pipe, with a real MCP client
     Norn.Core.Tests/
     Norn.Sync.Tests/     includes the real-world VTODO corpus
+    Shared/              iCalendar texts and a temporary database, compiled into each project
   docs/
     design.md            this document
     adr/                 one file per architecture decision
