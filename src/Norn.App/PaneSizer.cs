@@ -24,7 +24,11 @@ public sealed partial class PaneSizer : ContentControl
         Width = 8;
         IsTabStop = true;
         UseSystemFocusVisuals = true;
-        Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        // Something to press: ContentControl's template doesn't draw its own Background, so without
+        // this no pointer input arrives.
+        HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        VerticalContentAlignment = VerticalAlignment.Stretch;
+        Content = new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
         ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
         AutomationProperties.SetName(this, "Resize details pane (Left and Right arrow keys)");
     }
