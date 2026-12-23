@@ -84,6 +84,9 @@ internal static partial class LogMessages
     [LoggerMessage(Level = LogLevel.Warning, Message = "An edit to item {Item} failed: {Error}")]
     public static partial void EditFailed(this ILogger logger, long item, string error);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A sync was still running when Norn closed")]
+    public static partial void SyncOutlivedShutdown(this ILogger logger);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "An edit to item {Item} failed unexpectedly")]
     public static partial void EditFailedUnexpectedly(this ILogger logger, long item, Exception exception);
 }

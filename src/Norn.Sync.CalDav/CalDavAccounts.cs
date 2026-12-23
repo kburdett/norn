@@ -55,7 +55,7 @@ public static class CalDavAccounts
     /// <exception cref="CalDavException">Discovery failed (unreachable, wrong password, not CalDAV).</exception>
     /// <exception cref="ArgumentException">The URL isn't HTTPS (or HTTP to localhost).</exception>
     public static async Task<StoredAccount> AddAsync(
-        PimStore store, ICredentialStore credentials, Uri serverUrl, string userName, string password,
+        StoreWriter store, ICredentialStore credentials, Uri serverUrl, string userName, string password,
         HttpMessageHandler? handler = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(store);
@@ -63,11 +63,14 @@ public static class CalDavAccounts
         using CalDavClient client = new(serverUrl, new CalDavCredentials(userName, password), handler);
         CalDavDiscoveryResult discovery = await CalDavDiscovery.DiscoverAsync(client, cancellationToken).ConfigureAwait(false);
 
-        StoredAccount account = Remember(store, client, discovery);
-        string reference = CredentialReference(serverUrl);
-        credentials.Save(reference, userName, password);
-        store.SetCredentialReference(account.Id, reference);
-        return account with { CredentialReference = reference };
+        return await store.RunAsync(s =>
+        {
+            StoredAccount account = Remember(s, client, discovery);
+            string reference = CredentialReference(serverUrl);
+            credentials.Save(reference, userName, password);
+            s.SetCredentialReference(account.Id, reference);
+            return account with { CredentialReference = reference };
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -95,12 +98,13 @@ public static class CalDavAccounts
     }
 
     /// <summary>
-    /// Syncs every task list of <paramref name="account"/>: push (all lists first, so a moved
+    /// Syncs every task list of <paramref name="account"/>, taking turns with other writes to
+    /// <paramref name="store"/> (never run two syncs of one account at once): push (all lists first, so a moved
     /// task's new copy exists before its old list is pulled), then pull. A list that fails is
     /// reported and the rest carry on.
     /// </summary>
     public static async Task<AccountSyncReport> SyncAsync(
-        CalDavClient client, PimStore store, StoredAccount account, SyncOptions options,
+        CalDavClient client, StoreWriter store, StoredAccount account, SyncOptions options,
         TimeProvider? clock = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(client);
@@ -111,15 +115,15 @@ public static class CalDavAccounts
         if (options.Rediscover)
         {
             CalDavDiscoveryResult discovery = await CalDavDiscovery.DiscoverAsync(client, cancellationToken).ConfigureAwait(false);
-            Remember(store, client, discovery);
+            await store.RunAsync(s => Remember(s, client, discovery), cancellationToken).ConfigureAwait(false);
         }
 
-        List<StoredCalendar> lists = store.GetCalendars(account.Id).Where(c => c.SupportsTasks).ToList();
+        List<StoredCalendar> lists = await store.RunAsync(s => s.GetCalendars(account.Id).Where(c => c.SupportsTasks).ToList(), cancellationToken).ConfigureAwait(false);
         Dictionary<long, ListSyncReport> reports = lists.ToDictionary(l => l.Id, l => new ListSyncReport(l.DisplayName ?? l.Href, null, null, null));
 
         if (options.Push)
         {
-            if (options.RetryFailedNow) store.RetryNow();
+            if (options.RetryFailedNow) await store.RunAsync(s => s.RetryNow(), cancellationToken).ConfigureAwait(false);
             foreach (StoredCalendar list in lists)
             {
                 PushReport push = await CalDavPusher.PushAsync(client, store, list, UrlOf(client, list), clock, cancellationToken).ConfigureAwait(false);
@@ -131,12 +135,11 @@ public static class CalDavAccounts
         {
             foreach (StoredCalendar list in lists)
             {
-                StoredCalendar current = store.GetCollection(list.AccountId, list.Href)!;
-                if (options.Full)
+                StoredCalendar current = await store.RunAsync(s =>
                 {
-                    store.ResetSyncState(current.Id);
-                    current = current with { SyncToken = null, CTag = null };
-                }
+                    if (options.Full) s.ResetSyncState(list.Id);
+                    return s.GetCollection(list.AccountId, list.Href)!;
+                }, cancellationToken).ConfigureAwait(false);
                 try
                 {
                     PullReport pull = await CalDavPuller.PullAsync(client, store, current, UrlOf(client, list), cancellationToken).ConfigureAwait(false);

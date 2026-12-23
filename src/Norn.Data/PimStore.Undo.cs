@@ -46,19 +46,20 @@ public sealed partial class PimStore
         ArgumentNullException.ThrowIfNull(snapshots);
         foreach (ItemSnapshot snapshot in snapshots)
         {
-            if (ItemExists(snapshot.ItemId) && GetItem(snapshot.ItemId) is { LocalState: "deleted" })
+            StoredItem? deleted = FindDeleted(snapshot);
+            if (deleted is not null)
             {
                 // Still waiting to be pushed: turn the delete back into an edit of the old text.
-                string restored = Norn.Core.Ics.TaskEdits.AsNewRevision(snapshot.RawIcs, GetItem(snapshot.ItemId).RawIcs, now);
+                string restored = Norn.Core.Ics.TaskEdits.AsNewRevision(snapshot.RawIcs, deleted.RawIcs, now);
                 using SqliteTransaction transaction = _connection.BeginTransaction();
                 Execute(transaction, "UPDATE outbox SET op = 'update', last_error = NULL, attempts = 0, next_attempt_at = NULL WHERE item_id = $id",
-                    ("$id", snapshot.ItemId));
+                    ("$id", deleted.Id));
                 Execute(transaction, "UPDATE items SET raw_ics = $raw, local_state = 'dirty' WHERE id = $id",
-                    ("$raw", restored), ("$id", snapshot.ItemId));
-                WriteTask(transaction, snapshot.ItemId, Norn.Core.Ics.IcsItemParser.Parse(restored).Task);
+                    ("$raw", restored), ("$id", deleted.Id));
+                WriteTask(transaction, deleted.Id, Norn.Core.Ics.IcsItemParser.Parse(restored).Task);
                 transaction.Commit();
             }
-            else if (!ItemExists(snapshot.ItemId) && snapshot.Uid is { } uid && FindItemsByUid(uid).Count == 0)
+            else if (snapshot.Uid is { } uid && FindItemsByUid(uid).Count == 0)
             {
                 RecordLocalCreate(snapshot.CalendarId, uid, snapshot.RawIcs);
             }
@@ -102,6 +103,21 @@ public sealed partial class PimStore
                 RecordLocalMove(snapshot.ItemId, snapshot.CalendarId);
             }
         }
+    }
+
+    /// <summary>
+    /// The snapshot's item, if it's deleted here but the server hasn't been told yet. The UID has
+    /// to match: a row's id can be given to a new task, and a task deleted during its first upload
+    /// can come back under another id.
+    /// </summary>
+    private StoredItem? FindDeleted(ItemSnapshot snapshot)
+    {
+        using SqliteCommand command = Command("""
+            SELECT id FROM items
+            WHERE local_state = 'deleted' AND uid IS $uid AND (id = $id OR ($uid IS NOT NULL AND collection_id = $collection))
+            ORDER BY id = $id DESC LIMIT 1
+            """, ("$id", snapshot.ItemId), ("$uid", snapshot.Uid), ("$collection", snapshot.CalendarId));
+        return command.ExecuteScalar() is long id ? GetItem(id) : null;
     }
 
     private bool ItemExists(long itemId)

@@ -121,7 +121,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _settings.AgentAccess = value;
         _settings.Save();
         if (value) _huginn.Start();
-        else _huginn.Stop();
+        else _huginn.StopAsync().Forget();
     }
 
     /// <summary>What an agent runs to reach Norn: norn-mcp, beside Norn.exe.</summary>

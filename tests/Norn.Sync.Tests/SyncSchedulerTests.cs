@@ -20,8 +20,11 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero));
     private readonly Channel<SyncTrigger> _syncs = Channel.CreateUnbounded<SyncTrigger>();
     private readonly Channel<SyncRun<bool>> _completed = Channel.CreateUnbounded<SyncRun<bool>>();
+    private readonly Channel<Exception> _handlerFailures = Channel.CreateUnbounded<Exception>();
     private readonly SyncScheduler<bool> _scheduler;
     private bool _online = true;
+    private Exception? _onlineCheckError;
+    private Exception? _reporterError;
     private Func<SyncTrigger, CancellationToken, Task<bool>> _behaviour = (_, _) => Task.FromResult(true);
 
     public SyncSchedulerTests()
@@ -33,8 +36,13 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
                 return await _behaviour(trigger, ct);
             },
             succeeded: ok => ok,
-            isOnline: () => _online,
-            _clock, s_schedule);
+            isOnline: () => _onlineCheckError is null ? _online : throw _onlineCheckError,
+            _clock, s_schedule,
+            handlerFailed: ex =>
+            {
+                _handlerFailures.Writer.TryWrite(ex);
+                if (_reporterError is not null) throw _reporterError;
+            });
         _scheduler.Completed += (_, run) => _completed.Writer.TryWrite(run);
     }
 
@@ -45,6 +53,23 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
     private async Task<SyncTrigger> NextSync() => await _syncs.Reader.ReadAsync(Token).AsTask().WaitAsync(s_patience, Token);
 
     private async Task<SyncRun<bool>> NextCompletion() => await _completed.Reader.ReadAsync(Token).AsTask().WaitAsync(s_patience, Token);
+
+    private async Task<Exception> NextHandlerFailure() => await _handlerFailures.Reader.ReadAsync(Token).AsTask().WaitAsync(s_patience, Token);
+
+    /// <summary>Checks the scheduler still works: Sync now completes, the next regular sync runs, and disposing doesn't throw.</summary>
+    private async Task AssertStillSchedulingAndDisposesCleanly()
+    {
+        SyncRun<bool> run = await _scheduler.SyncNowAsync(Token).WaitAsync(s_patience, Token);
+        Assert.Equal(SyncTrigger.Manual, run.Trigger);
+        Assert.Equal(SyncTrigger.Manual, await NextSync());
+        await NextCompletion();
+
+        _clock.Advance(s_schedule.Interval);
+        Assert.Equal(SyncTrigger.Interval, await NextSync());
+        await NextCompletion();
+
+        await _scheduler.DisposeAsync().AsTask().WaitAsync(s_patience, Token);
+    }
 
     /// <summary>Gives the loop a moment (real time) to act, then checks it didn't sync.</summary>
     private async Task AssertNoSync()
@@ -71,6 +96,27 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
         _clock.Advance(s_schedule.StartupDelay);
 
         Assert.Equal(SyncTrigger.Startup, await NextSync());
+    }
+
+    [Fact]
+    public async Task SyncNowRunsOfflineEvenAsAScheduledSyncComesDue()
+    {
+        _online = false;
+        TaskCompletionSource<Task<SyncRun<bool>>> asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        // The loop is in this handler, so both have happened when it looks again: the next regular
+        // sync is due, and someone is waiting for a sync.
+        _scheduler.WaitingForNetwork += (_, _) =>
+        {
+            if (asked.Task.IsCompleted) return;
+            _clock.Advance(s_schedule.Interval);
+            asked.SetResult(_scheduler.SyncNowAsync(Token));
+        };
+        _scheduler.Start();
+        _clock.Advance(s_schedule.StartupDelay);
+
+        SyncRun<bool> run = await (await asked.Task.WaitAsync(s_patience, Token)).WaitAsync(s_patience, Token);
+
+        Assert.Equal(SyncTrigger.Manual, run.Trigger);
     }
 
     [Fact]
@@ -264,5 +310,102 @@ public sealed class SyncSchedulerTests : IAsyncDisposable
         await _scheduler.DisposeAsync().AsTask().WaitAsync(s_patience, Token);
 
         await cancelled.Task.WaitAsync(s_patience, Token);
+    }
+
+    [Fact]
+    public async Task AThrowingStartedSubscriberIsReportedAndSchedulingCarriesOn()
+    {
+        InvalidOperationException error = new("boom");
+        TaskCompletionSource<SyncTrigger> second = new();
+        _scheduler.Started += (_, _) => throw error;
+        _scheduler.Started += (_, trigger) => second.TrySetResult(trigger);
+
+        await StartAndSettle();
+
+        Assert.Equal(SyncTrigger.Startup, await second.Task.WaitAsync(s_patience, Token));
+        Assert.Same(error, await NextHandlerFailure());
+        await AssertStillSchedulingAndDisposesCleanly();
+    }
+
+    [Fact]
+    public async Task AThrowingCompletedSubscriberIsReportedAndSchedulingCarriesOn()
+    {
+        InvalidOperationException error = new("boom");
+        TaskCompletionSource<SyncRun<bool>> second = new();
+        _scheduler.Completed += (_, _) => throw error;
+        _scheduler.Completed += (_, run) => second.TrySetResult(run);
+
+        await StartAndSettle();
+
+        Assert.Equal(SyncTrigger.Startup, (await second.Task.WaitAsync(s_patience, Token)).Trigger);
+        Assert.Same(error, await NextHandlerFailure());
+        await AssertStillSchedulingAndDisposesCleanly();
+    }
+
+    [Fact]
+    public async Task AThrowingWaitingForNetworkSubscriberIsReportedAndSchedulingCarriesOn()
+    {
+        InvalidOperationException error = new("boom");
+        TaskCompletionSource second = new();
+        _scheduler.WaitingForNetwork += (_, _) => throw error;
+        _scheduler.WaitingForNetwork += (_, _) => second.TrySetResult();
+        await StartAndSettle();
+        _online = false;
+
+        _clock.Advance(s_schedule.Interval);
+
+        await second.Task.WaitAsync(s_patience, Token);
+        Assert.Same(error, await NextHandlerFailure());
+        _online = true;
+        await AssertStillSchedulingAndDisposesCleanly();
+    }
+
+    [Fact]
+    public async Task AReporterThatThrowsIsIgnored()
+    {
+        InvalidOperationException error = new("boom");
+        _reporterError = new InvalidOperationException("reporter");
+        _scheduler.Started += (_, _) => throw error;
+
+        await StartAndSettle();
+
+        Assert.Same(error, await NextHandlerFailure());
+        await AssertStillSchedulingAndDisposesCleanly();
+    }
+
+    [Fact]
+    public async Task AThrowingNetworkCheckIsReportedAndCountsAsOnline()
+    {
+        InvalidOperationException error = new("boom");
+        _onlineCheckError = error;
+
+        await StartAndSettle();
+
+        Assert.Same(error, await NextHandlerFailure());
+        await AssertStillSchedulingAndDisposesCleanly();
+    }
+
+    [Fact]
+    public async Task DisposingCancelsWaitersEvenIfACancellationCallbackThrows()
+    {
+        InvalidOperationException error = new("boom");
+        TaskCompletionSource running = new();
+        _behaviour = async (_, ct) =>
+        {
+            using CancellationTokenRegistration registration = ct.Register(() => throw error);
+            running.SetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+            return true;
+        };
+        _scheduler.Start();
+        _clock.Advance(s_schedule.StartupDelay);
+        await running.Task.WaitAsync(s_patience, Token);
+        Task<SyncRun<bool>> waiter = _scheduler.SyncNowAsync(Token); // queued behind the running sync
+
+        await _scheduler.DisposeAsync().AsTask().WaitAsync(s_patience, Token);
+
+        AggregateException reported = Assert.IsType<AggregateException>(await NextHandlerFailure());
+        Assert.Same(error, Assert.Single(reported.InnerExceptions));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiter.WaitAsync(s_patience, Token));
     }
 }

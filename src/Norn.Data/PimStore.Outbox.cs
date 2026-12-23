@@ -40,6 +40,9 @@ public sealed record OutboxEntry(
 {
     /// <summary>The server version the change was made to (for the three-way merge); null for a create.</summary>
     public string? BaseIcs { get; init; }
+
+    /// <summary>The item's UID, which with <see cref="ItemId"/> identifies it once the change has been sent.</summary>
+    public string? Uid { get; init; }
 }
 
 /// <summary>A pending change, for display.</summary>
@@ -407,16 +410,22 @@ public sealed partial class PimStore
     /// Pending changes for items now in <paramref name="calendarId"/>, oldest first, skipping
     /// conflicts and changes waiting out a retry delay.
     /// </summary>
-    public IReadOnlyList<OutboxEntry> GetPendingChanges(long calendarId, DateTimeOffset now)
+    public IReadOnlyList<OutboxEntry> GetPendingChanges(long calendarId, DateTimeOffset now) => PendingChanges(calendarId, now, id: null);
+
+    /// <summary>One of <see cref="GetPendingChanges"/> as it is now, or null if there's no longer anything to push.</summary>
+    public OutboxEntry? GetPendingChange(long calendarId, long id, DateTimeOffset now) => PendingChanges(calendarId, now, id).SingleOrDefault();
+
+    private List<OutboxEntry> PendingChanges(long calendarId, DateTimeOffset now, long? id)
     {
         using SqliteCommand command = Command("""
             SELECT o.id, o.item_id, i.collection_id, i.href, i.raw_ics, o.op, o.base_etag, o.source_href, o.uploaded,
-                   o.attempts, o.last_error, o.base_ics
+                   o.attempts, o.last_error, o.base_ics, i.uid
             FROM outbox o JOIN items i ON i.id = o.item_id
             WHERE i.collection_id = $collection AND i.local_state <> 'conflict'
               AND (o.next_attempt_at IS NULL OR o.next_attempt_at <= $now)
+              AND ($id IS NULL OR o.id = $id)
             ORDER BY o.id
-            """, ("$collection", calendarId), ("$now", Format(now)));
+            """, ("$collection", calendarId), ("$now", Format(now)), ("$id", id));
         using SqliteDataReader reader = command.ExecuteReader();
         List<OutboxEntry> entries = new();
         while (reader.Read())
@@ -432,92 +441,9 @@ public sealed partial class PimStore
             };
             entries.Add(new OutboxEntry(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetString(3),
                 reader.GetString(4), operation, reader.GetInt32(9), NullableString(reader, 10))
-            { BaseIcs = NullableString(reader, 11) });
+            { BaseIcs = NullableString(reader, 11), Uid = NullableString(reader, 12) });
         }
         return entries;
-    }
-
-    /// <summary>
-    /// The server accepted the change. Stores the new ETag, and the server's copy if it changed
-    /// the text on upload (it then returns no ETag, RFC 4791 5.3.4).
-    /// </summary>
-    public void CompletePush(OutboxEntry entry, string etag, string? serverIcs)
-    {
-        ArgumentNullException.ThrowIfNull(entry);
-        using SqliteTransaction transaction = _connection.BeginTransaction();
-        Execute(transaction, "DELETE FROM outbox WHERE id = $id", ("$id", entry.Id));
-        Execute(transaction, """
-            UPDATE items SET etag = $etag, local_state = 'clean', server_modified = $now, raw_ics = COALESCE($raw, raw_ics)
-            WHERE id = $id
-            """, ("$etag", etag), ("$now", Now()), ("$raw", serverIcs), ("$id", entry.ItemId));
-        if (serverIcs is not null) WriteTask(transaction, entry.ItemId, IcsItemParser.Parse(serverIcs).Task);
-        transaction.Commit();
-    }
-
-    /// <summary>A move's upload succeeded; only deleting the old copy remains.</summary>
-    public void CompleteMoveUpload(OutboxEntry entry, string etag)
-    {
-        ArgumentNullException.ThrowIfNull(entry);
-        using SqliteTransaction transaction = _connection.BeginTransaction();
-        Execute(transaction, "UPDATE outbox SET uploaded = 1, attempts = 0, last_error = NULL, next_attempt_at = NULL WHERE id = $id", ("$id", entry.Id));
-        Execute(transaction, "UPDATE items SET etag = $etag WHERE id = $id", ("$etag", etag), ("$id", entry.ItemId));
-        transaction.Commit();
-    }
-
-    /// <summary>The server deleted the item (or no longer had it).</summary>
-    public void CompleteDelete(OutboxEntry entry)
-    {
-        ArgumentNullException.ThrowIfNull(entry);
-        using SqliteCommand command = Command("DELETE FROM items WHERE id = $id", ("$id", entry.ItemId));
-        command.ExecuteNonQuery();
-    }
-
-    /// <summary>
-    /// The server's version changed (or vanished) since the change was made. Keeps the local text,
-    /// the base version and the server's version side by side for the three-way merge (M3), and
-    /// stops pushing this item until it's resolved.
-    /// </summary>
-    public void MarkConflict(OutboxEntry entry, string? serverETag, string? serverIcs, string reason)
-    {
-        ArgumentNullException.ThrowIfNull(entry);
-        using SqliteTransaction transaction = _connection.BeginTransaction();
-        Execute(transaction, """
-            UPDATE outbox SET conflict_etag = $etag, conflict_ics = $ics, last_error = $reason WHERE id = $id
-            """, ("$etag", serverETag), ("$ics", serverIcs), ("$reason", reason), ("$id", entry.Id));
-        Execute(transaction, "UPDATE items SET local_state = 'conflict' WHERE id = $id", ("$id", entry.ItemId));
-        transaction.Commit();
-    }
-
-    /// <summary>
-    /// The server's version changed and the three-way merge produced <paramref name="merge"/>: the
-    /// item now holds the merged text, based on the server's version, ready to push again. If the
-    /// merge used the server's value for fields the local change had also changed, the local
-    /// version is kept as a conflict copy. Returns the entry to push.
-    /// </summary>
-    public OutboxEntry ApplyMerge(OutboxEntry entry, string serverETag, string serverIcs, MergeResult merge)
-    {
-        ArgumentNullException.ThrowIfNull(entry);
-        ArgumentNullException.ThrowIfNull(merge);
-        ParsedItem parsed = IcsItemParser.Parse(merge.Ics);
-        using SqliteTransaction transaction = _connection.BeginTransaction();
-        Execute(transaction, """
-            UPDATE items SET raw_ics = $raw, etag = $etag, parse_error = NULL, local_state = 'dirty' WHERE id = $id
-            """, ("$raw", merge.Ics), ("$etag", serverETag), ("$id", entry.ItemId));
-        WriteTask(transaction, entry.ItemId, parsed.Task);
-        Execute(transaction, """
-            UPDATE outbox SET base_etag = $etag, base_ics = $base, conflict_etag = NULL, conflict_ics = NULL,
-                last_error = NULL, attempts = 0, next_attempt_at = NULL
-            WHERE id = $id
-            """, ("$etag", serverETag), ("$base", serverIcs), ("$id", entry.Id));
-        if (merge.Conflicts.Count > 0)
-        {
-            Execute(transaction, """
-                INSERT INTO conflict_copies (item_id, local_ics, fields, created_at) VALUES ($id, $local, $fields, $now)
-                ON CONFLICT (item_id) DO UPDATE SET local_ics = excluded.local_ics, fields = excluded.fields, created_at = excluded.created_at
-                """, ("$id", entry.ItemId), ("$local", entry.RawIcs), ("$fields", string.Join('\n', merge.Conflicts.Select(c => c.Field))), ("$now", Now()));
-        }
-        transaction.Commit();
-        return entry with { RawIcs = merge.Ics, Operation = new OutboxOperation.Update(serverETag), Attempts = 0, LastError = null, BaseIcs = serverIcs };
     }
 
     /// <summary>The local version kept aside by a merge, or null if there is none.</summary>
@@ -638,18 +564,6 @@ public sealed partial class PimStore
         return reader.Read()
             ? new ConflictVersions(NullableString(reader, 0), reader.GetString(1), NullableString(reader, 2), NullableString(reader, 3), reader.GetString(4)) { Operation = reader.GetString(5) }
             : null;
-    }
-
-    /// <summary>The push failed for a reason that may pass; retry after an increasing delay.</summary>
-    public void RecordPushFailure(OutboxEntry entry, string error, DateTimeOffset now)
-    {
-        ArgumentNullException.ThrowIfNull(entry);
-        int attempts = entry.Attempts + 1;
-        TimeSpan delay = TimeSpan.FromMinutes(Math.Min(60, Math.Pow(2, attempts - 1)));
-        using SqliteCommand command = Command("""
-            UPDATE outbox SET attempts = $attempts, last_error = $error, next_attempt_at = $next WHERE id = $id
-            """, ("$attempts", attempts), ("$error", error), ("$next", Format(now + delay)), ("$id", entry.Id));
-        command.ExecuteNonQuery();
     }
 
     /// <summary>Lets every waiting change retry now (e.g. a manual sync).</summary>

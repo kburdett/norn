@@ -16,12 +16,14 @@ namespace Norn.App.ViewModels;
 
 /// <summary>
 /// The main window: the task lists in the sidebar, the selected list's tasks, and sync status.
-/// Reads through the UI's own store connection; every write goes through the accounts service.
-/// Every sync, background or manual, goes through the scheduler.
+/// What the window lists is read off the UI thread, all at once (<see cref="LoadAsync"/>); one task's
+/// details are read through the UI's own store connection. Every write goes through the accounts
+/// service. Every sync, background or manual, goes through the scheduler.
 /// </summary>
-public sealed partial class MainViewModel : ObservableObject
+public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 {
     private readonly PimStore _store;
+    private readonly StoreReader _reader = new(AppPaths.Database);
     private readonly SyncScheduler<SyncSummary> _scheduler;
     private readonly TimeProvider _clock;
     private readonly Huginn _huginn;
@@ -48,7 +50,7 @@ public sealed partial class MainViewModel : ObservableObject
             IsSyncing = true;
             SyncStatusText = "Syncing…";
         });
-        _onCompleted = (_, run) => OnUi(() => OnSyncCompleted(run));
+        _onCompleted = (_, run) => OnUi(() => OnSyncCompletedAsync(run).Forget());
         _onWaitingForNetwork = (_, _) => OnUi(() =>
         {
             SyncStatusText = "Offline · will sync when you're back online";
@@ -66,14 +68,26 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>
     /// Stops listening to the scheduler, and ignores any update already queued. Call when the
     /// window closes, before disposing the store: a sync finishing at that moment must not touch it.
+    /// The connection refreshes read through closes after the last read (see <see cref="DisposeAsync"/>).
     /// </summary>
     public void Detach()
     {
+        if (_detached) return;
         _detached = true;
+        _closing = _reader.DisposeAsync().AsTask();
         _scheduler.Started -= _onStarted;
         _scheduler.Completed -= _onCompleted;
         _scheduler.WaitingForNetwork -= _onWaitingForNetwork;
         UiErrors.Reported -= _onError;
+    }
+
+    private Task _closing = Task.CompletedTask;
+
+    /// <summary>Waits for the last read to finish and its connection to close. From any thread, after <see cref="Detach"/>.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        Detach();
+        await _closing.ConfigureAwait(false);
     }
 
     private void OnUi(Action action) => _ui.Run(() =>
@@ -121,23 +135,94 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The view to go back to when the search box is cleared.</summary>
     private TaskView? _viewBeforeSearch;
 
-    public void Load()
-    {
-        Lists.Clear();
-        foreach (TaskListSummary list in _store.GetTaskLists()) Lists.Add(new TaskListViewModel(list));
-        HasAccounts = _store.GetAccounts().Count > 0;
+    // ---- Refreshing: read off the UI thread, shown on it ----
 
-        DateTimeOffset now = _clock.GetLocalNow();
-        List<StoredTask> open = _store.GetTasks().Where(NeedsDoing).ToList();
-        SmartListCounts = Enum.GetValues<SmartList>()
-            .Select(kind => (kind, open.Count(t => SmartLists.Includes(kind, true, Due(t, now), Start(t, now), now))))
-            .ToList();
-        Categories = open
-            .SelectMany(t => t.Categories.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-            .GroupBy(c => c, StringComparer.CurrentCultureIgnoreCase)
-            .Select(g => (g.First(), g.Count()))
-            .OrderBy(c => c.Item1, StringComparer.CurrentCultureIgnoreCase)
-            .ToList();
+    /// <summary>What the last refresh read; every view but a search is made from it.</summary>
+    private StoreSnapshot _shown = StoreSnapshot.Empty;
+
+    /// <summary>The last search's results, as current as <see cref="_shown"/>.</summary>
+    private (string Query, IReadOnlyList<StoredTask> Tasks)? _found;
+
+    /// <summary>The store has changed (or was never read): <see cref="_shown"/> is out of date.</summary>
+    private bool _reloadWanted = true;
+
+    /// <summary>Goes up with each request; a read that began before the latest one is thrown away.</summary>
+    private int _asked;
+
+    private Task _refreshing = Task.CompletedTask;
+
+    /// <summary>
+    /// The store changed: reads it again and shows the result. Done once everything shown is at
+    /// least as new as this call, so what the caller just saved is there. Check
+    /// <see cref="_detached"/> after awaiting it: the window may have closed meanwhile.
+    /// </summary>
+    public Task LoadAsync()
+    {
+        _reloadWanted = true;
+        return ReadAgainAsync();
+    }
+
+    /// <summary>Asks for a read that starts from now on; requests made close together share one.</summary>
+    private Task ReadAgainAsync()
+    {
+        _asked++;
+        if (_refreshing.IsCompleted) _refreshing = RefreshAsync();
+        return _refreshing;
+    }
+
+    private async Task RefreshAsync()
+    {
+        await Task.Yield(); // so that _refreshing is set before anything is shown
+        int asked;
+        do
+        {
+            if (_detached) return;
+            asked = _asked;
+            bool reload = _reloadWanted;
+            string? query = (CurrentView as TaskView.Search)?.Query;
+            DateTimeOffset now = _clock.GetLocalNow();
+            StringComparer byName = StringComparer.CurrentCultureIgnoreCase;
+            bool withSettings = IsSettingsOpen;
+            StoreSnapshot? fresh;
+            IReadOnlyList<StoredTask>? found;
+            try
+            {
+                (fresh, found) = await _reader.ReadAsync(store => (
+                    reload ? StoreSnapshot.Read(store, now, byName, withSettings) : null,
+                    query is null ? null : store.SearchTasks(query)));
+            }
+#pragma warning disable CA1031 // Reported, and the newer request still gets its read; without one, it goes to the callers.
+            catch (Exception ex) when (asked != _asked && !_detached)
+#pragma warning restore CA1031
+            {
+                UiErrors.Report(ex);
+                continue;
+            }
+            if (_detached) return;
+            if (asked != _asked) continue; // out of date already: showing it could undo what the user just did
+
+            _found = query is null ? null : (query, found!);
+            if (fresh is not null)
+            {
+                _reloadWanted = false;
+                Apply(fresh);
+            }
+            else if (CurrentView is TaskView.Search current && current.Query == query)
+            {
+                ShowRows(current);
+            }
+        }
+        while (asked != _asked);
+    }
+
+    private void Apply(StoreSnapshot fresh)
+    {
+        _shown = fresh;
+        Lists.Clear();
+        foreach (TaskListSummary list in fresh.Lists) Lists.Add(new TaskListViewModel(list));
+        HasAccounts = fresh.HasAccounts;
+        SmartListCounts = fresh.SmartListCounts;
+        Categories = fresh.Categories;
 
         if (Lists.Count == 0)
         {
@@ -152,17 +237,36 @@ public sealed partial class MainViewModel : ObservableObject
         // The pane's task may have been deleted on the server by the sync that caused this reload.
         if (Detail is { } shown && _store.GetTaskDetail(shown.ItemId) is null) Detail = null;
         OnPropertyChanged(nameof(CanQuickAdd));
-        UpdatePendingChanges();
-        RefreshAgentActivityCount();
-        Settings?.Refresh(); // accounts, pending changes and the sync history may have changed
-        ListsChanged?.Invoke(this, EventArgs.Empty);
+        ShowPendingChanges(fresh.PendingChanges);
+        UnseenAgentActivity = fresh.UnseenAgentActivity;
+        HasAgentActivity = fresh.HasAgentActivity;
+        // Accounts, pending changes and the sync history may have changed. A page opened during
+        // the read has read them itself.
+        if (fresh.Settings is { } settings) Settings?.Refresh(settings);
+        ListsChanged?.Invoke(this, EventArgs.Empty); // the window shows the current view again
     }
 
-    public void Show(TaskView view)
+    /// <summary>
+    /// Shows <paramref name="view"/>: at once from what's been read, or, for a search or while a
+    /// refresh is under way, when the read is done.
+    /// </summary>
+    /// <returns>False if it isn't what's shown in the end: the window closed, or another view was chosen meanwhile.</returns>
+    public async Task<bool> ShowAsync(TaskView view)
     {
         ArgumentNullException.ThrowIfNull(view);
+        if (_detached) return false;
         CurrentView = view;
         if (view is not TaskView.Search) _viewBeforeSearch = view;
+        if (view is TaskView.Search search ? _reloadWanted || _found?.Query != search.Query : _reloadWanted)
+            await (view is TaskView.Search ? ReadAgainAsync() : _refreshing.IsCompleted ? LoadAsync() : _refreshing);
+        else
+            ShowRows(view);
+        return !_detached && Equals(CurrentView, view);
+    }
+
+    /// <summary>Fills in the heading and the rows for <paramref name="view"/> from what's been read.</summary>
+    private void ShowRows(TaskView view)
+    {
         DateTimeOffset now = _clock.GetLocalNow();
         CultureInfo culture = CultureInfo.CurrentCulture;
         List<TaskListRow> rows = new();
@@ -174,14 +278,14 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 // Finished trees go to a collapsible section at the bottom (design: "Completed tasks").
                 TaskListViewModel? list = Lists.FirstOrDefault(l => l.Id == listId);
-                IReadOnlyList<StoredTask> tasks = _store.GetTasks(listId);
+                List<StoredTask> tasks = _shown.Tasks.Where(t => t.CalendarId == listId).ToList();
                 CompletedSplit<StoredTask> split = CompletedSection.Split(tasks, t => t.Uid, t => t.ParentUid, t => !NeedsDoing(t), t => t.CompletedUtc);
                 foreach ((StoredTask? task, int depth) in split.Open) rows.Add(new TaskRowViewModel(task, depth, now, culture));
                 if (split.Completed.Count > 0 || split.Deletable.Count > 0)
                 {
                     bool expanded = AppSettings.Current.ExpandedCompletedLists.Contains(listId);
                     _deletableCompleted = split.Deletable;
-                    int removed = split.Deletable.Sum(t => 1 + _store.CountSubtasks(t.ItemId));
+                    int removed = split.Deletable.Sum(t => 1 + _shown.SubtaskCounts.GetValueOrDefault(t.ItemId));
                     rows.Add(new CompletedHeaderRow(split.Completed.Count(r => r.Depth == 0), removed, expanded, list is { IsReadOnly: false }));
                     if (expanded) foreach ((StoredTask? task, int depth) in split.Completed) rows.Add(new TaskRowViewModel(task, depth, now, culture));
                 }
@@ -195,7 +299,7 @@ public sealed partial class MainViewModel : ObservableObject
             case TaskView.Smart(var kind):
             {
                 IEnumerable<StoredTask> tasks = SmartLists.Order(
-                    _store.GetTasks().Where(t => SmartLists.Includes(kind, NeedsDoing(t), Due(t, now), Start(t, now), now)),
+                    _shown.Tasks.Where(t => SmartLists.Includes(kind, NeedsDoing(t), Due(t, now), Start(t, now), now)),
                     t => Due(t, now), t => t.Summary);
                 ShowMixed(rows, tasks, now, culture);
                 Heading = kind.ToString();
@@ -221,7 +325,7 @@ public sealed partial class MainViewModel : ObservableObject
             case TaskView.Category(var name):
             {
                 IEnumerable<StoredTask> tasks = SmartLists.Order(
-                    _store.GetTasks().Where(t => NeedsDoing(t) && t.Categories.Split('\n').Contains(name, StringComparer.CurrentCultureIgnoreCase)),
+                    _shown.Tasks.Where(t => NeedsDoing(t) && t.Categories.Split('\n').Contains(name, StringComparer.CurrentCultureIgnoreCase)),
                     t => Due(t, now), t => t.Summary);
                 ShowMixed(rows, tasks, now, culture);
                 Heading = $"#{name}";
@@ -232,7 +336,7 @@ public sealed partial class MainViewModel : ObservableObject
             case TaskView.Search(var query):
             {
                 // Best match first; completed tasks are found too (dimmed), since you may be looking for one.
-                ShowMixed(rows, _store.SearchTasks(query), now, culture);
+                ShowMixed(rows, _found?.Tasks ?? [], now, culture);
                 Heading = "Search";
                 Subheading = $"{Count(rows.Count, "result")} for “{query}”";
                 EmptyMessage = rows.Count == 0 ? $"No tasks match “{query}”." : null;
@@ -247,10 +351,10 @@ public sealed partial class MainViewModel : ObservableObject
     /// Shows search results for <paramref name="query"/>, or goes back to the view before the
     /// search when it's empty.
     /// </summary>
-    public void Search(string query)
+    public async Task SearchAsync(string query)
     {
-        if (!string.IsNullOrWhiteSpace(query)) Show(new TaskView.Search(query.Trim()));
-        else if (CurrentView is TaskView.Search && _viewBeforeSearch is { } previous) Show(previous);
+        if (!string.IsNullOrWhiteSpace(query)) await ShowAsync(new TaskView.Search(query.Trim()));
+        else if (CurrentView is TaskView.Search && _viewBeforeSearch is { } previous) await ShowAsync(previous);
     }
 
     private static void ShowMixed(List<TaskListRow> rows, IEnumerable<StoredTask> tasks, DateTimeOffset now, CultureInfo culture)
@@ -264,25 +368,26 @@ public sealed partial class MainViewModel : ObservableObject
     private IReadOnlyList<StoredTask> _deletableCompleted = [];
 
     /// <summary>Expands or collapses the list's completed section; remembered per list.</summary>
-    public void ToggleCompletedSection()
+    public async Task ToggleCompletedSectionAsync()
     {
-        if (CurrentView is not TaskView.List(var listId)) return;
+        // The list on screen, not one chosen a moment ago that's still being read.
+        if (CurrentView is not TaskView.List(var listId) || !Equals(_rowsView, CurrentView)) return;
         List<long> expanded = AppSettings.Current.ExpandedCompletedLists;
         if (!expanded.Remove(listId)) expanded.Add(listId);
         AppSettings.Current.Save();
-        Show(CurrentView);
+        await ShowAsync(CurrentView);
     }
 
     /// <summary>Deletes the shown list's completed tasks (one undo entry puts them all back).</summary>
     public async Task DeleteCompletedAsync()
     {
         if (CurrentView is not TaskView.List || _deletableCompleted.Count == 0) return;
+        string listName = Heading;
         List<long> tops = _deletableCompleted.Select(t => t.ItemId).ToList();
         List<ItemSnapshot> before = tops.SelectMany(id => _store.Snapshot(id, withSubtasks: true)).ToList();
         if (await EditAsync(tops[0], "Couldn't delete the completed tasks", _ => Accounts.DeleteTasksAsync(tops), fromList: false))
         {
             if (Detail is { } pane && _store.GetTaskDetail(pane.ItemId) is null) Detail = null;
-            string listName = Heading;
             Record($"Deleted {Count(before.Count, "completed task")} from “{listName}”", tops[0], () => Accounts.RestoreDeletedAsync(before));
         }
     }
@@ -385,7 +490,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (await EditAsync(row.ItemId, "Couldn't complete the task", async id => outcome = await Accounts.CompleteTaskAsync(id)))
         {
             // Where a repeating task went goes in the history, not a toast (design: "toasts only for major events").
-            string? next = outcome == CompletionOutcome.Advanced && _store.GetTasks().FirstOrDefault(t => t.ItemId == row.ItemId) is { } moved
+            string? next = outcome == CompletionOutcome.Advanced && _shown.Tasks.FirstOrDefault(t => t.ItemId == row.ItemId) is { } moved
                 ? Norn.Core.Tasks.DueText.Describe(moved.Due, moved.DueUtc, _clock.GetLocalNow(), CultureInfo.CurrentCulture)?.Text
                 : null;
             RecordEdit($"Completed “{row.Title}”" + (next is null ? "" : $" (next due {next})"), row.ItemId, before);
@@ -445,14 +550,15 @@ public sealed partial class MainViewModel : ObservableObject
         entry.IsUndone = true;
         OnUndoChanged();
         if (_detached) return;
-        Load();
+        _scheduler.Request(SyncTrigger.LocalChange);
+        await LoadAsync();
+        if (_detached) return;
         if (Detail is { } pane) // show the pane's task as it is now (or close it, if it's gone)
         {
             long id = pane.ItemId;
             Detail = null;
             OpenDetail(id);
         }
-        _scheduler.Request(SyncTrigger.LocalChange);
     }
 
     // ---- Agent activity (design: "Huginn", safety rules) ----
@@ -475,24 +581,21 @@ public sealed partial class MainViewModel : ObservableObject
     /// An agent changed tasks (on the UI thread, after the write): show it, as after a sync, and
     /// send it soon.
     /// </summary>
-    public void OnAgentChanged()
+    public void OnAgentChanged() => ShowAgentChangeAsync().Forget();
+
+    private async Task ShowAgentChangeAsync()
     {
         if (_detached) return;
-        Load(); // also updates the feed's badge
-        RefreshDetailAfterSync();
-        if (_agentActivityOpen) OpenAgentActivityAsync().Forget(); // showing it: it's seen
         _scheduler.Request(SyncTrigger.LocalChange);
+        await LoadAsync(); // also updates the feed's badge
+        if (_detached) return;
+        RefreshDetailAfterSync();
+        if (_agentActivityOpen) await OpenAgentActivityAsync(); // showing it: it's seen
     }
 
     private bool _agentActivityOpen;
 
     public void CloseAgentActivity() => _agentActivityOpen = false;
-
-    private void RefreshAgentActivityCount()
-    {
-        UnseenAgentActivity = _store.CountUnseenAgentActivity();
-        HasAgentActivity = UnseenAgentActivity > 0 || _store.GetAgentActivity(1).Count > 0;
-    }
 
     /// <summary>The feed opened: show its entries, and count them as seen.</summary>
     public async Task OpenAgentActivityAsync()
@@ -502,6 +605,11 @@ public sealed partial class MainViewModel : ObservableObject
         if (UnseenAgentActivity == 0) return;
         UnseenAgentActivity = 0;
         await Accounts.MarkAgentActivitySeenAsync();
+        if (_detached) return;
+        // A read from before they were marked would bring the badge back: drop one still under
+        // way, and clear what one that just finished set.
+        _asked++;
+        UnseenAgentActivity = 0;
     }
 
     private void LoadAgentActivity()
@@ -529,9 +637,9 @@ public sealed partial class MainViewModel : ObservableObject
         }
         row.IsUndone = true;
         if (_detached) return;
-        Load();
-        RefreshDetailAfterSync();
         _scheduler.Request(SyncTrigger.LocalChange);
+        await LoadAsync();
+        if (!_detached) RefreshDetailAfterSync();
     }
 
     // ---- Quick add (design: "Quick add syntax") ----
@@ -657,21 +765,21 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             SyncSummary summary = await Accounts.RebuildAccountAsync(accountId);
-            Load();
+            if (_detached) return;
             ReportSync(summary, error: null, _clock.GetLocalNow());
-            if (summary.Succeeded) ShowStatus(InfoBarSeverity.Success, "Rebuilt from the server", $"{name} was downloaded afresh.");
+            await LoadAsync();
+            if (summary.Succeeded && !_detached) ShowStatus(InfoBarSeverity.Success, "Rebuilt from the server", $"{name} was downloaded afresh.");
         }
         catch (Exception ex) when (IsEditFailure(ex))
         {
             LogEditFailure(0, ex);
             if (_detached) return;
-            Load();
             ShowStatus(InfoBarSeverity.Error, $"Couldn't rebuild {name}", ex.Message);
+            await LoadAsync();
         }
         finally
         {
-            IsSyncing = false;
-            Settings?.Refresh();
+            if (!_detached) IsSyncing = false;
         }
     }
 
@@ -691,17 +799,18 @@ public sealed partial class MainViewModel : ObservableObject
         }
         if (_detached) return;
         CurrentView = null;
-        Load();
-        Settings?.Refresh();
+        await LoadAsync();
+        if (_detached) return;
         ShowStatus(InfoBarSeverity.Informational, "Account removed", $"{name} was removed from Norn. Nothing on the server was changed.");
     }
 
     /// <summary>An account's details were changed: show its new name, and sync with the new sign-in.</summary>
     public void OnAccountEdited(string name)
     {
-        Load();
+        if (_detached) return;
         ShowStatus(InfoBarSeverity.Success, "Account updated", $"{name} was saved.");
         _scheduler.Request(SyncTrigger.LocalChange);
+        LoadAsync().Forget();
     }
 
     /// <summary>Pending changes an account has (for the rebuild and remove confirmations).</summary>
@@ -769,10 +878,14 @@ public sealed partial class MainViewModel : ObservableObject
     {
         IReadOnlyList<ItemSnapshot> before = _store.Snapshot(itemId, withSubtasks: false);
         string title = Detail?.ItemId == itemId ? Detail.Title : "a task";
-        bool saved = await EditAsync(itemId, "Couldn't save the change", id => Accounts.EditTaskAsync(id, edit), fromList: false);
+        bool saved = await EditAsync(itemId, "Couldn't save the change", async id =>
+        {
+            await Accounts.EditTaskAsync(id, edit);
+            // The pane's own change isn't news: remember the text it now shows, before a refresh
+            // could take it for someone else's and rebuild the pane under the user.
+            if (!_detached && Detail is { } pane && pane.ItemId == id && _store.GetTaskDetail(id) is { } now) pane.SourceIcs = now.RawIcs;
+        }, fromList: false);
         if (saved) RecordEdit($"Edited “{title}”", itemId, before);
-        // The pane's own change isn't news: remember the text it now shows.
-        if (saved && Detail is { } pane && pane.ItemId == itemId && _store.GetTaskDetail(itemId) is { } now) pane.SourceIcs = now.RawIcs;
         return saved;
     }
 
@@ -811,6 +924,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Saves a local edit, shows it, and asks for a sync soon (debounced) to send it.</summary>
+    /// <returns>True once it's saved and shown; false if it failed, or the window has closed (there's nothing left to update).</returns>
     private async Task<bool> EditAsync(long itemId, string failureTitle, Func<long, Task> edit, bool fromList = true)
     {
         try
@@ -824,13 +938,15 @@ public sealed partial class MainViewModel : ObservableObject
             LogEditFailure(itemId, ex);
             if (_detached) return false;
             ShowStatus(InfoBarSeverity.Error, failureTitle, ex.Message);
-            if (CurrentView is { } current) Show(current);
+            _rowsView = null; // replace every row: the checkbox's own would look unchanged, and be left alone
+            await LoadAsync();
             return false;
         }
-        if (_detached) return true;
-        Load(); // rebuilds the sidebar counts, which re-shows the current view
-        if (fromList) Edited?.Invoke(this, itemId); // from the pane, focus stays where the user moved it
+        if (_detached) return false;
         _scheduler.Request(SyncTrigger.LocalChange);
+        await LoadAsync(); // rebuilds the sidebar counts, which re-shows the current view
+        if (_detached) return false;
+        if (fromList) Edited?.Invoke(this, itemId); // from the pane, focus stays where the user moved it
         return true;
     }
 
@@ -862,30 +978,39 @@ public sealed partial class MainViewModel : ObservableObject
     public void OnAccountAdded(SyncSummary firstSync)
     {
         ArgumentNullException.ThrowIfNull(firstSync);
+        ShowNewAccountAsync(firstSync).Forget();
+    }
+
+    private async Task ShowNewAccountAsync(SyncSummary firstSync)
+    {
+        if (_detached) return;
         CurrentView = null;
-        Load();
         ReportSync(firstSync, error: null, _clock.GetLocalNow());
-        if (firstSync.Succeeded) ShowStatus(InfoBarSeverity.Success, "Account added", $"{Lists.Count} task list(s) synced.");
+        await LoadAsync();
+        if (firstSync.Succeeded && !_detached) ShowStatus(InfoBarSeverity.Success, "Account added", $"{Lists.Count} task list(s) synced.");
     }
 
     /// <summary>Sync now: waits behind a sync already running, then runs a fresh one.</summary>
     [RelayCommand]
     private async Task SyncAsync() => await _scheduler.SyncNowAsync();
 
-    private void OnSyncCompleted(SyncRun<SyncSummary> run)
+    private async Task OnSyncCompletedAsync(SyncRun<SyncSummary> run)
     {
         IsSyncing = false;
+        // Before the reload: the next sync may start during it, and has its own status to show.
+        ReportSync(run.Result, run.Error, run.Finished.ToLocalTime());
 
         // Reload only when something changed, so the list doesn't jump under the user every
         // 15 minutes. Startup and manual syncs may also have found new or renamed lists.
         bool manual = run.Trigger == SyncTrigger.Manual;
         bool reload = manual || run.Trigger == SyncTrigger.Startup || run.Result is not { Changes: 0 };
-        if (reload)
+        if (!reload)
         {
-            Load();
-            RefreshDetailAfterSync();
+            ShowPendingChanges(_store.GetOutbox().Count);
+            return;
         }
-        ReportSync(run.Result, run.Error, run.Finished.ToLocalTime());
+        await LoadAsync();
+        if (!_detached) RefreshDetailAfterSync();
     }
 
     // ---- Status bar ----
@@ -955,14 +1080,10 @@ public sealed partial class MainViewModel : ObservableObject
             ShowStatus(InfoBarSeverity.Warning, "Changed here and on the server",
                 $"{Count(summary.KeptAside, "task")} had the same field changed on both sides. The server's values are used; yours are kept on the task, to use instead.");
         }
-        UpdatePendingChanges();
     }
 
-    private void UpdatePendingChanges()
-    {
-        int pending = _store.GetOutbox().Count;
+    private void ShowPendingChanges(int pending) =>
         PendingChangesText = pending == 0 ? "" : pending == 1 ? "1 change not synced" : $"{pending} changes not synced";
-    }
 
     // ---- Notifications (toasts, and the bell's list) ----
 

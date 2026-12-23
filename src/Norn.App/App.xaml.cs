@@ -75,7 +75,8 @@ public partial class App : Application
             succeeded: summary => summary.Succeeded,
             isOnline: NetworkInterface.GetIsNetworkAvailable,
             TimeProvider.System,
-            Norn.Sync.SyncSchedule.Default with { Interval = AppPaths.SyncInterval(settings.SyncIntervalMinutes) });
+            Norn.Sync.SyncSchedule.Default with { Interval = AppPaths.SyncInterval(settings.SyncIntervalMinutes) },
+            handlerFailed: UiErrors.Report);
         Microsoft.Extensions.Logging.ILogger syncLog = AppLog.For("Norn.Sync");
         scheduler.Started += (_, trigger) => syncLog.SyncStarting(trigger);
         scheduler.WaitingForNetwork += (_, _) => syncLog.WaitingForNetwork();
@@ -115,7 +116,7 @@ public partial class App : Application
         shown = viewModel;
         _window = new MainWindow(viewModel);
         MainWindow window = _window;
-        ReminderService reminders = new(store, window.DispatcherQueue, TimeProvider.System, notifier);
+        ReminderService reminders = new(window.DispatcherQueue, TimeProvider.System, notifier);
         viewModel.ListsChanged += (_, _) => reminders.Refresh(); // tasks changed: reschedule
         // Work queued on the UI thread can run after the window closed (a sync finishing as Norn
         // closes, a notification clicked then): it checks this first, as the store is gone.
@@ -128,17 +129,69 @@ public partial class App : Application
         // The tray (design: "Background, reminders and Windows integration"): closing the window
         // hides it, and Norn carries on until quit from the icon's menu (or --quit).
         TrayIcon tray = new(window.DispatcherQueue, AppPaths.Icon, "Norn");
-        bool quitting = false;
+        // Quitting, in two parts. First, on the UI thread: nothing new starts, and Norn is gone
+        // from the screen.
+        void StopUi()
+        {
+            closed = true;
+            fallback.Stop();
+            tray.Dispose();
+            viewModel.Detach();
+            reminders.Dispose();
+            notifier.Dispose();
+            NetworkChange.NetworkAvailabilityChanged -= onNetwork;
+            window.AppWindow.Hide();
+        }
+        // Then, without the UI thread: agents' sessions and a sync in progress stop (both write
+        // through the accounts service, so it closes after them), each within a few seconds.
+        async Task StopWorkAsync()
+        {
+            await huginn.DisposeAsync().ConfigureAwait(false);
+            try
+            {
+                await scheduler.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                syncLog.SyncOutlivedShutdown(); // it can't harm the database: see AccountsService.DisposeAsync
+            }
+            await accounts.DisposeAsync().ConfigureAwait(false);
+            // Both stopped in StopUi; this waits for their last read, and for reminders to be saved.
+            await viewModel.DisposeAsync().ConfigureAwait(false);
+            await reminders.DisposeAsync().ConfigureAwait(false);
+        }
+        async Task QuitAsync()
+        {
+            try
+            {
+                await StopWorkAsync();
+            }
+            finally
+            {
+                window.Close(); // the last window: ends the app
+            }
+        }
         void Quit()
         {
             if (closed) return;
-            quitting = true;
-            window.Close();
+            StopUi();
+            QuitAsync().Forget();
         }
+        _window.Closed += (_, _) =>
+        {
+            store.Dispose(); // the UI thread's own connection, so no read can be using it now
+            AppLog.For("Norn").Closing();
+            AppLog.Stop();
+        };
         window.AppWindow.Closing += (_, e) =>
         {
-            if (quitting || !settings.CloseToTray) return;
+            // The window goes once everything has stopped (see QuitAsync), not before.
             e.Cancel = true;
+            if (!settings.CloseToTray)
+            {
+                Quit();
+                return;
+            }
             window.AppWindow.Hide();
             if (settings.TrayTipShown) return;
             settings.TrayTipShown = true;
@@ -155,7 +208,14 @@ public partial class App : Application
                 case TrayCommand.Quit: Quit(); break;
             }
         };
-        tray.SessionEnding += (_, _) => Quit();
+        tray.SessionEnding += (_, _) =>
+        {
+            // Windows ends the process as soon as this returns, so here the UI thread does wait.
+            if (closed) return;
+            StopUi();
+            Task.Run(StopWorkAsync).Wait(TimeSpan.FromSeconds(5));
+            window.Close();
+        };
         // Launching Norn again lands here (see Program): show the window, or quit.
         AppInstance.GetCurrent().Activated += (_, e) => window.DispatcherQueue.Run(() =>
         {
@@ -165,25 +225,6 @@ public partial class App : Application
             else if (!Program.HasArgument(arguments, Program.Background)) window.BringToFront();
         });
 
-        _window.Closed += (_, _) =>
-        {
-            // Order matters: stop UI updates first, then the scheduler, then the connections.
-            closed = true;
-            fallback.Stop();
-            tray.Dispose();
-            huginn.Dispose(); // ends agent sessions and closes its connection
-            viewModel.Detach();
-            reminders.Dispose();
-            notifier.Dispose();
-            NetworkChange.NetworkAvailabilityChanged -= onNetwork;
-            // Cancel a sync in progress and wait (briefly) for it to stop before closing the
-            // database it writes to.
-            scheduler.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(5));
-            accounts.Dispose();
-            store.Dispose();
-            AppLog.For("Norn").Closing();
-            AppLog.Stop();
-        };
         // The first reminder check waits for the startup sync (or a minute, offline): a reminder
         // set on another device while Norn was closed only arrives with it, and checking first
         // would mark its time as already checked.

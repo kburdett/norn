@@ -34,6 +34,22 @@ internal static partial class HuginnLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Huginn couldn't accept a connection")]
     public static partial void AcceptFailed(this ILogger logger, Exception exception);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "Huginn can't listen for agents, and stopped trying")]
+    public static partial void ListenFailed(this ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Huginn is stopping with agent sessions still running: {Count}")]
+    public static partial void SessionsOutlivedStop(this ILogger logger, int count);
+
+    /// <summary>An error while ending sessions or closing the store, without its message, like <see cref="SessionFailed(ILogger, int, Exception)"/>.</summary>
+    public static void StopFailed(this ILogger logger, Exception exception)
+    {
+        if (!logger.IsEnabled(LogLevel.Warning)) return;
+        StopFailed(logger, TypeChain(exception), exception.HResult, StackFrames(exception));
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Huginn had an error while stopping: {ExceptionType} (0x{HResult:X8})\n{StackTrace}")]
+    private static partial void StopFailed(ILogger logger, string exceptionType, int hResult, string stackTrace);
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "Agent called {Tool} in {Milliseconds} ms")]
     public static partial void ToolCalled(this ILogger logger, string tool, long milliseconds);
 

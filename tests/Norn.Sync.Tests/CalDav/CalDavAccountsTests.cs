@@ -64,7 +64,7 @@ public sealed class CalDavAccountsTests : IDisposable
     [Fact]
     public async Task AddingAnAccountStoresItsListsAndKeepsThePasswordOutOfTheDatabase()
     {
-        StoredAccount account = await CalDavAccounts.AddAsync(_store, _credentials, new Uri(Server), "norn", Password, Nextcloud(), Token);
+        StoredAccount account = await CalDavAccounts.AddAsync(new StoreWriter(_store), _credentials, new Uri(Server), "norn", Password, Nextcloud(), Token);
 
         Assert.Equal("norn@cloud.example.com", account.DisplayName);
         Assert.Equal(["Personal", "Tasks"], _store.GetCalendars(account.Id).Select(c => c.DisplayName).Order());
@@ -89,7 +89,7 @@ public sealed class CalDavAccountsTests : IDisposable
         FakeDavServer server = new FakeDavServer().Status("PROPFIND", $"{Server}/.well-known/caldav", HttpStatusCode.Unauthorized);
 
         await Assert.ThrowsAsync<CalDavException>(() =>
-            CalDavAccounts.AddAsync(_store, _credentials, new Uri(Server), "norn", "wrong", server, Token));
+            CalDavAccounts.AddAsync(new StoreWriter(_store), _credentials, new Uri(Server), "norn", "wrong", server, Token));
 
         Assert.Empty(_store.GetAccounts());
         Assert.Empty(_credentials.Saved);
@@ -116,7 +116,7 @@ public sealed class CalDavAccountsTests : IDisposable
         _store.RecordLocalCreate(tasks.Id, "local", TaskEdits.NewTask("local", "Made in Norn", DateTimeOffset.UtcNow));
         using CalDavClient client = new(new Uri(FakeCalendar.Origin), new CalDavCredentials("norn", "pw"), server);
 
-        AccountSyncReport report = await CalDavAccounts.SyncAsync(client, _store, account, new SyncOptions(), cancellationToken: Token);
+        AccountSyncReport report = await CalDavAccounts.SyncAsync(client, new StoreWriter(_store), account, new SyncOptions(), cancellationToken: Token);
 
         Assert.Equal(["Other", "Tasks"], report.Lists.Select(l => l.Name).Order()); // no event calendars
         Assert.Equal(1, report.Lists.Single(l => l.Name == "Tasks").Push!.Pushed);
@@ -135,7 +135,7 @@ public sealed class CalDavAccountsTests : IDisposable
         _store.UpsertCollection(account.Id, "/remote.php/dav/calendars/norn/gone/", "Gone", null, true, false, false);
         using CalDavClient client = new(new Uri(FakeCalendar.Origin), new CalDavCredentials("norn", "pw"), server);
 
-        AccountSyncReport report = await CalDavAccounts.SyncAsync(client, _store, account, new SyncOptions(), cancellationToken: Token);
+        AccountSyncReport report = await CalDavAccounts.SyncAsync(client, new StoreWriter(_store), account, new SyncOptions(), cancellationToken: Token);
 
         Assert.NotNull(report.Lists.Single(l => l.Name == "Gone").Error);
         Assert.Null(report.Lists.Single(l => l.Name == "Tasks").Error);
@@ -154,7 +154,7 @@ public sealed class CalDavAccountsTests : IDisposable
         _store.UpsertCollection(account.Id, FakeCalendar.Path, "Tasks", null, true, false, false);
         using CalDavClient client = new(new Uri(FakeCalendar.Origin), new CalDavCredentials("norn", "pw"), server);
 
-        AccountSyncReport report = await CalDavAccounts.SyncAsync(client, _store, account, new SyncOptions(), cancellationToken: Token);
+        AccountSyncReport report = await CalDavAccounts.SyncAsync(client, new StoreWriter(_store), account, new SyncOptions(), cancellationToken: Token);
 
         Assert.Contains("couldn't read", report.Lists.Single(l => l.Name == "Other").Error, StringComparison.Ordinal);
         Assert.Null(report.Lists.Single(l => l.Name == "Tasks").Error);

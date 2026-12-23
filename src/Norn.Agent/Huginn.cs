@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipes;
 using System.Reflection;
 using Microsoft.Extensions.Logging;
@@ -10,10 +11,16 @@ namespace Norn.Agent;
 /// <summary>
 /// Norn's MCP server (design: "Huginn"). It listens on a named pipe that only the current user
 /// can open, and runs one MCP session per connection; norn-mcp relays an agent's stdio to it.
-/// Start and stop it from one thread (the UI thread, in the app).
+/// <para>
+/// Start and stop it from any thread, in any order: the last request wins. Each start is a run of
+/// its own (<see cref="Run"/>), so one that is still finishing never affects a newer one.
+/// </para>
 /// </summary>
-public sealed class Huginn : IDisposable
+public sealed class Huginn : IAsyncDisposable
 {
+    /// <summary>How long a stop waits for sessions to finish before closing the database under them.</summary>
+    private static readonly TimeSpan s_stopLimit = TimeSpan.FromSeconds(3);
+
     // One paragraph each: line breaks would reach the model mid-sentence.
     private const string About =
         "Norn is the user's to-do app: task lists kept on their CalDAV server (such as Nextcloud) and shared with their other devices. ";
@@ -40,11 +47,15 @@ public sealed class Huginn : IDisposable
     private readonly IAgentWriter? _writer;
     private readonly IAgentConfirmer? _confirmer;
     private readonly ILogger _logger;
-    private readonly Lock _sessionsLock = new();
-    private readonly HashSet<Task> _sessions = [];
-    private CancellationTokenSource? _stopping;
-    private Task? _listener;
-    private HuginnStore? _store;
+    private readonly Lock _gate = new();
+
+    /// <summary>The run that accepts agents; null as soon as it's asked to stop. Set under <see cref="_gate"/>.</summary>
+    private volatile Run? _current;
+
+    /// <summary>Completes when every run stopped so far has finished; never fails. Used under <see cref="_gate"/>.</summary>
+    private Task _finished = Task.CompletedTask;
+
+    /// <summary>Counts across runs, so a session's number in the log is unique.</summary>
     private int _sessionCount;
 
     /// <param name="database">The database to read (Norn's own).</param>
@@ -64,17 +75,66 @@ public sealed class Huginn : IDisposable
         _logger = logger ?? NullLogger.Instance;
     }
 
-    public bool IsRunning => _listener is not null;
+    /// <summary>Whether agents can connect. False as soon as a stop begins, or if listening failed for good.</summary>
+    public bool IsRunning => _current is not null;
 
-    /// <summary>Starts listening. Does nothing if it already is.</summary>
+    /// <summary>
+    /// Starts listening. Does nothing if it already is. An earlier run that is still stopping
+    /// carries on stopping beside the new one.
+    /// </summary>
     public void Start()
     {
-        if (IsRunning) return;
-        _store = new HuginnStore(_database, _logger);
-        TaskTools tools = new(_store, _clock);
+        Run run;
+        lock (_gate)
+        {
+            if (_current is not null) return;
+            HuginnStore store = new(_database, _logger);
+            run = new Run(this, store, Options(store));
+            _current = run;
+        }
+        _ = StopWhenListenerEndsAsync(run, run.ListenAsync());
+    }
+
+    /// <summary>
+    /// Stops listening and ends every session (an agent mid-call gets an error). Never blocks the
+    /// caller. The task completes, without failing, once every run stopped so far has closed its
+    /// database connection; sessions get a few seconds to finish first. A <see cref="Start"/>
+    /// before then is neither waited for nor undone.
+    /// </summary>
+    public Task StopAsync()
+    {
+        lock (_gate)
+        {
+            if (_current is { } run) Stop(run);
+            return _finished;
+        }
+    }
+
+    public ValueTask DisposeAsync() => new(StopAsync());
+
+    /// <summary>Call with <see cref="_gate"/> held.</summary>
+    private void Stop(Run run)
+    {
+        _current = null;
+        _finished = Task.WhenAll(_finished, run.StopAsync());
+    }
+
+    /// <summary>A listener that gives up takes its run with it: no agents connect, so <see cref="IsRunning"/> must say so.</summary>
+    private async Task StopWhenListenerEndsAsync(Run run, Task listener)
+    {
+        await listener.ConfigureAwait(false);
+        lock (_gate)
+        {
+            if (_current == run) Stop(run);
+        }
+    }
+
+    private McpServerOptions Options(HuginnStore store)
+    {
+        TaskTools tools = new(store, _clock);
         WriteTools? writes = _writer is null ? null : new WriteTools(_writer, _clock, _logger);
-        BulkTools? confirmed = _writer is null || _confirmer is null ? null : new BulkTools(_store, _writer, _confirmer, _clock, _logger);
-        McpServerOptions options = new()
+        BulkTools? confirmed = _writer is null || _confirmer is null ? null : new BulkTools(store, _writer, _confirmer, _clock, _logger);
+        return new McpServerOptions
         {
             ServerInfo = new Implementation
             {
@@ -85,106 +145,177 @@ public sealed class Huginn : IDisposable
             ServerInstructions = About + (confirmed is not null ? ConfirmedTools : writes is not null ? ReadWriteTools : ReadOnlyTools) + Conventions,
             ToolCollection = [.. tools.Tools(), .. writes?.Tools() ?? [], .. confirmed?.Tools() ?? []],
             ResourceCollection = [.. tools.Resources()],
-            PromptCollection = [.. new TaskPrompts(_store, tools, _clock, canWrite: writes is not null, canConfirm: confirmed is not null).Prompts()],
+            PromptCollection = [.. new TaskPrompts(store, tools, _clock, canWrite: writes is not null, canConfirm: confirmed is not null).Prompts()],
         };
-        _stopping = new CancellationTokenSource();
-        _listener = ListenAsync(options, _stopping.Token);
-        _logger.Listening();
     }
 
-    /// <summary>
-    /// Stops listening and ends every session (an agent mid-call gets an error). Waits briefly
-    /// for sessions to finish, so the database can be closed after this returns.
-    /// </summary>
-    public void Stop()
+    /// <summary>One start-to-stop span, owning everything a stop tears down. Listens once and stops once.</summary>
+    [SuppressMessage("Reliability", "CA1001:Types that own disposable fields should be disposable", Justification = "StopAsync disposes them, and every run is stopped.")]
+    private sealed class Run(Huginn owner, HuginnStore store, McpServerOptions options)
     {
-        if (_listener is not { } listener || _stopping is not { } stopping) return;
-        stopping.Cancel();
-        Task[] running;
-        lock (_sessionsLock) running = [listener, .. _sessions];
-        try
-        {
-            Task.WaitAll(running, TimeSpan.FromSeconds(3));
-        }
-        catch (AggregateException)
-        {
-            // Each session logs its own failure.
-        }
-        _store?.Dispose();
-        _store = null;
-        stopping.Dispose();
-        _stopping = null;
-        _listener = null;
-        _logger.Stopped();
-    }
+        private readonly ILogger _logger = owner._logger;
+        private readonly CancellationTokenSource _stopping = new();
+        private readonly Lock _gate = new();
+        private readonly HashSet<Task> _sessions = [];
 
-    public void Dispose() => Stop();
+        /// <summary>The pipe instance waiting for a client, if any.</summary>
+        private NamedPipeServerStream? _waiting;
 
-    private async Task ListenAsync(McpServerOptions options, CancellationToken stopping)
-    {
-        while (!stopping.IsCancellationRequested)
+        /// <summary>Accepts connections until stopped, or until it can't listen at all. Never fails.</summary>
+        public async Task ListenAsync()
         {
-            NamedPipeServerStream pipe;
             try
             {
-                pipe = new NamedPipeServerStream(_pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
+                bool listening = false;
+                while (true)
+                {
+                    NamedPipeServerStream? pipe;
+                    try
+                    {
+                        pipe = OpenPipe();
+                    }
+                    catch (IOException e)
+                    {
+                        _logger.AcceptFailed(e);
+                        if (!await DelayAsync(_stopping.Token).ConfigureAwait(false)) return;
+                        continue;
+                    }
+                    if (pipe is null) return;
+                    if (!listening) _logger.Listening();
+                    listening = true;
+
+                    try
+                    {
+                        await pipe.WaitForConnectionAsync(_stopping.Token).ConfigureAwait(false);
+                    }
+                    catch (Exception) when (_stopping.IsCancellationRequested)
+                    {
+                        // Which exception depends on whether cancelling or closing the pipe got there first.
+                        await pipe.DisposeAsync().ConfigureAwait(false);
+                        return;
+                    }
+                    catch (IOException e)
+                    {
+                        await pipe.DisposeAsync().ConfigureAwait(false);
+                        _logger.AcceptFailed(e);
+                        continue;
+                    }
+                    StartSession(pipe);
+                }
+            }
+            catch (Exception e)
+            {
+                // Such as UnauthorizedAccessException, when another program holds the pipe's name. Trying again won't help.
+                _logger.ListenFailed(e);
+            }
+        }
+
+        /// <summary>
+        /// Refuses new agents before returning, then ends the sessions, waits for them up to the
+        /// limit and closes the store, all away from the caller's thread. Never fails.
+        /// </summary>
+        public Task StopAsync()
+        {
+            Task cancelling;
+            Task[] sessions;
+            lock (_gate)
+            {
+                // CancelAsync, because a session's cancellation callbacks must not run on the caller's thread.
+                cancelling = _stopping.CancelAsync();
+                // Closed here, not just cancelled: until it's closed, a client meant for the next run could connect to it.
+                _waiting?.Dispose();
+                _waiting = null;
+                sessions = [.. _sessions];
+            }
+            Task ended = Task.WhenAll([cancelling, .. sessions]).WaitAsync(s_stopLimit, owner._clock);
+            return Task.Run(() => FinishAsync(ended, sessions));
+        }
+
+        private async Task FinishAsync(Task ended, Task[] sessions)
+        {
+            try
+            {
+                await ended.ConfigureAwait(false);
+                _stopping.Dispose();
+            }
+            catch (TimeoutException)
+            {
+                // The sessions left still use the token source, so it stays undisposed. The store
+                // is safe to close: it answers later reads with "Norn is closing."
+                _logger.SessionsOutlivedStop(sessions.Count(s => !s.IsCompleted));
+            }
+            catch (Exception e)
+            {
+                // Sessions don't fail; a cancellation callback did.
+                _logger.StopFailed(e);
+            }
+
+            try
+            {
+                store.Dispose();
+            }
+            catch (Exception e)
+            {
+                _logger.StopFailed(e);
+            }
+            _logger.Stopped();
+        }
+
+        /// <summary>The next pipe instance to wait on, or null if stopped.</summary>
+        private NamedPipeServerStream? OpenPipe()
+        {
+            lock (_gate)
+            {
+                if (_stopping.IsCancellationRequested) return null;
+                _waiting = new NamedPipeServerStream(owner._pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                return _waiting;
             }
-            catch (IOException e)
-            {
-                _logger.AcceptFailed(e);
-                if (!await DelayAsync(stopping).ConfigureAwait(false)) return;
-                continue;
-            }
+        }
 
-            try
+        /// <summary>Serves a connected client, unless a stop got in first (which closed the pipe).</summary>
+        private void StartSession(NamedPipeServerStream pipe)
+        {
+            Task run;
+            lock (_gate)
             {
-                await pipe.WaitForConnectionAsync(stopping).ConfigureAwait(false);
+                // Checked with the lock held, so a stop sees every session there will ever be.
+                if (_stopping.IsCancellationRequested) return;
+                _waiting = null;
+                int session = Interlocked.Increment(ref owner._sessionCount);
+                run = Task.Run(() => RunSessionAsync(pipe, session, _stopping.Token), CancellationToken.None);
+                _sessions.Add(run);
             }
-            catch (OperationCanceledException)
-            {
-                await pipe.DisposeAsync().ConfigureAwait(false);
-                return;
-            }
-            catch (IOException e)
-            {
-                await pipe.DisposeAsync().ConfigureAwait(false);
-                _logger.AcceptFailed(e);
-                continue;
-            }
-
-            int session = Interlocked.Increment(ref _sessionCount);
-            Task run = Task.Run(() => RunSessionAsync(pipe, session, options, stopping), CancellationToken.None);
-            lock (_sessionsLock) _sessions.Add(run);
             _ = run.ContinueWith(t =>
             {
-                lock (_sessionsLock) _sessions.Remove(t);
+                lock (_gate) _sessions.Remove(t);
             }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
-    }
 
-    private async Task RunSessionAsync(NamedPipeServerStream pipe, int session, McpServerOptions options, CancellationToken stopping)
-    {
-        _logger.SessionStarted(session);
-        string client = "unknown client";
-        await using (pipe.ConfigureAwait(false))
+        /// <summary>Serves one client until it leaves or the run stops. Never fails.</summary>
+        private async Task RunSessionAsync(NamedPipeServerStream pipe, int session, CancellationToken stopping)
         {
+            _logger.SessionStarted(session);
+            string client = "unknown client";
             try
             {
-                // The SDK gets no logger: at debug level it would log messages, which carry task content.
-                StreamServerTransport transport = new(pipe, pipe, "norn", NullLoggerFactory.Instance);
-                await using (transport.ConfigureAwait(false))
+                await using (pipe.ConfigureAwait(false))
                 {
-                    McpServer server = McpServer.Create(transport, options, NullLoggerFactory.Instance, null);
-                    await using (server.ConfigureAwait(false))
+                    // The SDK gets no logger: at debug level it would log messages, which carry task content.
+                    StreamServerTransport transport = new(pipe, pipe, "norn", NullLoggerFactory.Instance);
+                    await using (transport.ConfigureAwait(false))
                     {
-                        try
+                        McpServer server = McpServer.Create(transport, options, NullLoggerFactory.Instance, null);
+                        await using (server.ConfigureAwait(false))
                         {
-                            await server.RunAsync(stopping).ConfigureAwait(false);
-                        }
-                        finally
-                        {
-                            if (server.ClientInfo is { } info) client = $"{info.Name} {info.Version}";
+                            try
+                            {
+                                await server.RunAsync(stopping).ConfigureAwait(false);
+                            }
+                            finally
+                            {
+                                if (server.ClientInfo is { } info) client = $"{info.Name} {info.Version}";
+                            }
                         }
                     }
                 }
@@ -197,20 +328,20 @@ public sealed class Huginn : IDisposable
             {
                 _logger.SessionFailed(session, e);
             }
+            _logger.SessionEnded(session, client);
         }
-        _logger.SessionEnded(session, client);
-    }
 
-    private static async Task<bool> DelayAsync(CancellationToken stopping)
-    {
-        try
+        private static async Task<bool> DelayAsync(CancellationToken stopping)
         {
-            await Task.Delay(TimeSpan.FromSeconds(1), stopping).ConfigureAwait(false);
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), stopping).ConfigureAwait(false);
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                return false;
+            }
         }
     }
 }

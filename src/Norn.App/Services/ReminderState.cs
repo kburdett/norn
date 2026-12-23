@@ -40,13 +40,29 @@ public sealed class ReminderState
         }
     }
 
-    /// <summary>Saved through a temporary file, so a crash never leaves half a file.</summary>
-    public void Save()
+    private Task _saving = Task.CompletedTask;
+
+    /// <summary>
+    /// Saves the state as it is now, on the thread pool. Saves are written one after another in the
+    /// order asked for, so the file ends up with the latest. Called from the UI thread, like
+    /// everything that changes the state.
+    /// </summary>
+    public Task SaveAsync()
+    {
+        string json = JsonSerializer.Serialize(this, ReminderStateJson.Default.ReminderState);
+        return _saving = _saving.ContinueWith(_ => Write(json), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+    }
+
+    /// <summary>When every save asked for so far has been written.</summary>
+    public Task WhenSavedAsync() => _saving;
+
+    /// <summary>Written through a temporary file, so a crash never leaves half a file.</summary>
+    private static void Write(string json)
     {
         try
         {
             string temp = FilePath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(this, ReminderStateJson.Default.ReminderState));
+            File.WriteAllText(temp, json);
             File.Move(temp, FilePath, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

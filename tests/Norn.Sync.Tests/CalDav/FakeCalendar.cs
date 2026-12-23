@@ -28,6 +28,7 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
     private readonly Dictionary<string, (string ETag, string Data)> _items = new(StringComparer.Ordinal);
     private readonly List<(int Version, string Href)> _log = [];
     private readonly Dictionary<string, Queue<HttpStatusCode>> _failures = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Func<Task>> _during = new(StringComparer.Ordinal);
     private int _version;
 
     public bool SupportsSyncCollection { get; set; } = true;
@@ -75,6 +76,16 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
         queue.Enqueue(status);
     }
 
+    /// <summary>Runs <paramref name="action"/> while the next <paramref name="request"/> ("PUT name", "DELETE name" or "multiget") is on its way.</summary>
+    public void During(string request, Func<Task> action) => _during[request] = action;
+
+    /// <inheritdoc cref="During(string, Func{Task})"/>
+    public void During(string request, Action action) => During(request, () =>
+    {
+        action();
+        return Task.CompletedTask;
+    });
+
     /// <summary>A change made on the server by another client.</summary>
     public void Put(string name, string summary, string collection = Path) => Store(Href(name, collection), TestIcs.Todo(name, summary));
 
@@ -103,6 +114,9 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
         string path = request.RequestUri!.AbsolutePath;
         string? collection = path == Path || path == OtherPath ? path : null;
         string prefix = collection == OtherPath ? "other:" : "";
+        string kind = collection is null ? $"{request.Method.Method} {path[(path.LastIndexOf('/') + 1)..]}"
+            : body.Contains("multiget", StringComparison.Ordinal) ? prefix + "multiget" : prefix + request.Method.Method;
+        if (_during.Remove(kind, out Func<Task>? during)) await during();
 
         if (collection is not null && Garbled.Contains(collection))
         {
