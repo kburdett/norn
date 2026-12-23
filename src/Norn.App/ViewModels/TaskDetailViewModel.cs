@@ -258,6 +258,8 @@ public sealed partial class TaskDetailViewModel : ObservableObject
                 "A task with the same ID already exists on the server.", "Replace it with mine", "Use the server's", true),
             ("delete", _) => ("Changed on the server",
                 "You deleted this task, but it was changed on the server.", "Delete anyway", "Keep the server's", true),
+            ("move", _) when blocked.AddressTaken => ("Already in this list on the server",
+                "A version of this task already exists in the list you moved it to. Finishing the move replaces that version.", "Finish the move", "", false),
             ("move", _) => ("Changed in its old list",
                 "This task was changed in its old list after you moved it. Finishing the move replaces that version.", "Finish the move", "", false),
             _ => ("Changed here and on the server",

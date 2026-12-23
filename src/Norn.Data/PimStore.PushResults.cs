@@ -75,7 +75,7 @@ public sealed partial class PimStore
         using SqliteTransaction transaction = _connection.BeginTransaction();
         // The base is now what was uploaded, so finishing the move can tell if the task was edited since.
         Execute(transaction, """
-            UPDATE outbox SET uploaded = 1, base_ics = $sent, attempts = 0, last_error = NULL, next_attempt_at = NULL WHERE item_id = $id
+            UPDATE outbox SET uploaded = 1, base_ics = $sent, conflict_etag = NULL, attempts = 0, last_error = NULL, next_attempt_at = NULL WHERE item_id = $id
             """, ("$sent", entry.RawIcs), ("$id", current.Id));
         Execute(transaction, "UPDATE items SET etag = $etag WHERE id = $id", ("$etag", etag), ("$id", current.Id));
         transaction.Commit();

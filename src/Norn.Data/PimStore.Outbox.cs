@@ -23,7 +23,11 @@ public closed record OutboxOperation
     /// Upload to the new list, then delete <paramref name="SourceHref"/> if the server still has
     /// <paramref name="BaseETag"/> there. <paramref name="Uploaded"/> records that the first step is done.
     /// </summary>
-    public sealed record Move(string SourceHref, string BaseETag, bool Uploaded) : OutboxOperation;
+    /// <param name="ReplaceETag">
+    /// The version already at the new address that the user chose to replace: the upload goes
+    /// ahead only if it's still that one. Null: only if nothing is there.
+    /// </param>
+    public sealed record Move(string SourceHref, string BaseETag, bool Uploaded, string? ReplaceETag = null) : OutboxOperation;
 }
 
 /// <summary>A pending local change, with the item's current local text.</summary>
@@ -59,6 +63,9 @@ public sealed record ConflictVersions(string? BaseIcs, string? ServerIcs)
 {
     /// <summary>The pending change: create, update, delete or move.</summary>
     public string Operation { get; init; } = "update";
+
+    /// <summary>For a move: the server's version is one already at the new address, not a changed old copy.</summary>
+    public bool AddressTaken { get; init; }
 }
 
 /// <summary>One task as the detail pane shows it.</summary>
@@ -406,7 +413,7 @@ public sealed partial class PimStore
     {
         using SqliteCommand command = Command("""
             SELECT o.id, o.item_id, i.collection_id, i.href, i.raw_ics, o.op, o.base_etag, o.source_href, o.uploaded,
-                   o.attempts, o.last_error, o.base_ics, i.uid
+                   o.attempts, o.last_error, o.base_ics, i.uid, o.conflict_etag
             FROM outbox o JOIN items i ON i.id = o.item_id
             WHERE i.collection_id = $collection AND i.local_state <> 'conflict'
               AND (o.next_attempt_at IS NULL OR o.next_attempt_at <= $now)
@@ -423,7 +430,7 @@ public sealed partial class PimStore
                 "create" => new OutboxOperation.Create(),
                 "update" => new OutboxOperation.Update(baseETag!),
                 "delete" => new OutboxOperation.Delete(baseETag!),
-                "move" => new OutboxOperation.Move(reader.GetString(7), baseETag!, reader.GetBoolean(8)),
+                "move" => new OutboxOperation.Move(reader.GetString(7), baseETag!, reader.GetBoolean(8), NullableString(reader, 13)),
                 var other => throw new InvalidOperationException($"Unknown outbox operation '{other}'."),
             };
             entries.Add(new OutboxEntry(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetString(3),
@@ -504,7 +511,17 @@ public sealed partial class PimStore
                     Execute(transaction, "UPDATE outbox SET op = 'update' WHERE item_id = $id", ("$id", itemId));
                     Rebase(transaction, itemId, conflictETag, conflictIcs, LocalStates.Dirty);
                     break;
-                default: // update, move
+                case "move":
+                    // Uploaded: the old copy changed, so delete the version it has now. Not yet: there's
+                    // a version at the new address, whose ETag is kept for the upload to replace it.
+                    Execute(transaction, """
+                        UPDATE outbox SET base_etag = CASE WHEN uploaded THEN COALESCE(conflict_etag, base_etag) ELSE base_etag END,
+                            conflict_etag = CASE WHEN uploaded THEN NULL ELSE conflict_etag END, conflict_ics = NULL,
+                            last_error = NULL, attempts = 0, next_attempt_at = NULL WHERE item_id = $id
+                        """, ("$id", itemId));
+                    Execute(transaction, "UPDATE items SET local_state = 'dirty' WHERE id = $id", ("$id", itemId));
+                    break;
+                default: // update
                     Rebase(transaction, itemId, conflictETag, conflictIcs, LocalStates.Dirty);
                     break;
             }
@@ -519,11 +536,15 @@ public sealed partial class PimStore
             }
             else
             {
+                // Stored as a pull would: a version that can't be read is kept with its error.
+                (ParsedItem? parsed, string? parseError) = TryParse(conflictIcs!);
                 Execute(transaction, "DELETE FROM outbox WHERE item_id = $id", ("$id", itemId));
                 Execute(transaction, """
-                    UPDATE items SET raw_ics = $raw, etag = $etag, parse_error = NULL, local_state = 'clean' WHERE id = $id
-                    """, ("$raw", conflictIcs), ("$etag", conflictETag), ("$id", itemId));
-                WriteTask(transaction, itemId, IcsItemParser.Parse(conflictIcs!).Task);
+                    UPDATE items SET raw_ics = $raw, etag = $etag, uid = $uid, component = $component, parse_error = $error,
+                        local_state = 'clean' WHERE id = $id
+                    """, ("$raw", conflictIcs), ("$etag", conflictETag), ("$uid", parsed?.Uid), ("$component", parsed?.Component),
+                    ("$error", parseError), ("$id", itemId));
+                WriteTask(transaction, itemId, parsed?.Task);
             }
         }
         transaction.Commit();
@@ -543,13 +564,17 @@ public sealed partial class PimStore
     public ConflictVersions? GetConflict(long itemId)
     {
         using SqliteCommand command = Command("""
-            SELECT o.base_ics, o.conflict_ics, o.op
+            SELECT o.base_ics, o.conflict_ics, o.op, o.uploaded
             FROM outbox o JOIN items i ON i.id = o.item_id
             WHERE o.item_id = $id AND i.local_state = 'conflict'
             """, ("$id", itemId));
         using SqliteDataReader reader = command.ExecuteReader();
         return reader.Read()
-            ? new ConflictVersions(NullableString(reader, 0), NullableString(reader, 1)) { Operation = reader.GetString(2) }
+            ? new ConflictVersions(NullableString(reader, 0), NullableString(reader, 1))
+            {
+                Operation = reader.GetString(2),
+                AddressTaken = reader.GetString(2) == "move" && !reader.GetBoolean(3),
+            }
             : null;
     }
 

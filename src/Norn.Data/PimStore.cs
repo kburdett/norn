@@ -311,17 +311,8 @@ public sealed partial class PimStore : IDisposable
                 continue;
             }
 
-            ParsedItem? parsed = null;
-            string? parseError = null;
-            try
-            {
-                parsed = IcsItemParser.Parse(item.RawIcs);
-            }
-            catch (FormatException ex)
-            {
-                parseError = ex.Message;
-                parseErrors++;
-            }
+            (ParsedItem? parsed, string? parseError) = TryParse(item.RawIcs);
+            if (parseError is not null) parseErrors++;
 
             long itemId;
             using (SqliteCommand upsert = Command("""
@@ -526,6 +517,19 @@ public sealed partial class PimStore : IDisposable
     }
 
     public void Dispose() => _connection.Dispose();
+
+    /// <summary>The server's text, parsed, or why it can't be read.</summary>
+    private static (ParsedItem? Parsed, string? Error) TryParse(string rawIcs)
+    {
+        try
+        {
+            return (IcsItemParser.Parse(rawIcs), null);
+        }
+        catch (FormatException ex)
+        {
+            return (null, ex.Message);
+        }
+    }
 
     private void WriteTask(SqliteTransaction transaction, long itemId, TaskFields? task)
     {

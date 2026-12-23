@@ -172,8 +172,8 @@ Muninn is a background service inside Norn. It pulls server changes into SQLite 
   - deleted on the server: "Restore mine" (re-created with If-None-Match) or "Let it go";
   - deleted here but changed on the server: "Delete anyway" or "Keep the server's";
   - a new task whose ID already exists: "Replace it with mine" or "Use the server's";
-  - a move whose old copy changed: "Finish the move";
-  - versions that can't be read: "Keep mine" or "Use the server's".
+  - a move whose old copy changed, or whose new address is taken: "Finish the move" replaces that version, if it hasn't changed again (undoing a move whose new address is taken also settles it);
+  - versions that can't be read: "Keep mine" or "Use the server's" (kept with its error, as a pull would).
 - **Notices.** Both kinds raise a warning toast, which stays until closed, and the detail pane refreshes when a sync changes its task.
 
 ### Recurrence (must match Tasks.org)

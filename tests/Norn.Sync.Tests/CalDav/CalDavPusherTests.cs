@@ -488,6 +488,30 @@ public sealed class CalDavPusherTests : IDisposable
         Assert.Contains("SUMMARY:Changed in Norn", _server.Data("a"), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task TakingAServerVersionThatCantBeReadKeepsItWithItsError()
+    {
+        _server.Put("a", "A");
+        await Pull();
+        _server.PutRaw("a", "not a calendar");
+        Rename("a", "Changed in Norn");
+        await Push();
+        long id = Item("a").Id;
+
+        _store.ResolveConflict(id, keepMine: false);
+
+        TaskDetail detail = _store.GetTaskDetail(id)!;
+        Assert.Equal(("not a calendar", "clean"), (detail.RawIcs, detail.LocalState));
+        Assert.NotNull(detail.ParseError);
+        Assert.False(detail.IsEditable);
+        Assert.Empty(_store.GetOutbox());
+
+        // Once another app repairs it, a sync brings the task back.
+        _server.Put("a", "Repaired");
+        await Pull();
+        Assert.Equal("Repaired", LocalSummary("a"));
+    }
+
     [Theory]
     [InlineData(true, "Mine")]
     [InlineData(false, "Theirs")]
@@ -522,6 +546,63 @@ public sealed class CalDavPusherTests : IDisposable
         Assert.Contains("already exists at the new address", Assert.Single(_store.GetOutbox()).LastError, StringComparison.Ordinal);
         Assert.True(_server.Has("a"));
         Assert.Contains("SUMMARY:Someone else's", _server.Data("a", FakeCalendar.OtherPath), StringComparison.Ordinal);
+        Assert.True(_store.GetConflict(Item("a").Id)!.AddressTaken);
+    }
+
+    [Fact]
+    public async Task FinishingAMoveOntoATakenAddressReplacesWhatsThere()
+    {
+        await MoveOntoATakenAddress();
+
+        _store.ResolveConflict(Item("a").Id, keepMine: true); // "Finish the move"
+        Assert.Equal(new PushReport(1, 0, 0), await Push(Other));
+
+        Assert.Contains("SUMMARY:A", _server.Data("a", FakeCalendar.OtherPath), StringComparison.Ordinal);
+        Assert.False(_server.Has("a"));
+        Assert.Equal(("Other", "clean", _server.ETagOf("a", FakeCalendar.OtherPath)), (Item("a").ListName, Item("a").LocalState, Item("a").ETag));
+        Assert.Empty(_store.GetOutbox());
+    }
+
+    [Fact]
+    public async Task FinishingAMoveOnlyReplacesTheVersionTheUserWasAskedAbout()
+    {
+        await MoveOntoATakenAddress();
+        _store.ResolveConflict(Item("a").Id, keepMine: true);
+        _server.Put("a", "Changed again", FakeCalendar.OtherPath);
+
+        Assert.Equal(new PushReport(0, 1, 0), await Push(Other));
+
+        Assert.Contains("SUMMARY:Changed again", _server.Data("a", FakeCalendar.OtherPath), StringComparison.Ordinal);
+        Assert.Contains("SUMMARY:Changed again", _store.GetConflict(Item("a").Id)!.ServerIcs, StringComparison.Ordinal);
+        Assert.True(_server.Has("a"));
+    }
+
+    [Fact]
+    public async Task UndoingAMoveOntoATakenAddressSettlesTheConflict()
+    {
+        IReadOnlyList<ItemSnapshot> before = await MoveOntoATakenAddress();
+
+        _store.UndoMove(before);
+
+        Assert.Equal(("Tasks", "dirty"), (Item("a").ListName, Item("a").LocalState));
+        Assert.Equal(new PushReport(1, 0, 0), await Push());
+        Assert.Contains("SUMMARY:Someone else's", _server.Data("a", FakeCalendar.OtherPath), StringComparison.Ordinal);
+
+        // Moving it again asks again, rather than replacing what's there on the strength of the last time.
+        _store.RecordLocalMove(Item("a").Id, Other.Id);
+        Assert.Equal(new PushReport(0, 1, 0), await Push(Other));
+    }
+
+    /// <summary>Moves a pulled task to a list that has another version of it: a conflict. Returns it as it was before.</summary>
+    private async Task<IReadOnlyList<ItemSnapshot>> MoveOntoATakenAddress()
+    {
+        _server.Put("a", "A");
+        await Pull();
+        _server.Put("a", "Someone else's", FakeCalendar.OtherPath);
+        IReadOnlyList<ItemSnapshot> before = _store.Snapshot(Item("a").Id, withSubtasks: false);
+        _store.RecordLocalMove(Item("a").Id, Other.Id);
+        Assert.Equal(new PushReport(0, 1, 0), await Push(Other));
+        return before;
     }
 
     [Fact]
@@ -534,7 +615,7 @@ public sealed class CalDavPusherTests : IDisposable
 
         Assert.Equal(new PushReport(0, 1, 0), await Push(Other));
         long id = Item("a").Id;
-        Assert.Equal("move", _store.GetConflict(id)!.Operation);
+        Assert.Equal(("move", false), (_store.GetConflict(id)!.Operation, _store.GetConflict(id)!.AddressTaken));
         Assert.Contains("SUMMARY:Changed on the phone", _server.Data("a"), StringComparison.Ordinal);
         Assert.Contains("can only be finished", Assert.Throws<StoreRefusalException>(() => _store.ResolveConflict(id, keepMine: false)).Message, StringComparison.Ordinal);
 
