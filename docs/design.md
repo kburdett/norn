@@ -329,7 +329,7 @@ The UI is minimal and keyboard-first, and uses stock WinUI controls, so it looks
 
 *Detail pane, implemented in M3* (`TaskDetailViewModel`; `TaskEdits.SetDescription`, `SetPriority`, `SetCategories`, `SetDue`, `SetStart`):
 
-- **Opening.** Selecting a task opens the pane on the right; Esc or the close button hides it.
+- **Opening.** Selecting a task opens the pane on the right; Esc or the close button hides it. Switching to a view that doesn't show the task closes it too, saving anything still being typed.
 - **Resizing.** Drag the grip on the pane's left edge, or focus it and use Left and Right (Home and End for the smallest and largest). The pane is at least 320 px wide and leaves the task list at least 360 px; its width is remembered.
 - **Saving.** Each field saves when it's committed (focus leaves it, or Enter) and only if it changed. The edit is applied to the task's current text, so it never overwrites fields a sync changed meanwhile. Saves don't move keyboard focus.
 - **Dates.** Start and due each have a day and an optional time, one compact row each: a button showing the value ("Tue, Dec 8, 1:00 PM", or "None") opens a calendar with a time picker, "No time" and "No … date". Calendars start the week on the day Windows is set to (`GlobalizationPreferences.WeekStartsOn`).
