@@ -1,9 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Globalization;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
-using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -13,12 +11,10 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Shapes;
 using Norn.Agent;
 using Norn.App.Services;
 using Norn.App.ViewModels;
 using Norn.Core.Tasks;
-using Windows.Graphics;
 using Windows.UI.Text;
 using VirtualKey = Windows.System.VirtualKey;
 using VirtualKeyModifiers = Windows.System.VirtualKeyModifiers;
@@ -28,12 +24,15 @@ namespace Norn.App;
 public sealed partial class MainWindow : Window
 {
     private readonly DispatcherQueueTimer _searchDelay;
-    private bool _building;
 
-    public MainWindow(MainViewModel viewModel)
+    public MainWindow(MainViewModel viewModel, AppSettings settings)
     {
         ViewModel = viewModel;
+        _settings = settings;
         InitializeComponent();
+        Sidebar.Attach(viewModel, settings);
+        DetailPane.Attach(viewModel);
+        StatusBar.Attach(viewModel);
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
@@ -45,7 +44,7 @@ public sealed partial class MainWindow : Window
         _searchDelay.IsRepeating = false;
         _searchDelay.OnTick(RunSearch);
 
-        ViewModel.ListsChanged += (_, _) => BuildSidebar();
+        ViewModel.ListsChanged += (_, _) => OnListsChanged();
         ViewModel.Edited += OnEdited;
         ViewModel.RowsReplaced += (_, _) => ReselectDetailRow();
         TaskList.ContainerContentChanging += OnTaskContainerChanging;
@@ -54,7 +53,6 @@ public sealed partial class MainWindow : Window
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         if (Content is UIElement root) AddNumberShortcuts(root);
 
-        _settings = AppSettings.Current;
         RestorePlacement();
         if (Content is FrameworkElement frame)
         {
@@ -88,247 +86,48 @@ public sealed partial class MainWindow : Window
     private readonly AppSettings _settings;
 
     /// <summary>
-    /// The sidebar (design: "smart lists, then the CalDAV task lists grouped by account, then
-    /// categories"). Built in code rather than bound, because NavigationView mixes headers and
-    /// items. Keeps the current view selected across reloads.
+    /// Shows the same view as before the reload; on first load, the sidebar's first: Today, unless
+    /// it's hidden. On the settings page, it stays there.
     /// </summary>
-    private void BuildSidebar()
+    private void OnListsChanged()
     {
-        List<object> items = new();
-        if (ViewModel.HasAccounts)
-        {
-            foreach ((SmartList kind, int count) in ViewModel.SmartListCounts.Where(l => !_settings.HiddenSmartLists.Contains(l.Kind)))
-                items.Add(Item(new TaskView.Smart(kind), kind.ToString(), Glyph(kind), count,
-                    critical: kind == SmartList.Overdue && count > 0));
-        }
-
-        string? account = null;
-        foreach (TaskListViewModel list in ViewModel.Lists)
-        {
-            if (list.AccountName != account)
-            {
-                account = list.AccountName;
-                items.Add(new NavigationViewItemHeader { Content = account });
-            }
-            items.Add(ListItem(list));
-        }
-
-        if (ViewModel.Categories.Count > 0)
-        {
-            items.Add(new NavigationViewItemHeader { Content = "Categories" });
-            foreach ((string name, int count) in ViewModel.Categories)
-                items.Add(Item(new TaskView.Category(name), name, "", count, critical: false));
-        }
-
-        _building = true;
-        try
-        {
-            // The same entries as before (the usual case after a sync): update them in place, so
-            // the sidebar doesn't redraw. Lists or categories came or went: rebuild it.
-            if (!UpdateSidebarInPlace(items))
-            {
-                Navigation.MenuItems.Clear();
-                foreach (object item in items) Navigation.MenuItems.Add(item);
-            }
-            ArrangeCounts();
-        }
-        finally
-        {
-            _building = false;
-        }
-
-        // On the settings page, stay there: the rebuilt sidebar just reselects Settings.
+        Sidebar.Rebuild();
         if (ViewModel.IsSettingsOpen)
         {
-            _building = true;
-            Navigation.SelectedItem = null;
-            _building = false;
+            Sidebar.Select(null);
             return;
         }
-
-        // Show the same view as before the reload; on first load, the sidebar's first: Today, unless it's hidden.
-        TaskView? view = ViewModel.CurrentView
-            ?? (ViewModel.HasAccounts && ViewModel.Lists.Count > 0
-                ? Navigation.MenuItems.OfType<NavigationViewItem>().Select(i => i.Tag).OfType<TaskView>().FirstOrDefault()
-                : null);
+        TaskView? view = ViewModel.CurrentView;
+        if (view is null && ViewModel.HasAccounts && ViewModel.Lists.Count > 0 && Sidebar.Views is [var first, ..]) view = first;
         if (view is not null) DisplayAsync(view).Forget();
     }
-
-    /// <summary>What identifies a sidebar entry across rebuilds: its view, or a header's text.</summary>
-    private static object? SidebarKey(object item) => item switch
-    {
-        NavigationViewItem { Tag: TaskView view } => view,
-        NavigationViewItemHeader header => "header:" + header.Content,
-        _ => null,
-    };
-
-    /// <summary>
-    /// Copies what can change (name, count, badge style, tooltip, accessible name, a list's color)
-    /// from freshly built entries onto the shown ones, if both have the same entries in the same
-    /// order; false otherwise. Each property is set only when it differs, so nothing redraws needlessly.
-    /// </summary>
-    private bool UpdateSidebarInPlace(List<object> items)
-    {
-        IList<object> shown = Navigation.MenuItems;
-        if (shown.Count != items.Count) return false;
-        for (int i = 0; i < items.Count; i++)
-            if (!Equals(SidebarKey(shown[i]), SidebarKey(items[i]))) return false;
-
-        for (int i = 0; i < items.Count; i++)
-        {
-            if (shown[i] is not NavigationViewItem old || items[i] is not NavigationViewItem fresh) continue;
-            if (old.Content is EntryContent oldEntry && fresh.Content is EntryContent newEntry)
-            {
-                if (oldEntry.Text != newEntry.Text) oldEntry.Text = newEntry.Text;
-                if (oldEntry.IsLocked != newEntry.IsLocked) oldEntry.IsLocked = newEntry.IsLocked;
-            }
-            string name = AutomationProperties.GetName(fresh);
-            if (AutomationProperties.GetName(old) != name)
-                AutomationProperties.SetName(old, name);
-            object tip = ToolTipService.GetToolTip(fresh);
-            if (!Equals(ToolTipService.GetToolTip(old), tip)) ToolTipService.SetToolTip(old, tip);
-
-            // The count badge: none, a plain one, or (Overdue) a critical one.
-            switch (old.InfoBadge, fresh.InfoBadge)
-            {
-                case (null, null):
-                    break;
-                case ({ } badge, { } wanted):
-                    if (badge.Value != wanted.Value) badge.Value = wanted.Value;
-                    if (badge.Style != wanted.Style) badge.Style = wanted.Style;
-                    break;
-                default:
-                    old.InfoBadge = fresh.InfoBadge;
-                    break;
-            }
-
-            // A list's dot takes the list's color, which another app can change.
-            if (old.Icon is FontIcon { Foreground: SolidColorBrush oldColor } dot
-                && fresh.Icon is FontIcon { Foreground: SolidColorBrush newColor } && oldColor.Color != newColor.Color)
-                dot.Foreground = newColor;
-        }
-        return true;
-    }
-
-    private static NavigationViewItem Item(TaskView view, string name, string glyph, int count, bool critical)
-    {
-        NavigationViewItem item = new() { Content = new EntryContent { Text = name }, Tag = view, Icon = new FontIcon { Glyph = glyph } };
-        if (count > 0)
-        {
-            item.InfoBadge = CountBadge(count, critical);
-        }
-        ToolTipService.SetToolTip(item, OpenTasksName(name, count));
-        AutomationProperties.SetName(item, OpenTasksName(name, count));
-        return item;
-    }
-
-    /// <summary>A plain number, or (Overdue) a red badge.</summary>
-    private static InfoBadge CountBadge(int count, bool critical) => new()
-    {
-        Value = count,
-        Style = (Style)Application.Current.Resources[critical ? "CriticalValueInfoBadgeStyle" : "CountInfoBadgeStyle"],
-    };
-
-    /// <summary>
-    /// In the narrow sidebar a count sits on top of its icon, so only Overdue's shows, moved clear
-    /// of the scroll bar. The others are in the tooltips.
-    /// </summary>
-    private void ArrangeCounts()
-    {
-        bool open = Navigation.IsPaneOpen;
-        foreach (NavigationViewItem item in Navigation.MenuItems.OfType<NavigationViewItem>())
-        {
-            if (item.InfoBadge is not { } badge) continue;
-            bool overdue = item.Tag is TaskView.Smart { Kind: SmartList.Overdue };
-            badge.Visibility = open || overdue ? Visibility.Visible : Visibility.Collapsed;
-            badge.Margin = new Thickness(0, 0, open ? 0 : 10, 0);
-        }
-    }
-
-    private static NavigationViewItem ListItem(TaskListViewModel list)
-    {
-        // The list's color as a dot for its icon, as in Tasks.org (all that shows when the sidebar is narrow).
-        NavigationViewItem item = new()
-        {
-            Tag = new TaskView.List(list.Id),
-            Content = new EntryContent { Text = list.Name, IsLocked = list.IsReadOnly },
-            Icon = new FontIcon { Glyph = "", FontSize = 10, Foreground = list.ColorBrush }, // CircleFill
-        };
-        if (list.OpenTasks > 0) item.InfoBadge = CountBadge(list.OpenTasks, critical: false);
-        string name = OpenTasksName(list.Name, list.OpenTasks) + (list.IsReadOnly ? ", read-only" : "");
-        ToolTipService.SetToolTip(item, name);
-        AutomationProperties.SetName(item, name);
-        return item;
-    }
-
-    /// <summary>The accessible name of a sidebar item: "Today, 1 open task".</summary>
-    private static string OpenTasksName(string name, int count) =>
-        string.Create(CultureInfo.CurrentCulture, $"{name}, {count} open task{(count == 1 ? "" : "s")}");
-
-    private static string Glyph(SmartList kind) => kind switch
-    {
-        SmartList.Today => "",    // CalendarDay
-        SmartList.Upcoming => "", // Calendar
-        SmartList.Overdue => "",  // Warning
-        SmartList.Started => "",  // Play
-        SmartList.All => "",      // BulletedList
-        _ => "",
-    };
 
     /// <summary>Shows <paramref name="view"/> and selects its sidebar item (none for a search).</summary>
     /// <returns>Whether it's what's shown in the end (see <see cref="MainViewModel.ShowAsync"/>).</returns>
     private Task<bool> DisplayAsync(TaskView view)
     {
         HideSettings();
-        SelectFor(view);
+        Sidebar.Select(view);
         return ViewModel.ShowAsync(view); // also refreshes when the selection didn't change
     }
 
-    private void OnNavigationSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    private void OnViewChosen(object? sender, TaskView view)
     {
-        if (_building) return;
-        if (args.SelectedItem is not NavigationViewItem { Tag: TaskView view }) return;
         HideSettings();
         SearchBox.Text = ""; // picking a list leaves the search
         ViewModel.ShowAsync(view).Forget();
     }
 
     /// <summary>Puts the settings page in the task view's place.</summary>
-    private void ShowSettings()
+    private void OnSettingsChosen(object? sender, EventArgs e)
     {
         if (ViewModel.IsSettingsOpen) return;
         ViewModel.OpenSettings();
         SettingsHost.Content = new SettingsPage(ViewModel.Settings!, ViewModel);
         SettingsHost.Visibility = Visibility.Visible;
         TaskViewGrid.Visibility = Visibility.Collapsed;
-        // NavigationView can leave the old entry's accent bar showing after its selection is
-        // cleared, so it's hidden here until the page closes.
-        if (Navigation.SelectedItem is NavigationViewItem selected && FindNamed(selected, "SelectionIndicator") is { } bar)
-        {
-            bar.Visibility = Visibility.Collapsed;
-            _hiddenIndicator = bar;
-        }
-        _building = true;
-        Navigation.SelectedItem = null; // Settings is the selection now
-        _building = false;
-        ShowSettingsSelected(true);
+        Sidebar.SelectSettings();
     }
-
-    /// <summary>The accent bar hidden while Settings is open.</summary>
-    private FrameworkElement? _hiddenIndicator;
-
-    private static FrameworkElement? FindNamed(DependencyObject parent, string name)
-    {
-        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
-        {
-            DependencyObject child = VisualTreeHelper.GetChild(parent, i);
-            if (child is FrameworkElement element && element.Name == name) return element;
-            if (FindNamed(child, name) is { } found) return found;
-        }
-        return null;
-    }
-
-    private void OnSettingsClick(object sender, RoutedEventArgs e) => ShowSettings();
 
     // ---- Reminders ----
 
@@ -415,15 +214,6 @@ public sealed partial class MainWindow : Window
         await DisplayAsync(new TaskView.Smart(SmartList.Today));
     }
 
-    /// <summary>The Settings button's selected look, like a sidebar item's: a highlight and the accent bar.</summary>
-    private void ShowSettingsSelected(bool selected)
-    {
-        SettingsIndicator.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
-        SettingsButton.Background = selected
-            ? (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"]
-            : new SolidColorBrush(Colors.Transparent);
-    }
-
     /// <summary>Back to the task view (choosing a list, a shortcut, or a search).</summary>
     private void HideSettings()
     {
@@ -432,9 +222,7 @@ public sealed partial class MainWindow : Window
         SettingsHost.Content = null;
         SettingsHost.Visibility = Visibility.Collapsed;
         ArrangeDetail(); // shows the task view again
-        ShowSettingsSelected(false);
-        if (_hiddenIndicator is { } bar) bar.Visibility = Visibility.Visible;
-        _hiddenIndicator = null;
+        Sidebar.DeselectSettings();
         // Settings such as the map provider change how the pane shows its task: rebuild it.
         if (ViewModel.Detail is { } detail) ViewModel.OpenDetail(detail.ItemId);
     }
@@ -443,31 +231,13 @@ public sealed partial class MainWindow : Window
 
     // ---- Title bar and sidebar ----
 
-    private void OnTitleBarSizeChanged(object sender, SizeChangedEventArgs e) => AlignSearchBox();
-
-    private void OnPaneOpenedOrClosed(NavigationView sender, object args)
+    private void OnSidebarResized(object? sender, EventArgs e)
     {
-        // Narrow sidebar: just the two icons, one above the other.
-        bool open = Navigation.IsPaneOpen;
-        Grid.SetColumn(SyncButton, open ? 1 : 0); // right-justified beside Settings, or below it
-        Grid.SetRow(SyncButton, open ? 0 : 1);
-        SyncButton.HorizontalAlignment = open ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-
-        // The narrow sidebar is 48 px: fixed 40 px buttons with the icon centered fit at any display
-        // scale (sizing them by padding left no room to spare, and clipped at some scales).
-        PaneFooterPanel.Margin = new Thickness(4, 4, 4, 8);
-        foreach (Button button in new[] { SettingsButton, SyncButton })
-        {
-            button.Padding = open ? new Thickness(12, 8, 12, 8) : new Thickness(0, 8, 0, 8);
-            button.Width = open ? double.NaN : 40;
-            button.HorizontalContentAlignment = open && ReferenceEquals(button, SettingsButton) ? HorizontalAlignment.Left : HorizontalAlignment.Center;
-        }
-        SettingsButton.HorizontalAlignment = open ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
-        SettingsText.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        ArrangeCounts();
         AlignSearchBox();
         ArrangeDetail(); // more or less room for it
     }
+
+    private void OnTitleBarSizeChanged(object sender, SizeChangedEventArgs e) => AlignSearchBox();
 
     /// <summary>
     /// Starts the search box where the sidebar ends: its left margin makes up the difference
@@ -481,31 +251,7 @@ public sealed partial class MainWindow : Window
         TitleContent.Margin = new Thickness(Math.Max(0, paneWidth - left), 0, 4, 0);
     }
 
-    // ---- Status bar ----
-
-    private void OnSyncStatusClick(object sender, RoutedEventArgs e)
-    {
-        if (ViewModel.HasSyncError) FlyoutBase.ShowAttachedFlyout(SyncStatusButton);
-        else ViewModel.SyncCommand.Execute(null);
-    }
-
     // ---- Delete, move and keyboard ----
-
-    /// <summary>
-    /// Choosing another list moves the task. Changes that just reflect the pane's task (the picker
-    /// being filled or reselected) select its current list, and are ignored.
-    /// </summary>
-    private async void OnListPickerChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (ViewModel.Detail is not { } pane || ListPicker.SelectedItem is not TaskListViewModel target) return;
-        if (pane.ListIndex >= 0 && pane.ListIndex < pane.MoveTargets.Count && pane.MoveTargets[pane.ListIndex].Id == target.Id) return;
-        await ViewModel.MoveTaskAsync(pane.ItemId, pane.Title, target.Id, fromList: false);
-    }
-
-    private async void OnDeleteTaskClick(object sender, RoutedEventArgs e)
-    {
-        if (ViewModel.Detail is { IsEditable: true } pane) await ConfirmAndDeleteAsync(pane.ItemId, pane.Title);
-    }
 
     /// <summary>Asks first: a delete reaches the server, and takes subtasks along.</summary>
     private async Task ConfirmAndDeleteAsync(long itemId, string title)
@@ -563,7 +309,7 @@ public sealed partial class MainWindow : Window
                 break;
             case VirtualKey.Enter when ViewModel.Detail?.ItemId == row.ItemId: // otherwise Enter opens it (OnTaskClick)
                 e.Handled = true;
-                DetailTitle.Focus(FocusState.Keyboard);
+                DetailPane.FocusTitle(FocusState.Keyboard);
                 break;
         }
     }
@@ -615,28 +361,18 @@ public sealed partial class MainWindow : Window
             KeyboardAccelerator accelerator = new() { Modifiers = VirtualKeyModifiers.Control, Key = VirtualKey.Number0 + n };
             accelerator.Invoked += async (_, args) =>
             {
-                List<NavigationViewItem> items = Navigation.MenuItems.OfType<NavigationViewItem>().Where(i => i.Tag is TaskView).ToList();
-                if (index >= items.Count) return;
+                IReadOnlyList<TaskView> views = Sidebar.Views;
+                if (index >= views.Count) return;
                 args.Handled = true;
                 await CommitFocusedFieldAsync();
                 SearchBox.Text = "";
-                await DisplayAsync((TaskView)items[index].Tag);
+                await DisplayAsync(views[index]);
             };
             root.KeyboardAccelerators.Add(accelerator);
         }
     }
 
-    private async void OnUseMineClick(object sender, RoutedEventArgs e) => await ViewModel.ApplyConflictCopyAsync();
-
-    private async void OnKeepServersClick(object sender, RoutedEventArgs e) => await ViewModel.DiscardConflictCopyAsync();
-
-    private async void OnResolveKeepMineClick(object sender, RoutedEventArgs e) => await ViewModel.ResolveConflictAsync(keepMine: true);
-
-    private async void OnResolveUseServerClick(object sender, RoutedEventArgs e) => await ViewModel.ResolveConflictAsync(keepMine: false);
-
     // ---- Undo ----
-
-    private async void OnUndoClick(object sender, RoutedEventArgs e) => await ViewModel.UndoAsync();
 
     /// <summary>
     /// Ctrl+Z undoes the latest change, except while typing in a text box, where it undoes the
@@ -661,21 +397,6 @@ public sealed partial class MainWindow : Window
     {
         if (sender.DataContext is NotificationViewModel notice) ViewModel.DismissToast(notice);
     }
-
-    private void OnNotificationsOpened(object sender, object e) => ViewModel.MarkNotificationsRead();
-
-    private async void OnAgentActivityOpened(object sender, object e) => await ViewModel.OpenAgentActivityAsync();
-
-    private void OnAgentActivityClosed(object sender, object e) => ViewModel.CloseAgentActivity();
-
-    private async void OnAgentUndoClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { Tag: AgentActivityRowViewModel row }) await ViewModel.UndoAgentActivityAsync(row);
-    }
-
-    private void OnClearNotificationsClick(object sender, RoutedEventArgs e) => ViewModel.ClearNotifications();
-
-    private void OnSyncRetryClick(object sender, RoutedEventArgs e) => FlyoutBase.GetAttachedFlyout(SyncStatusButton)?.Hide();
 
     // ---- Quick add ----
 
@@ -838,52 +559,6 @@ public sealed partial class MainWindow : Window
     private static void OnTaskContainerChanging(ListViewBase sender, ContainerContentChangingEventArgs args) =>
         args.ItemContainer.IsEnabled = args.Item is not DateHeaderRow;
 
-    // ---- The pane's parent and subtasks ----
-
-    private void OnPaneParentClick(object sender, RoutedEventArgs e)
-    {
-        if (ViewModel.PaneParent is { } parent) OpenFromPane(parent.ItemId);
-    }
-
-    private void OnSubtaskClick(object sender, RoutedEventArgs e)
-    {
-        if (RowOf(sender) is { } row) OpenFromPane(row.ItemId);
-    }
-
-    private void OpenFromPane(long itemId)
-    {
-        ViewModel.OpenDetail(itemId);
-        ReselectDetailRow();
-        DetailTitle.Focus(FocusState.Programmatic); // the link that had it is gone
-    }
-
-    private async void OnSubtaskCheckClick(object sender, RoutedEventArgs e)
-    {
-        if (RowOf(sender) is not { } row) return;
-        if (sender is Control control) control.IsEnabled = false; // no double toggles while it saves
-        await ViewModel.ToggleCompletedAsync(row, fromList: false);
-        // Its row was replaced by one that looks different: put the focus back on the checkbox.
-        DispatcherQueue.Run(DispatcherQueuePriority.Low, () =>
-        {
-            SubtaskList.UpdateLayout(); // the new row has no checkbox until it's laid out
-            int index = ViewModel.PaneSubtasks.ToList().FindIndex(t => t.ItemId == row.ItemId);
-            if (index >= 0 && SubtaskList.ContainerFromIndex(index) is { } container && FindCheckBox(container) is { } box) box.Focus(FocusState.Programmatic);
-        });
-    }
-
-    private async void OnSubtaskBoxKeyDown(object sender, KeyRoutedEventArgs e)
-    {
-        if (e.Key != VirtualKey.Enter) return;
-        e.Handled = true;
-        await ViewModel.AddSubtaskAsync(); // focus stays in the box, ready for the next one
-    }
-
-    private async void OnAddSubtaskClick(object sender, RoutedEventArgs e)
-    {
-        await ViewModel.AddSubtaskAsync();
-        SubtaskBox.Focus(FocusState.Programmatic);
-    }
-
     /// <summary>
     /// Highlights the detail pane's task again after the rows were rebuilt, or with the pane
     /// closed, the task that was selected.
@@ -902,8 +577,21 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>Saves what's being typed in the detail pane, before the view changes under it.</summary>
+    private async Task CommitFocusedFieldAsync()
+    {
+        if (await DetailPane.CommitFocusedFieldAsync()) TaskList.Focus(FocusState.Programmatic);
+    }
+
+    private void OnDetailTaskOpened(object? sender, EventArgs e) => ReselectDetailRow();
+
+    private async void OnDetailDeleteRequested(object? sender, EventArgs e)
+    {
+        if (ViewModel.Detail is { IsEditable: true } pane) await ConfirmAndDeleteAsync(pane.ItemId, pane.Title);
+    }
+
     /// <summary>Closes the pane; its task stays selected, for Space, Delete and the arrow keys.</summary>
-    private void CloseDetail()
+    private void OnDetailCloseRequested(object? sender, EventArgs e)
     {
         _selectedKey = ViewModel.Detail?.ItemId ?? _selectedKey;
         ViewModel.CloseDetail();
@@ -913,385 +601,6 @@ public sealed partial class MainWindow : Window
         else TaskList.Focus(FocusState.Keyboard);
     }
 
-    /// <summary>
-    /// Saves what's being typed in the pane. For switching views without moving focus (a shortcut,
-    /// a reminder): that can close the pane, and its boxes otherwise save only when focus leaves them.
-    /// </summary>
-    private async Task CommitFocusedFieldAsync()
-    {
-        if (ViewModel.Detail is not { IsEditable: true } detail || Content?.XamlRoot is not { } root) return;
-        object? focused = FocusManager.GetFocusedElement(root);
-        if (ReferenceEquals(focused, DetailTitle)) await detail.CommitTitleAsync(DetailTitle.Text);
-        else if (ReferenceEquals(focused, NotesBox)) await detail.CommitDescriptionAsync(NotesBox.Text, keepEditing: false);
-        else return;
-        TaskList.Focus(FocusState.Programmatic);
-    }
-
-    private void OnDetailCloseClick(object sender, RoutedEventArgs e) => CloseDetail();
-
-    private void OnDetailEscape(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        args.Handled = true;
-        CloseDetail();
-    }
-
-    private async void OnDetailTitleLostFocus(object sender, RoutedEventArgs e)
-    {
-        if (ViewModel.Detail is { } detail && sender is TextBox box) await detail.CommitTitleAsync(box.Text);
-    }
-
-    private async void OnDetailTitleKeyDown(object sender, KeyRoutedEventArgs e)
-    {
-        if (e.Key != VirtualKey.Enter || ViewModel.Detail is not { } detail || sender is not TextBox box) return;
-        e.Handled = true;
-        await detail.CommitTitleAsync(box.Text);
-    }
-
-    // ---- Categories picker ----
-
-    /// <summary>Fills the flyout: a checkbox per category in use (the task's own checked), task's first.</summary>
-    private void OnCategoriesOpening(object sender, object e)
-    {
-        CategoryChecks.Children.Clear();
-        NewCategoryBox.Text = "";
-        if (ViewModel.Detail is not { } detail) return;
-        IReadOnlyList<string> mine = detail.CategoryList;
-        IEnumerable<string> all = mine.Concat(ViewModel.AllCategoryNames().Where(n => !mine.Contains(n, StringComparer.OrdinalIgnoreCase)));
-        foreach (string name in all) AddCategoryCheck(name, isChecked: mine.Contains(name, StringComparer.OrdinalIgnoreCase));
-        NoCategoriesText.Visibility = CategoryChecks.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void AddCategoryCheck(string name, bool isChecked) =>
-        CategoryChecks.Children.Add(new CheckBox { Content = name, IsChecked = isChecked });
-
-    /// <summary>A typed category: checks it if it's listed already, else adds it checked.</summary>
-    private void AddTypedCategory()
-    {
-        string name = NewCategoryBox.Text.Trim().Trim(',');
-        if (name.Length == 0) return;
-        CheckBox? existing = CategoryChecks.Children.OfType<CheckBox>()
-            .FirstOrDefault(c => string.Equals(c.Content as string, name, StringComparison.OrdinalIgnoreCase));
-        if (existing is not null) existing.IsChecked = true;
-        else AddCategoryCheck(name, isChecked: true);
-        NoCategoriesText.Visibility = Visibility.Collapsed;
-        NewCategoryBox.Text = "";
-    }
-
-    private void OnAddCategoryClick(object sender, RoutedEventArgs e) => AddTypedCategory();
-
-    private void OnNewCategoryKeyDown(object sender, KeyRoutedEventArgs e)
-    {
-        if (e.Key != VirtualKey.Enter) return;
-        e.Handled = true;
-        AddTypedCategory();
-    }
-
-    /// <summary>Saves when the flyout closes: whatever is checked (and anything still typed in the box).</summary>
-    private async void OnCategoriesClosed(object sender, object e)
-    {
-        AddTypedCategory();
-        if (ViewModel.Detail is not { IsEditable: true } detail) return;
-        List<string> chosen = CategoryChecks.Children.OfType<CheckBox>().Where(c => c.IsChecked == true).Select(c => (string)c.Content).ToList();
-        await detail.CommitCategoryListAsync(chosen);
-    }
-
-    // ---- Reminders (design: "Reminders") ----
-
-    private void OnRemindersOpening(object sender, object e)
-    {
-        if (ViewModel.Detail is not { } detail) return;
-        ReminderDate.Date = detail.DueDate ?? new DateTimeOffset(ViewModel.Now.Date);
-        ReminderTime.SelectedTime = null;
-        ReminderAtAdd.IsEnabled = false;
-        BuildReminderRows(detail);
-    }
-
-    /// <summary>The reminders, each with a remove button, and the quick choices not already set.</summary>
-    private void BuildReminderRows(TaskDetailViewModel detail)
-    {
-        ReminderRows.Children.Clear();
-        if (detail.Reminders.Count == 0)
-            ReminderRows.Children.Add(new TextBlock { Text = "No reminders yet.", Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
-        foreach (TaskAlarm reminder in detail.Reminders)
-        {
-            string text = detail.DescribeReminder(reminder);
-            Grid row = new() { ColumnSpacing = 8 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
-            Button remove = new()
-            {
-                Content = new FontIcon { Glyph = "", FontSize = 12 }, // Cancel
-                Padding = new Thickness(6),
-                Background = new SolidColorBrush(Colors.Transparent),
-                BorderThickness = new Thickness(0),
-            };
-            ToolTipService.SetToolTip(remove, "Remove");
-            AutomationProperties.SetName(remove, "Remove reminder: " + text);
-            Grid.SetColumn(remove, 1);
-            remove.Click += async (_, _) =>
-            {
-                await detail.RemoveReminderAsync(reminder);
-                BuildReminderRows(detail);
-            };
-            row.Children.Add(remove);
-            ReminderRows.Children.Add(row);
-        }
-
-        ReminderPresets.Children.Clear();
-        foreach (TaskAlarm preset in detail.Presets)
-        {
-            HyperlinkButton add = new() { Content = detail.DescribeReminder(preset), Padding = new Thickness(0, 2, 0, 2) };
-            add.Click += async (_, _) =>
-            {
-                await detail.AddReminderAsync(preset);
-                BuildReminderRows(detail);
-            };
-            ReminderPresets.Children.Add(add);
-        }
-        ReminderNoDate.Visibility = detail.PresetAnchor is null ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void OnReminderAtChanged(object sender, object e) =>
-        ReminderAtAdd.IsEnabled = ReminderDate.Date is not null && ReminderTime.SelectedTime is not null;
-
-    private async void OnAddReminderAtClick(object sender, RoutedEventArgs e)
-    {
-        if (ViewModel.Detail is not { IsEditable: true } detail || ReminderDate.Date is not { } date || ReminderTime.SelectedTime is not { } time) return;
-        await detail.AddReminderAtAsync(DateOnly.FromDateTime(date.Date), TimeOnly.FromTimeSpan(time));
-        ReminderTime.SelectedTime = null;
-        BuildReminderRows(detail);
-    }
-
-    // ---- Location ----
-
-    private void OnLocationOpening(object sender, object e)
-    {
-        LocationBox.Text = "";
-        ShowLocationPreview();
-    }
-
-    private void OnLocationOpened(object sender, object e) => LocationBox.Focus(FocusState.Programmatic);
-
-    private void OnLocationTextChanged(object sender, TextChangedEventArgs e) => ShowLocationPreview();
-
-    /// <summary>Shows, as it's typed, what Save would store (or why it can't).</summary>
-    private void ShowLocationPreview()
-    {
-        (GeoPoint? point, string message) = TaskDetailViewModel.ReadLocation(LocationBox.Text);
-        LocationPreview.Text = point is null || LocationBox.Text.Trim().Length == 0 ? message : "Will save " + message;
-        LocationSave.IsEnabled = point is not null;
-    }
-
-    private async void OnLocationKeyDown(object sender, KeyRoutedEventArgs e)
-    {
-        if (e.Key != VirtualKey.Enter) return;
-        e.Handled = true;
-        await SaveLocationAsync();
-    }
-
-    private async void OnLocationSaveClick(object sender, RoutedEventArgs e) => await SaveLocationAsync();
-
-    private async Task SaveLocationAsync()
-    {
-        if (ViewModel.Detail is not { IsEditable: true } detail) return;
-        string text = LocationBox.Text;
-        if (TaskDetailViewModel.ReadLocation(text).Point is null) return;
-        LocationFlyout.Hide();
-        await detail.CommitLocationAsync(text);
-    }
-
-    private async void OnLocationRemoveClick(object sender, RoutedEventArgs e)
-    {
-        LocationFlyout.Hide();
-        if (ViewModel.Detail is { IsEditable: true } detail) await detail.RemoveLocationAsync();
-    }
-
-    private async void OnOpenMapClick(object sender, RoutedEventArgs e)
-    {
-        if (ViewModel.Detail?.MapLink is { } link) await Windows.System.Launcher.LaunchUriAsync(link);
-    }
-
-    // ---- Notes ----
-
-    private TaskDetailViewModel? _notesSource;
-
-    /// <summary>Follows the pane's task, redrawing the formatted notes when they change.</summary>
-    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(MainViewModel.CompletedNotice) && ViewModel.CompletedNotice.Length > 0)
-        {
-            // Read out by screen readers, once it's visible.
-            DispatcherQueue.Run(DispatcherQueuePriority.Low, () =>
-                FrameworkElementAutomationPeer.CreatePeerForElement(CompletedNoticeText)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged));
-        }
-        if (e.PropertyName != nameof(MainViewModel.Detail)) return;
-        ArrangeDetail();
-        if (_notesSource is not null) _notesSource.PropertyChanged -= OnDetailPropertyChanged;
-        _notesSource = ViewModel.Detail;
-        if (_notesSource is not null) _notesSource.PropertyChanged += OnDetailPropertyChanged;
-        RenderNotes();
-    }
-
-    private void OnDetailPropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(TaskDetailViewModel.NoteBlocks)) RenderNotes();
-    }
-
-    private void StartEditingNotes()
-    {
-        if (ViewModel.Detail is not { IsEditable: true } detail) return;
-        detail.IsEditingNotes = true;
-        DispatcherQueue.Run(DispatcherQueuePriority.Low, () => NotesBox.Focus(FocusState.Programmatic));
-    }
-
-    private void OnEditNotesClick(object sender, RoutedEventArgs e) => StartEditingNotes();
-
-    private void OnNotesDoubleTapped(object sender, DoubleTappedRoutedEventArgs e) => StartEditingNotes();
-
-    /// <summary>Draws the notes: Markdown blocks and styles, with links that open in their app.</summary>
-    private void RenderNotes()
-    {
-        NotesView.Blocks.Clear();
-        if (ViewModel.Detail is not { } detail) return;
-        Brush secondary = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
-        FontFamily mono = new("Cascadia Mono, Consolas");
-
-        foreach (NoteBlock block in detail.NoteBlocks)
-        {
-            Paragraph paragraph = new() { Margin = new Thickness(0, 0, 0, 6) };
-            switch (block.Kind)
-            {
-                case NoteBlockKind.Heading:
-                    paragraph.FontWeight = FontWeights.SemiBold;
-                    paragraph.FontSize = block.Level switch { 1 => 20, 2 => 17, _ => 15 };
-                    break;
-                case NoteBlockKind.ListItem:
-                    paragraph.Margin = new Thickness(16 * (block.Level - 1), 0, 0, 2);
-                    paragraph.TextIndent = 0;
-                    paragraph.Inlines.Add(new Run { Text = block.Marker + " ", Foreground = secondary });
-                    break;
-                case NoteBlockKind.Quote:
-                    paragraph.Margin = new Thickness(12, 0, 0, 6);
-                    paragraph.Foreground = secondary;
-                    paragraph.FontStyle = FontStyle.Italic;
-                    break;
-                case NoteBlockKind.Code:
-                    paragraph.FontFamily = mono;
-                    break;
-            }
-
-            foreach (NoteInline inline in block.Inlines)
-            {
-                if (inline.IsLineBreak)
-                {
-                    paragraph.Inlines.Add(new LineBreak());
-                    continue;
-                }
-                Run run = new() { Text = inline.Text };
-                if (inline.Style.HasFlag(NoteStyle.Bold)) run.FontWeight = FontWeights.SemiBold;
-                if (inline.Style.HasFlag(NoteStyle.Italic)) run.FontStyle = FontStyle.Italic;
-                if (inline.Style.HasFlag(NoteStyle.Strikethrough)) run.TextDecorations = TextDecorations.Strikethrough;
-                if (inline.Style.HasFlag(NoteStyle.Code)) run.FontFamily = mono;
-
-                if (inline.Link is { } uri)
-                {
-                    // Only http(s), mailto and tel get here (Notes.SafeLink); Windows opens each in its app.
-                    Hyperlink link = new() { NavigateUri = uri };
-                    link.Inlines.Add(run);
-                    paragraph.Inlines.Add(link);
-                }
-                else
-                {
-                    paragraph.Inlines.Add(run);
-                }
-            }
-            NotesView.Blocks.Add(paragraph);
-        }
-    }
-
-    private async void OnDetailDescriptionLostFocus(object sender, RoutedEventArgs e)
-    {
-        if (ViewModel.Detail is not { } detail || sender is not TextBox box) return;
-
-        // Switching to another window also raises LostFocus, though the box keeps focus within
-        // Norn: save, but stay in the box so editing carries on on return.
-        bool stillFocused = ReferenceEquals(FocusManager.GetFocusedElement(box.XamlRoot), box);
-        await detail.CommitDescriptionAsync(box.Text, keepEditing: stillFocused);
-    }
-
-    private async void OnPriorityChecked(object sender, RoutedEventArgs e)
-    {
-        if (ViewModel.Detail is { } detail && sender is RadioButton { Tag: string tag } && int.TryParse(tag, CultureInfo.InvariantCulture, out int level))
-            await detail.CommitPriorityAsync(level);
-    }
-
-    /// <summary>Set while a calendar's selection is set from the task (not the user picking a day).</summary>
-    private bool _syncingCalendar;
-
-    /// <summary>Before a date flyout opens, its calendar shows the task's date (and its month).</summary>
-    private void OnDateFlyoutOpening(object sender, object e)
-    {
-        if (ViewModel.Detail is not { } detail) return;
-        (CalendarView calendar, DateTimeOffset? date) = ReferenceEquals(sender, StartFlyout) ? (StartCalendar, detail.StartDate) : (DueCalendar, detail.DueDate);
-        _syncingCalendar = true;
-        try
-        {
-            calendar.FirstDayOfWeek = Windows.System.UserProfile.GlobalizationPreferences.WeekStartsOn;
-            calendar.SelectedDates.Clear();
-            if (date is { } d) calendar.SelectedDates.Add(d);
-            calendar.SetDisplayDate(date ?? ViewModel.Now);
-        }
-        finally
-        {
-            _syncingCalendar = false;
-        }
-    }
-
-    // Only an added date counts: picking a day also reports the old one as removed, which isn't
-    // a request to clear it ("No … date" does that).
-    private async void OnDueCalendarChanged(CalendarView sender, CalendarViewSelectedDatesChangedEventArgs args)
-    {
-        if (!_syncingCalendar && args.AddedDates.Count > 0 && ViewModel.Detail is { } detail)
-            await detail.PickDueDateAsync(args.AddedDates[0]);
-    }
-
-    private async void OnStartCalendarChanged(CalendarView sender, CalendarViewSelectedDatesChangedEventArgs args)
-    {
-        if (!_syncingCalendar && args.AddedDates.Count > 0 && ViewModel.Detail is { } detail)
-            await detail.PickStartDateAsync(args.AddedDates[0]);
-    }
-
-    private async void OnDueTimeChanged(TimePicker sender, TimePickerSelectedValueChangedEventArgs args)
-    {
-        if (ViewModel.Detail is { } detail) await detail.PickDueTimeAsync(args.NewTime);
-    }
-
-    private async void OnStartTimeChanged(TimePicker sender, TimePickerSelectedValueChangedEventArgs args)
-    {
-        if (ViewModel.Detail is { } detail) await detail.PickStartTimeAsync(args.NewTime);
-    }
-
-    private async void OnClearDueClick(object sender, RoutedEventArgs e)
-    {
-        if (ViewModel.Detail is { } detail) await detail.ClearDueAsync();
-    }
-
-    private async void OnClearStartClick(object sender, RoutedEventArgs e)
-    {
-        if (ViewModel.Detail is { } detail) await detail.ClearStartAsync();
-    }
-
-    private async void OnClearDueTimeClick(object sender, RoutedEventArgs e)
-    {
-        if (ViewModel.Detail is { } detail) await detail.PickDueTimeAsync(null);
-    }
-
-    private async void OnClearStartTimeClick(object sender, RoutedEventArgs e)
-    {
-        if (ViewModel.Detail is { } detail) await detail.PickStartTimeAsync(null);
-    }
-
     // ---- Task rows ----
 
     private async void OnCheckBoxClick(object sender, RoutedEventArgs e)
@@ -1299,6 +608,15 @@ public sealed partial class MainWindow : Window
         if (RowOf(sender) is not { } row) return;
         if (sender is Control control) control.IsEnabled = false; // no double toggles while it saves
         await ViewModel.ToggleCompletedAsync(row);
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainViewModel.Detail)) ArrangeDetail();
+        if (e.PropertyName != nameof(MainViewModel.CompletedNotice) || ViewModel.CompletedNotice.Length == 0) return;
+        // Read out by screen readers, once it's visible.
+        DispatcherQueue.Run(DispatcherQueuePriority.Low, () =>
+            FrameworkElementAutomationPeer.CreatePeerForElement(CompletedNoticeText)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged));
     }
 
     /// <summary>Where the edited row was, for focus when the edit takes it out of the view.</summary>
@@ -1326,19 +644,9 @@ public sealed partial class MainWindow : Window
         // The rebuilt rows get their containers on the next layout pass, so wait for it.
         DispatcherQueue.Run(DispatcherQueuePriority.Low, () =>
         {
-            if (TaskList.ContainerFromItem(row) is DependencyObject container && FindCheckBox(container) is { } checkBox)
+            if (TaskList.ContainerFromItem(row) is DependencyObject container && VisualTree.FindCheckBox(container) is { } checkBox)
                 checkBox.Focus(FocusState.Keyboard);
         });
-    }
-
-    private static CheckBox? FindCheckBox(DependencyObject parent)
-    {
-        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
-        {
-            DependencyObject child = VisualTreeHelper.GetChild(parent, i);
-            if ((child as CheckBox ?? FindCheckBox(child)) is { } found) return found;
-        }
-        return null;
     }
 
     private async void OnRepairClick(object sender, RoutedEventArgs e)
@@ -1393,21 +701,7 @@ public sealed partial class MainWindow : Window
         if (!string.IsNullOrWhiteSpace(SearchBox.Text)) HideSettings(); // searching shows tasks
         bool wasSearching = ViewModel.CurrentView is TaskView.Search;
         ViewModel.SearchAsync(SearchBox.Text).Forget(); // the current view changes at once, its rows when read
-        if (ViewModel.CurrentView is { } view && (view is TaskView.Search || wasSearching)) SelectFor(view);
-    }
-
-    /// <summary>Selects the sidebar item for <paramref name="view"/>, without showing it again.</summary>
-    private void SelectFor(TaskView view)
-    {
-        _building = true;
-        try
-        {
-            Navigation.SelectedItem = Navigation.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(i => Equals(i.Tag, view));
-        }
-        finally
-        {
-            _building = false;
-        }
+        if (ViewModel.CurrentView is { } view && (view is TaskView.Search || wasSearching)) Sidebar.Select(view);
     }
 
     private void OnSearchEscape(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
@@ -1424,5 +718,5 @@ public sealed partial class MainWindow : Window
         SearchBox.Focus(FocusState.Keyboard);
     }
 
-    private void OnPaneToggleRequested(TitleBar sender, object args) => Navigation.IsPaneOpen = !Navigation.IsPaneOpen;
+    private void OnPaneToggleRequested(TitleBar sender, object args) => Sidebar.Toggle();
 }

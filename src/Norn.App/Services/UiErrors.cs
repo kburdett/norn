@@ -1,5 +1,3 @@
-using Microsoft.UI.Dispatching;
-
 namespace Norn.App.Services;
 
 /// <summary>
@@ -10,9 +8,9 @@ namespace Norn.App.Services;
 /// WinUI only reports exceptions from XAML event handlers (Application.UnhandledException). One
 /// thrown from a dispatcher callback, a timer tick, or an <c>async void</c> handler after its first
 /// <c>await</c> ends the process with no log at all (0xC000027B), and one in a discarded task is
-/// lost. So every way onto the UI thread goes through a guard: <see cref="GuardedSynchronizationContext"/>
-/// for <c>await</c>, <see cref="Run"/> and <see cref="OnTick"/> for queued work and timers (the raw
-/// APIs are banned in BannedSymbols.txt), and <see cref="Forget"/> for tasks nobody awaits.
+/// lost. So every way onto the UI thread goes through a guard: <c>GuardedSynchronizationContext</c>
+/// for <c>await</c>, <c>DispatcherGuards</c> for queued work and timers (the raw APIs are
+/// banned in BannedSymbols.txt), and <see cref="Forget"/> for tasks nobody awaits.
 /// </para>
 /// </summary>
 public static class UiErrors
@@ -50,29 +48,6 @@ public static class UiErrors
         }
     }
 
-    /// <summary>Runs <paramref name="action"/> on the UI thread, later; an exception is reported, not fatal.</summary>
-    public static bool Run(this DispatcherQueue queue, Action action) => queue.Run(DispatcherQueuePriority.Normal, action);
-
-    /// <inheritdoc cref="Run(DispatcherQueue, Action)"/>
-    public static bool Run(this DispatcherQueue queue, DispatcherQueuePriority priority, Action action)
-    {
-        ArgumentNullException.ThrowIfNull(queue);
-        ArgumentNullException.ThrowIfNull(action);
-#pragma warning disable RS0030 // The one place the raw API is allowed.
-        return queue.TryEnqueue(priority, () => Guard(action));
-#pragma warning restore RS0030
-    }
-
-    /// <summary>Handles a timer's ticks; an exception is reported, not fatal.</summary>
-    public static void OnTick(this DispatcherQueueTimer timer, Action action)
-    {
-        ArgumentNullException.ThrowIfNull(timer);
-        ArgumentNullException.ThrowIfNull(action);
-#pragma warning disable RS0030 // The one place the raw API is allowed.
-        timer.Tick += (_, _) => Guard(action);
-#pragma warning restore RS0030
-    }
-
     /// <summary>For a task nobody awaits (<c>_ = DoAsync()</c> loses its exception): reports it if it fails.</summary>
     public static void Forget(this Task task)
     {
@@ -94,28 +69,4 @@ public static class UiErrors
             Report(ex);
         }
     }
-}
-
-/// <summary>
-/// The UI thread's synchronization context, with every callback guarded (see <see cref="UiErrors"/>):
-/// <c>await</c> continuations, and an <c>async void</c> handler's exception, which the framework
-/// posts here to be thrown. Replaces WinUI's own DispatcherQueueSynchronizationContext at start.
-/// </summary>
-public sealed class GuardedSynchronizationContext(DispatcherQueue queue) : SynchronizationContext
-{
-    public override void Post(SendOrPostCallback d, object? state)
-    {
-        ArgumentNullException.ThrowIfNull(d);
-        queue.Run(() => d(state));
-    }
-
-    public override void Send(SendOrPostCallback d, object? state)
-    {
-        ArgumentNullException.ThrowIfNull(d);
-        // Like WinUI's own: running synchronously is only possible on the UI thread itself.
-        if (!queue.HasThreadAccess) throw new NotSupportedException("Send isn't supported from another thread; use Post.");
-        d(state);
-    }
-
-    public override SynchronizationContext CreateCopy() => new GuardedSynchronizationContext(queue);
 }

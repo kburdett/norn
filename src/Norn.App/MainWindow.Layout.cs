@@ -1,4 +1,3 @@
-using System.Numerics;
 using System.Runtime.InteropServices;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
@@ -30,24 +29,14 @@ public sealed partial class MainWindow
     private double WindowWidth => (Content as FrameworkElement)?.ActualWidth ?? 0;
 
     /// <summary>The room beside the sidebar; one opened over the list takes none.</summary>
-    private double ContentWidth => WindowWidth
-        - (Navigation is { PaneDisplayMode: NavigationViewPaneDisplayMode.Left, IsPaneOpen: true } ? Navigation.OpenPaneLength : Navigation.CompactPaneLength);
+    private double ContentWidth => WindowWidth - Sidebar.TakenWidth;
 
     private double PreferredPaneWidth => Math.Max(DetailSizer.MinimumWidth, _settings.DetailPaneWidth ?? 380);
-
-    /// <summary>Whether the sidebar was open when the window was last wide enough for it: the user may have closed it.</summary>
-    private bool _sidebarOpenWhenWide = true;
 
     private void ArrangeForWidth()
     {
         if (WindowWidth <= 0) return;
-        bool wide = WindowWidth >= SidebarWidth;
-        if (wide != (Navigation.PaneDisplayMode == NavigationViewPaneDisplayMode.Left))
-        {
-            if (!wide) _sidebarOpenWhenWide = Navigation.IsPaneOpen;
-            Navigation.PaneDisplayMode = wide ? NavigationViewPaneDisplayMode.Left : NavigationViewPaneDisplayMode.LeftCompact;
-            Navigation.IsPaneOpen = wide && _sidebarOpenWhenWide;
-        }
+        Sidebar.Arrange(wide: WindowWidth >= SidebarWidth);
         double side = WindowWidth >= SideBySideWidth ? 32 : 16;
         TaskViewGrid.Padding = new Thickness(side, 16, side, 0);
         ArrangeDetail();
@@ -68,8 +57,7 @@ public sealed partial class MainWindow
         DetailPane.Width = covers ? double.NaN
             : beside ? Math.Clamp(PreferredPaneWidth, DetailSizer.MinimumWidth, Math.Max(DetailSizer.MinimumWidth, ContentWidth - ListWidth))
             : PreferredPaneWidth;
-        DetailBacking.Visibility = beside ? Visibility.Collapsed : Visibility.Visible;
-        DetailPane.Translation = new Vector3(0, 0, beside ? 0 : 32); // over the list, it has a shadow
+        DetailPane.ShowOverList(!beside);
         DetailSizer.Visibility = open && beside ? Visibility.Visible : Visibility.Collapsed;
 
         // A list that's covered is hidden too, so the keyboard can't wander off into it.
@@ -77,7 +65,7 @@ public sealed partial class MainWindow
         bool wasShown = TaskViewGrid.Visibility == Visibility.Visible;
         TaskViewGrid.Visibility = hidesList || ViewModel.IsSettingsOpen ? Visibility.Collapsed : Visibility.Visible;
         if (hidesList && wasShown)
-            DispatcherQueue.Run(DispatcherQueuePriority.Low, () => DetailCloseButton.Focus(FocusState.Programmatic));
+            DispatcherQueue.Run(DispatcherQueuePriority.Low, DetailPane.FocusCloseButton);
     }
 
     // ---- The window's size and position ----

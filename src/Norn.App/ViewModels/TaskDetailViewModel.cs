@@ -1,6 +1,6 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Norn.App.Services;
+using CommunityToolkit.Mvvm.Input;
 using Norn.Core.Ics;
 using Norn.Core.Tasks;
 using Norn.Data;
@@ -20,6 +20,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     private readonly SaveField _save;
     private readonly CultureInfo _culture;
     private readonly TimeProvider _clock;
+    private readonly MapProvider _maps;
     private string _title;
     private string _description;
     private string _categories;
@@ -27,12 +28,14 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     private TaskDate? _due;
     private TaskDate? _start;
 
-    public TaskDetailViewModel(TaskDetail detail, SaveField save, CultureInfo culture, TimeProvider clock)
+    public TaskDetailViewModel(TaskDetail detail, SaveField save, CultureInfo culture, TimeProvider clock, MapProvider maps)
     {
         ArgumentNullException.ThrowIfNull(detail);
         _save = save;
         _culture = culture;
         _clock = clock;
+        _maps = maps;
+        MapLinkTip = "Open in " + MapLinks.Name(maps);
         ItemId = detail.ItemId;
         IsEditable = detail.IsEditable;
         ListName = detail.ListName;
@@ -137,14 +140,12 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     public string LocationText => Geo?.ToString() ?? (HasPlaceName ? PlaceName : "None");
 
     /// <summary>Opens the location in the chosen map: the coordinates, or else a search for the place name.</summary>
-    public Uri? MapLink => Geo is { } geo ? MapLinks.Point(geo, Maps) : HasPlaceName ? MapLinks.Search(PlaceName, Maps) : null;
+    public Uri? MapLink => Geo is { } geo ? MapLinks.Point(geo, _maps) : HasPlaceName ? MapLinks.Search(PlaceName, _maps) : null;
 
     public bool HasMapLink => MapLink is not null;
 
     /// <summary>"Open in OpenStreetMap": the map button's tooltip and name.</summary>
-    public string MapLinkTip { get; } = "Open in " + MapLinks.Name(Maps);
-
-    private static MapProvider Maps => AppSettings.Current.MapProvider;
+    public string MapLinkTip { get; }
 
     /// <summary>What the location box would save, as it's typed: the coordinates, or why it can't be read.</summary>
     public static (GeoPoint? Point, string Message) ReadLocation(string text)
@@ -364,7 +365,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     public bool CanStartEditingNotes => IsEditable && !IsEditingNotes;
 
     /// <summary>The notes, formatted (Markdown and links), for when they aren't being edited.</summary>
-    public IReadOnlyList<NoteBlock> NoteBlocks => Notes.Parse(Description, Maps);
+    public IReadOnlyList<NoteBlock> NoteBlocks => Notes.Parse(Description, _maps);
 
     /// <param name="keepEditing">Save, but leave the box open (focus went to another window, not elsewhere in Norn).</param>
     public async Task CommitDescriptionAsync(string text, bool keepEditing = false)
@@ -428,14 +429,24 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         _applying || date is null ? Task.CompletedTask : CommitDueAsync(date, DueTime);
 
     /// <summary>"No date": removes the due date (and its time).</summary>
-    public Task ClearDueAsync() => CommitDueAsync(null, null);
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task ClearDueAsync() => CommitDueAsync(null, null);
 
     /// <summary>"No date": removes the start date (and its time).</summary>
-    public Task ClearStartAsync() => CommitStartAsync(null, null);
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task ClearStartAsync() => CommitStartAsync(null, null);
 
     /// <summary>The user picked a due time (null: no time, just the day).</summary>
     public Task PickDueTimeAsync(TimeSpan? time) =>
         _applying || DueDate is null ? Task.CompletedTask : CommitDueAsync(DueDate, time);
+
+    /// <summary>"No time": keeps just the day.</summary>
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task ClearDueTimeAsync() => PickDueTimeAsync(null);
+
+    /// <inheritdoc cref="ClearDueTimeAsync"/>
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task ClearStartTimeAsync() => PickStartTimeAsync(null);
 
     public Task PickStartDateAsync(DateTimeOffset? date) =>
         _applying || date is null ? Task.CompletedTask : CommitStartAsync(date, StartTime);

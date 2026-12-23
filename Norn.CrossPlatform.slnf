@@ -10,6 +10,7 @@
       "src\\Norn.Sync.CalDav\\Norn.Sync.CalDav.csproj",
       "src\\Norn.Sync.Harness\\Norn.Sync.Harness.csproj",
       "tests\\Norn.Agent.Tests\\Norn.Agent.Tests.csproj",
+      "tests\\Norn.App.Tests\\Norn.App.Tests.csproj",
       "tests\\Norn.Core.Tests\\Norn.Core.Tests.csproj",
       "tests\\Norn.Diagnostics.Tests\\Norn.Diagnostics.Tests.csproj",
       "tests\\Norn.Sync.Tests\\Norn.Sync.Tests.csproj",

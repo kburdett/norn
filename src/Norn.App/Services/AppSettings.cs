@@ -11,8 +11,8 @@ namespace Norn.App.Services;
 /// </summary>
 public sealed class AppSettings
 {
-    /// <summary>The settings for this run: loaded once, shared by the window and the settings page.</summary>
-    public static AppSettings Current { get; } = Load();
+    /// <summary>Where they were loaded from, and are saved to; null for settings made in code, which aren't saved.</summary>
+    private string? _file;
 
     /// <summary>The detail pane's width, as last resized; null for the default.</summary>
     public double? DetailPaneWidth { get; set; }
@@ -55,21 +55,22 @@ public sealed class AppSettings
     public List<long> ExpandedCompletedLists { get; set; } = [];
 
     /// <summary>
-    /// Why the saved settings couldn't be read at start (defaults are used), for the log: they're
-    /// loaded before logging starts.
+    /// The settings saved in <paramref name="file"/>, or defaults if there are none (or it can't be
+    /// read). Loaded once, at start, and shared.
     /// </summary>
-    public static string? LoadProblem { get; private set; }
-
-    /// <summary>The saved settings, or defaults if there are none (or the file can't be read).</summary>
-    public static AppSettings Load()
+    /// <returns>The settings; and why the file couldn't be read, for the log, which starts after this.</returns>
+    public static (AppSettings Settings, string? Problem) Load(string file)
     {
-        (AppSettings settings, LoadProblem) = JsonFile.Load(AppPaths.SettingsFile, SettingsJson.Default.AppSettings);
-        return settings;
+        (AppSettings settings, string? problem) = JsonFile.Load(file, SettingsJson.Default.AppSettings);
+        settings._file = file;
+        return (settings, problem);
     }
 
     /// <summary>Saves the settings. Preferences are a convenience: not saving one is logged, not worth interrupting the user.</summary>
-    public void Save() =>
-        JsonFile.Save(AppPaths.SettingsFile, JsonSerializer.Serialize(this, SettingsJson.Default.AppSettings), AppLog.For("Norn"));
+    public void Save()
+    {
+        if (_file is not null) JsonFile.Save(_file, JsonSerializer.Serialize(this, SettingsJson.Default.AppSettings), AppLog.For("Norn"));
+    }
 }
 
 /// <summary>

@@ -9,37 +9,12 @@ using Microsoft.Windows.AppNotifications.Builder;
 namespace Norn.App.Services;
 
 /// <summary>
-/// What a click on a reminder notification asks for. Notifications already on screen carry these
-/// strings, and can outlive the Norn that showed them: they mustn't change.
-/// </summary>
-internal static class ReminderActions
-{
-    public const string Open = "open";
-    public const string Complete = "complete";
-    public const string Snooze = "snooze";
-    public const string Dismiss = "dismiss";
-
-    /// <summary>The grouped notification's.</summary>
-    public const string Today = "today";
-}
-
-/// <summary>What the user did with a reminder notification.</summary>
-/// <param name="Action">One of <see cref="ReminderActions"/>.</param>
-/// <param name="Uid">The task, for everything but <see cref="ReminderActions.Today"/>.</param>
-/// <param name="SnoozeMinutes">For <see cref="ReminderActions.Snooze"/>: the choice in the notification's box.</param>
-public sealed record ReminderAction(string Action, string? Uid, int SnoozeMinutes);
-
-/// <summary>One reminder to show.</summary>
-/// <param name="Detail">"Due today, 5:00 PM · Errands".</param>
-public sealed record ReminderNotice(string Uid, string Title, string Detail);
-
-/// <summary>
 /// Reminder notifications (design: "Reminders"), through Windows App SDK app notifications. They
 /// work without package identity: an unpackaged app registers its own activator. Each shows the
 /// task with Complete, Snooze (with a choice of how long) and Dismiss, in the Reminder scenario so
 /// it stays on screen until acted on. Clicking the body opens the task.
 /// </summary>
-public sealed partial class ReminderNotifier : IDisposable
+public sealed partial class ReminderNotifier : IReminderNotifier, IDisposable
 {
     public const int DefaultSnoozeMinutes = 15;
 

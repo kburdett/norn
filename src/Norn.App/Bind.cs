@@ -1,4 +1,9 @@
+using Microsoft.UI;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Norn.App.ViewModels;
+using Norn.Core.Tasks;
 
 namespace Norn.App;
 
@@ -28,4 +33,51 @@ internal static class Bind
 
     /// <summary>"List: Inbox"; empty when there's no value.</summary>
     public static string Prefix(string prefix, string? value) => string.IsNullOrEmpty(value) ? "" : prefix + value;
+
+    // ---- How the view models' plain values look ----
+
+    private const double IndentPerLevel = 28;
+
+    /// <summary>A subtask's row starts further in than its parent's.</summary>
+    public static Thickness Indent(int depth) => new(depth * IndentPerLevel, 0, 0, 0);
+
+    /// <summary>Red for what needs attention (overdue, failed), or the usual caption color.</summary>
+    public static Brush CriticalIf(bool critical) =>
+        Resource<Brush>(critical ? "SystemFillColorCriticalBrush" : "TextFillColorSecondaryBrush");
+
+    /// <summary>A task list's own color, or the accent color if it has none.</summary>
+    public static Brush ListDot(string color) =>
+        ListColor.Parse(color) is { } own ? Solid(own) : Resource<Brush>("AccentFillColorDefaultBrush");
+
+    /// <summary>A task list's color for its name, adjusted to stay readable on this theme's background.</summary>
+    public static Brush ListName(string color)
+    {
+        if (ListColor.Parse(color) is not { } own) return Resource<Brush>("TextFillColorSecondaryBrush");
+        // Mica's base colors, near enough: text has to stand out against these.
+        Rgba background = Application.Current.RequestedTheme == ApplicationTheme.Dark
+            ? new Rgba(0x20, 0x20, 0x20, 0xFF)
+            : new Rgba(0xF3, 0xF3, 0xF3, 0xFF);
+        return Solid(ListColor.ReadableOn(own, background));
+    }
+
+    /// <summary>A task's checkbox, its ring in the priority's color: none gray, low blue, medium yellow, high red.</summary>
+    public static Style PriorityCheckBox(int level) => Resource<Style>(level switch
+    {
+        Priority.High => "PriorityHighCheckBoxStyle",
+        Priority.Medium => "PriorityMediumCheckBoxStyle",
+        Priority.Low => "PriorityLowCheckBoxStyle",
+        _ => "PriorityNoneCheckBoxStyle",
+    });
+
+    public static InfoBarSeverity Severity(NoticeSeverity severity) => severity switch
+    {
+        NoticeSeverity.Success => InfoBarSeverity.Success,
+        NoticeSeverity.Warning => InfoBarSeverity.Warning,
+        NoticeSeverity.Error => InfoBarSeverity.Error,
+        _ => InfoBarSeverity.Informational,
+    };
+
+    private static SolidColorBrush Solid(Rgba color) => new(ColorHelper.FromArgb(color.A, color.R, color.G, color.B));
+
+    private static T Resource<T>(string key) => (T)Application.Current.Resources[key];
 }

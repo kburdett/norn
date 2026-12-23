@@ -1,6 +1,4 @@
 using System.Globalization;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Media;
 using Norn.Core.Tasks;
 using Norn.Data;
 
@@ -9,8 +7,6 @@ namespace Norn.App.ViewModels;
 /// <summary>A task's row in the task list.</summary>
 public sealed partial class TaskRowViewModel : TaskListRow
 {
-    private const double IndentPerLevel = 28;
-
     /// <param name="zone">The user's time zone, which <paramref name="now"/> is in.</param>
     /// <param name="showList">Show which list the task is in (views that mix lists).</param>
     /// <param name="parentTitle">The task it's a subtask of, in views that don't show it under that one.</param>
@@ -18,19 +14,18 @@ public sealed partial class TaskRowViewModel : TaskListRow
     {
         ArgumentNullException.ThrowIfNull(task);
         ListName = showList ? task.ListName : "";
-        ListBrush = ReadableListBrush(task.ListColor);
+        ListColor = task.ListColor ?? "";
         HasListName = showList;
         ParentTitle = parentTitle ?? "";
         HasParent = ParentTitle.Length > 0;
         Title = task.ParseError is not null ? $"Couldn't read this task: {task.ParseError}" : task.Summary ?? "(no title)";
         IsCompleted = !task.IsOpen;
-        Indent = new Thickness(depth * IndentPerLevel, 0, 0, 0);
+        Depth = depth;
 
         DueDisplay? due = Norn.Core.Tasks.DueText.Describe(task.Due, task.DueUtc, now, zone, culture);
         DueText = due?.Text ?? "";
         HasDue = due is not null;
-        string dueBrush = due is { IsOverdue: true } && !IsCompleted ? "SystemFillColorCriticalBrush" : "TextFillColorSecondaryBrush";
-        DueBrush = Resource(dueBrush);
+        IsOverdue = due is { IsOverdue: true } && !IsCompleted;
 
         // Not started yet (start date in the future): dimmed, with "Starts …" saying when. The
         // caption is what a screen reader announces; dimming alone wouldn't be.
@@ -44,17 +39,16 @@ public sealed partial class TaskRowViewModel : TaskListRow
         HasLocation = task.HasLocation;
         HasDetails = HasDue || IsRecurring || HasCategories || HasListName || IsNotStarted || HasLocation || HasParent;
 
-        // The priority level: the checkbox's color (none gray, low blue, medium yellow, high red),
-        // and marks in the caption, for anyone who can't tell the colors apart.
+        // The priority level: the checkbox's color, and marks in the caption, for anyone who can't
+        // tell the colors apart.
         int level = Priority.Level(task.Priority);
-        (string checkBoxStyle, PriorityMark) = level switch
+        PriorityMark = level switch
         {
-            Priority.High => ("PriorityHighCheckBoxStyle", "!!!"),
-            Priority.Medium => ("PriorityMediumCheckBoxStyle", "!!"),
-            Priority.Low => ("PriorityLowCheckBoxStyle", "!"),
-            _ => ("PriorityNoneCheckBoxStyle", ""),
+            Priority.High => "!!!",
+            Priority.Medium => "!!",
+            Priority.Low => "!",
+            _ => "",
         };
-        CheckBoxStyle = (Style)Application.Current.Resources[checkBoxStyle];
         HasPriority = level != Priority.None;
         PriorityName = Priority.Describe(level);
         PriorityLevel = level;
@@ -88,7 +82,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
             Title,
             IsCompleted ? "completed" : "",
             HasPriority ? PriorityName : "",
-            due is null ? "" : due.IsOverdue && !IsCompleted ? $"overdue, due {DueText}" : $"due {DueText}",
+            due is null ? "" : IsOverdue ? $"overdue, due {DueText}" : $"due {DueText}",
             StartText,
             IsRecurring ? "repeats" : "",
             HasLocation ? "has a location" : "",
@@ -98,14 +92,14 @@ public sealed partial class TaskRowViewModel : TaskListRow
             IsCompletedEarly ? "ended early by another app" : "",
             SyncNote,
         }.Where(part => part.Length > 0));
-        _look = new Look(Title, IsCompleted, depth, DueText, dueBrush, IsNotStarted, StartText, IsRecurring, Categories,
-            HasLocation, ListName, ParentTitle, task.ListColor, level, IsCompletedEarly, CanToggle, CheckBoxTip, SyncNote);
+        _look = new Look(Title, IsCompleted, depth, DueText, IsOverdue, IsNotStarted, StartText, IsRecurring, Categories,
+            HasLocation, ListName, ParentTitle, ListColor, level, IsCompletedEarly, CanToggle, CheckBoxTip, SyncNote);
     }
 
-    /// <summary>Everything the row shows; brushes by their resource name, the list's color as stored.</summary>
+    /// <summary>Everything the row shows.</summary>
     private readonly record struct Look(
-        string Title, bool IsCompleted, int Depth, string DueText, string DueBrush, bool IsNotStarted, string StartText,
-        bool IsRecurring, string Categories, bool HasLocation, string ListName, string ParentTitle, string? ListColor, int PriorityLevel,
+        string Title, bool IsCompleted, int Depth, string DueText, bool IsOverdue, bool IsNotStarted, string StartText,
+        bool IsRecurring, string Categories, bool HasLocation, string ListName, string ParentTitle, string ListColor, int PriorityLevel,
         bool IsCompletedEarly, bool CanToggle, string CheckBoxTip, string SyncNote);
 
     private readonly Look _look;
@@ -148,19 +142,8 @@ public sealed partial class TaskRowViewModel : TaskListRow
 
     public string ParentTip => $"Part of “{ParentTitle}”";
 
-    /// <summary>The list's color for its name, adjusted to stay readable on this theme's background.</summary>
-    public Brush ListBrush { get; }
-
-    private static Brush ReadableListBrush(string? color)
-    {
-        if (ListColor.Parse(color) is not { } rgba) return Resource("TextFillColorSecondaryBrush");
-        // Mica's base colors, near enough: text has to stand out against these.
-        Rgba background = Application.Current.RequestedTheme == ApplicationTheme.Dark
-            ? new Rgba(0x20, 0x20, 0x20, 0xFF)
-            : new Rgba(0xF3, 0xF3, 0xF3, 0xFF);
-        Rgba shown = ListColor.ReadableOn(rgba, background);
-        return new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(shown.A, shown.R, shown.G, shown.B));
-    }
+    /// <summary>The list's own color, as the server has it; empty if it has none.</summary>
+    public string ListColor { get; }
 
     public bool IsCompleted { get; }
 
@@ -170,13 +153,15 @@ public sealed partial class TaskRowViewModel : TaskListRow
     /// <summary>"Starts Tuesday", for a task that hasn't started; empty otherwise.</summary>
     public string StartText { get; }
 
-    public Thickness Indent { get; }
+    /// <summary>How many levels of subtask down it is, where the view shows that.</summary>
+    public int Depth { get; }
 
     public string DueText { get; }
 
     public bool HasDue { get; }
 
-    public Brush DueBrush { get; }
+    /// <summary>Past due, and still to do.</summary>
+    public bool IsOverdue { get; }
 
     public bool IsRecurring { get; }
 
@@ -188,9 +173,6 @@ public sealed partial class TaskRowViewModel : TaskListRow
     public bool HasCategories { get; }
 
     public bool HasDetails { get; }
-
-    /// <summary>The checkbox in its priority's color.</summary>
-    public Style CheckBoxStyle { get; }
 
     /// <summary>"!!!" high, "!!" medium, "!" low; empty for none.</summary>
     public string PriorityMark { get; }
@@ -207,8 +189,6 @@ public sealed partial class TaskRowViewModel : TaskListRow
     public string SyncNote { get; }
 
     public bool HasSyncNote { get; }
-
-    private static Brush Resource(string key) => (Brush)Application.Current.Resources[key];
 
     /// <summary>What screen readers announce for the row: the title, then what the row shows about it.</summary>
     public override string ToString() => _spoken;

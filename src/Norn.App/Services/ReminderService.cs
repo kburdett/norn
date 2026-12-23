@@ -1,6 +1,5 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
-using Microsoft.UI.Dispatching;
 using Norn.Core.Tasks;
 using Norn.Data;
 
@@ -24,24 +23,24 @@ public sealed partial class ReminderService : IDisposable, IAsyncDisposable
 
     private readonly StoreReader _reader;
     private readonly TimeProvider _clock;
-    private readonly ReminderNotifier _notifier;
-    private readonly DispatcherQueueTimer _timer;
-    private readonly ReminderState _state = ReminderState.Load();
+    private readonly IReminderNotifier _notifier;
+    private readonly IUiTimer _timer;
+    private readonly ReminderState _state;
     private Task _checking = Task.CompletedTask;
     private bool _checkWanted;
     private bool _groupMissed; // until the first check is done
     private bool _started;
     private bool _disposed;
 
-    public ReminderService(DispatcherQueue ui, TimeProvider clock, ReminderNotifier notifier)
+    /// <param name="reader">Its own connection, which it closes when it's disposed.</param>
+    public ReminderService(IUiThread ui, StoreReader reader, ReminderState state, IReminderNotifier notifier, TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(ui);
         _clock = clock;
-        _reader = new StoreReader(AppPaths.Database, clock);
+        _reader = reader;
+        _state = state;
         _notifier = notifier;
-        _timer = ui.CreateTimer();
-        _timer.IsRepeating = false;
-        _timer.OnTick(Check);
+        _timer = ui.CreateTimer(Check);
     }
 
     /// <summary>The first check: shows what was missed while Norn was closed.</summary>
@@ -73,7 +72,7 @@ public sealed partial class ReminderService : IDisposable, IAsyncDisposable
     {
         // Work queued on the UI thread can run after the window closed.
         if (_disposed) return;
-        _timer.Stop();
+        _timer.Cancel();
         _checkWanted = true;
         if (!_checking.IsCompleted) return;
         _checking = CheckAsync();
@@ -100,8 +99,7 @@ public sealed partial class ReminderService : IDisposable, IAsyncDisposable
             }
         }
         if (_disposed) return;
-        _timer.Interval = wait < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : wait > s_maxWait ? s_maxWait : wait;
-        _timer.Start();
+        _timer.Start(wait < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : wait > s_maxWait ? s_maxWait : wait);
     }
 
     /// <returns>How long until the next reminder or snooze.</returns>
@@ -202,7 +200,7 @@ public sealed partial class ReminderService : IDisposable, IAsyncDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _timer.Stop();
+        _timer.Cancel();
         _closing = Task.WhenAll(_state.WhenSavedAsync(), _reader.DisposeAsync().AsTask());
     }
 

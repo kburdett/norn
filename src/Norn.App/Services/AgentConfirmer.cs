@@ -1,4 +1,3 @@
-using Microsoft.UI.Dispatching;
 using Norn.Agent;
 
 namespace Norn.App.Services;
@@ -7,7 +6,7 @@ namespace Norn.App.Services;
 /// Huginn's way to ask the user (design: "Huginn", safety rules): the main window's dialog, on
 /// the UI thread. With no window (Norn closing), the answer is no.
 /// </summary>
-internal sealed class AgentConfirmer(DispatcherQueue ui, Func<MainWindow?> window) : IAgentConfirmer
+internal sealed class AgentConfirmer(IUiThread ui, Func<MainWindow?> window) : IAgentConfirmer
 {
     public async Task<bool> ConfirmAsync(AgentConfirmation request, CancellationToken cancellationToken)
     {

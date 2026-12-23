@@ -100,46 +100,8 @@
       </TitleBar.Content>
     </TitleBar>
 
-    <NavigationView x:Name="Navigation" Grid.Row="1"
-                    PaneDisplayMode="Left" IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="False"
-                    IsSettingsVisible="False" OpenPaneLength="260"
-                    PaneOpened="OnPaneOpenedOrClosed" PaneClosed="OnPaneOpenedOrClosed"
-                    SelectionChanged="OnNavigationSelectionChanged">
-      <!-- Settings, with Sync to its right (just the buttons, stacked, when the sidebar is narrow).
-           Settings is a button here rather than NavigationView's own item, which can't share its
-           row; it shows the same selected look (highlight and accent bar) while the page is open. -->
-      <NavigationView.PaneFooter>
-        <!-- The line keeps the footer from reading as one more list, above all when the lists scroll. -->
-        <Grid x:Name="PaneFooterPanel" Margin="4,4,4,8" Padding="0,8,0,0" ColumnSpacing="4" RowSpacing="4"
-              BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-          </Grid.ColumnDefinitions>
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-          </Grid.RowDefinitions>
-          <Button x:Name="SettingsButton" Click="OnSettingsClick" Background="Transparent" BorderThickness="0"
-                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,8"
-                  ToolTipService.ToolTip="Settings" AutomationProperties.Name="Settings">
-            <StackPanel Orientation="Horizontal" Spacing="12">
-              <FontIcon Glyph="&#xE713;" FontSize="16" />
-              <TextBlock x:Name="SettingsText" Text="Settings" />
-            </StackPanel>
-          </Button>
-          <Rectangle x:Name="SettingsIndicator" Width="3" Height="16" RadiusX="1.5" RadiusY="1.5" Margin="0,0,0,0"
-                     HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False"
-                     Fill="{ThemeResource AccentFillColorDefaultBrush}" Visibility="Collapsed" />
-          <Button x:Name="SyncButton" Grid.Column="1" HorizontalAlignment="Right" Command="{x:Bind ViewModel.SyncCommand}" Background="Transparent" BorderThickness="0"
-                  Padding="12,8" IsEnabled="{x:Bind local:Bind.Not(ViewModel.IsSyncing), Mode=OneWay}"
-                  Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasAccounts), Mode=OneWay}"
-                  ToolTipService.ToolTip="Sync now (push local changes, then pull)" AutomationProperties.Name="Sync now">
-            <SymbolIcon Symbol="Sync" />
-          </Button>
-        </Grid>
-      </NavigationView.PaneFooter>
-
+    <local:Sidebar x:Name="Sidebar" Grid.Row="1" ViewChosen="OnViewChosen" SettingsChosen="OnSettingsChosen" Resized="OnSidebarResized">
+      <local:Sidebar.Body>
       <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
@@ -223,10 +185,10 @@
             <x:Double x:Key="ListViewItemDisabledThemeOpacity">1</x:Double>
           </ListView.Resources>
           <ListView.ItemTemplateSelector>
-            <vm:TaskRowTemplateSelector>
+            <local:TaskRowTemplateSelector>
               <!-- The completed section's header (design: "Completed tasks"): Space or Enter on the
                    row, or its chevron, expands it; "Delete completed" clears the list's done tasks. -->
-              <vm:TaskRowTemplateSelector.HeaderTemplate>
+              <local:TaskRowTemplateSelector.HeaderTemplate>
                 <DataTemplate x:DataType="vm:CompletedHeaderRow">
                   <Grid MinHeight="44" Margin="0,8,0,0" ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
@@ -245,19 +207,19 @@
                                      IsEnabled="{x:Bind CanDelete}" ToolTipService.ToolTip="{x:Bind DeleteTip}" />
                   </Grid>
                 </DataTemplate>
-              </vm:TaskRowTemplateSelector.HeaderTemplate>
+              </local:TaskRowTemplateSelector.HeaderTemplate>
               <!-- When the tasks below are due: Overdue, Today, … -->
-              <vm:TaskRowTemplateSelector.DateHeaderTemplate>
+              <local:TaskRowTemplateSelector.DateHeaderTemplate>
                 <DataTemplate x:DataType="vm:DateHeaderRow">
                   <StackPanel Orientation="Horizontal" Spacing="8" Padding="4,14,0,6">
                     <TextBlock Text="{x:Bind Title}" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
                     <TextBlock Text="{x:Bind CountText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                   </StackPanel>
                 </DataTemplate>
-              </vm:TaskRowTemplateSelector.DateHeaderTemplate>
-              <vm:TaskRowTemplateSelector.TaskTemplate>
+              </local:TaskRowTemplateSelector.DateHeaderTemplate>
+              <local:TaskRowTemplateSelector.TaskTemplate>
             <DataTemplate x:DataType="vm:TaskRowViewModel">
-              <Grid Padding="{x:Bind Indent}" MinHeight="48" ColumnSpacing="8">
+              <Grid Padding="{x:Bind local:Bind.Indent(Depth)}" MinHeight="48" ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="Auto" />
                   <ColumnDefinition Width="*" />
@@ -265,7 +227,7 @@
 
                 <!-- Completes (a repeating task moves on to its next date) or unchecks. Space toggles it.
                      Its ring is the priority's color. -->
-                <CheckBox Style="{x:Bind CheckBoxStyle}"
+                <CheckBox Style="{x:Bind local:Bind.PriorityCheckBox(PriorityLevel)}"
                           IsChecked="{x:Bind IsCompleted}"
                           IsEnabled="{x:Bind CanToggle}" Click="OnCheckBoxClick" VerticalAlignment="Center"
                           ToolTipService.ToolTip="{x:Bind CheckBoxTip}"
@@ -278,7 +240,7 @@
                     <TextBlock Text="{x:Bind PriorityMark}" Visibility="{x:Bind HasPriority}" FontWeight="Bold"
                                Style="{StaticResource CaptionTextBlockStyle}" ToolTipService.ToolTip="{x:Bind PriorityName}" />
                     <TextBlock Text="{x:Bind ListName}" Visibility="{x:Bind HasListName}"
-                               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{x:Bind ListBrush}" />
+                               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{x:Bind local:Bind.ListName(ListColor)}" />
                     <StackPanel Orientation="Horizontal" Spacing="4" Visibility="{x:Bind HasParent}" ToolTipService.ToolTip="{x:Bind ParentTip}">
                       <TextBlock Text="↳" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                       <TextBlock Text="{x:Bind ParentTitle}" MaxWidth="180" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
@@ -289,7 +251,7 @@
                       <TextBlock Text="{x:Bind StartText}" Style="{StaticResource CaptionTextBlockStyle}"
                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
-                    <TextBlock Text="{x:Bind DueText}" Foreground="{x:Bind DueBrush}" Visibility="{x:Bind HasDue}"
+                    <TextBlock Text="{x:Bind DueText}" Foreground="{x:Bind local:Bind.CriticalIf(IsOverdue)}" Visibility="{x:Bind HasDue}"
                                Style="{StaticResource CaptionTextBlockStyle}" />
                     <FontIcon Glyph="&#xE8EE;" FontSize="12" Visibility="{x:Bind IsRecurring}"
                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" ToolTipService.ToolTip="Repeats" />
@@ -316,8 +278,8 @@
                 </StackPanel>
               </Grid>
             </DataTemplate>
-              </vm:TaskRowTemplateSelector.TaskTemplate>
-            </vm:TaskRowTemplateSelector>
+              </local:TaskRowTemplateSelector.TaskTemplate>
+            </local:TaskRowTemplateSelector>
           </ListView.ItemTemplateSelector>
         </ListView>
       </Grid>
@@ -328,390 +290,12 @@
       <local:PaneSizer x:Name="DetailSizer" Grid.Column="1" HorizontalAlignment="Left" Canvas.ZIndex="1" Margin="-4,0,0,0"
                        Visibility="Collapsed" />
       <!-- In a small window it goes over the list instead (MainWindow.Layout.cs). -->
-      <Border x:Name="DetailPane" Grid.Column="1" Width="380" BorderThickness="1,0,0,0" KeyboardAcceleratorPlacementMode="Hidden"
-              Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-              Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasDetail), Mode=OneWay}">
-        <Border.Shadow>
-          <ThemeShadow />
-        </Border.Shadow>
-        <Border.KeyboardAccelerators>
-          <KeyboardAccelerator Key="Escape" Invoked="OnDetailEscape" />
-        </Border.KeyboardAccelerators>
-        <Grid>
-        <!-- The pane's own background lets the window's show through; over the list it can't. -->
-        <Rectangle x:Name="DetailBacking" Fill="{ThemeResource SolidBackgroundFillColorTertiaryBrush}" Visibility="Collapsed" />
-        <ScrollViewer>
-          <StackPanel x:Name="DetailPanel" Padding="20,16,20,24" Spacing="14" AutomationProperties.Name="Task details">
-            <Grid ColumnSpacing="8">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <!-- Reads as the pane's heading; its box shows on hover and focus. The margin lines its text up with the rest. -->
-              <TextBox x:Name="DetailTitle" Text="{x:Bind ViewModel.Detail.Title, Mode=OneWay}" AutomationProperties.Name="Title"
-                       FontSize="20" FontWeight="SemiBold" Margin="-11,0,0,0" Background="Transparent" BorderBrush="Transparent"
-                       IsReadOnly="{x:Bind local:Bind.Not(ViewModel.Detail.IsEditable), Mode=OneWay, FallbackValue=True}" TextWrapping="Wrap"
-                       LostFocus="OnDetailTitleLostFocus" KeyDown="OnDetailTitleKeyDown" />
-              <Button Grid.Column="1" VerticalAlignment="Top" x:Name="DetailCloseButton" Click="OnDetailCloseClick" Padding="6" Background="Transparent" BorderThickness="0"
-                      ToolTipService.ToolTip="Close (Esc)" AutomationProperties.Name="Close details">
-                <SymbolIcon Symbol="Cancel" />
-              </Button>
-            </Grid>
-
-            <!-- Collapsed as well as closed: a closed bar would still get the panel's spacing. -->
-            <InfoBar IsOpen="{x:Bind ViewModel.Detail.HasReadOnlyReason, Mode=OneWay, FallbackValue=False}" IsClosable="False"
-                     Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasReadOnlyReason), Mode=OneWay, FallbackValue=Collapsed}"
-                     Severity="Warning" Message="{x:Bind ViewModel.Detail.ReadOnlyReason, Mode=OneWay}" />
-            <InfoBar IsOpen="{x:Bind ViewModel.Detail.HasProblem, Mode=OneWay, FallbackValue=False}" IsClosable="False"
-                     Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasProblem), Mode=OneWay, FallbackValue=Collapsed}"
-                     Severity="Error" Message="{x:Bind ViewModel.Detail.Problem, Mode=OneWay}" />
-
-            <!-- Conflicts (design: "Conflicts"). A merge that used the server's value for a field
-                 changed here too keeps the local value: use it instead, or keep the server's. -->
-            <InfoBar IsOpen="{x:Bind ViewModel.Detail.HasConflictCopy, Mode=OneWay, FallbackValue=False}" IsClosable="False"
-                     Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasConflictCopy), Mode=OneWay, FallbackValue=Collapsed}"
-                     Severity="Warning" Title="Changed here and on the server"
-                     Message="The server's values are shown. Yours were kept:">
-              <InfoBar.Content>
-                <StackPanel Spacing="8" Margin="0,0,0,12">
-                  <TextBlock Text="{x:Bind ViewModel.Detail.ConflictCopyText, Mode=OneWay}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Content="Use mine" Click="OnUseMineClick" Style="{StaticResource AccentButtonStyle}" />
-                    <Button Content="Keep the server's" Click="OnKeepServersClick" />
-                  </StackPanel>
-                </StackPanel>
-              </InfoBar.Content>
-            </InfoBar>
-
-            <!-- A conflict that couldn't be merged: the task waits for a choice. -->
-            <InfoBar IsOpen="{x:Bind ViewModel.Detail.HasBlockedConflict, Mode=OneWay, FallbackValue=False}" IsClosable="False"
-                     Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasBlockedConflict), Mode=OneWay, FallbackValue=Collapsed}"
-                     Severity="Error" Title="{x:Bind ViewModel.Detail.BlockedTitle, Mode=OneWay}"
-                     Message="{x:Bind ViewModel.Detail.BlockedMessage, Mode=OneWay}">
-              <InfoBar.Content>
-                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,12">
-                  <Button Content="{x:Bind ViewModel.Detail.KeepMineLabel, Mode=OneWay}" Click="OnResolveKeepMineClick" Style="{StaticResource AccentButtonStyle}" />
-                  <Button Content="{x:Bind ViewModel.Detail.UseServerLabel, Mode=OneWay}" Click="OnResolveUseServerClick"
-                          Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.CanUseServer), Mode=OneWay, FallbackValue=Collapsed}" />
-                </StackPanel>
-              </InfoBar.Content>
-            </InfoBar>
-
-            <HyperlinkButton Content="{x:Bind ViewModel.PaneParentText, Mode=OneWay}" Click="OnPaneParentClick" Padding="0,2" Margin="0,-8,0,0"
-                             ToolTipService.ToolTip="Open the task this is part of"
-                             Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasPaneParent), Mode=OneWay}" />
-
-            <!-- One compact row each, the most used first. A date is a button showing its value; it
-                 opens a calendar (weeks start as Windows is set) with a time and "clear" options. -->
-            <Grid ColumnSpacing="12" RowSpacing="8">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" MinWidth="72" />
-                <ColumnDefinition Width="*" />
-              </Grid.ColumnDefinitions>
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-              </Grid.RowDefinitions>
-
-              <!-- The list: choosing another moves the task (and its subtasks) within the account. -->
-              <TextBlock Text="List" VerticalAlignment="Center" />
-              <ComboBox x:Name="ListPicker" Grid.Column="1" HorizontalAlignment="Stretch"
-                        ItemsSource="{x:Bind ViewModel.Detail.MoveTargets, Mode=OneWay}"
-                        SelectedIndex="{x:Bind ViewModel.Detail.ListIndex, Mode=OneWay}"
-                        IsEnabled="{x:Bind ViewModel.Detail.CanMove, Mode=OneWay, FallbackValue=False}"
-                        SelectionChanged="OnListPickerChanged" AutomationProperties.Name="List (choose another to move the task)">
-                <ComboBox.ItemTemplate>
-                  <DataTemplate x:DataType="vm:TaskListViewModel">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                      <FontIcon Glyph="&#xE91F;" FontSize="10" Foreground="{x:Bind ColorBrush}" />
-                      <TextBlock Text="{x:Bind Name}" />
-                    </StackPanel>
-                  </DataTemplate>
-                </ComboBox.ItemTemplate>
-              </ComboBox>
-
-              <TextBlock Grid.Row="1" Text="Due" Margin="0,6,0,0" />
-              <StackPanel Grid.Row="1" Grid.Column="1" Spacing="6">
-              <DropDownButton x:Name="DueButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                              Content="{x:Bind ViewModel.Detail.DueText, Mode=OneWay}"
-                              AutomationProperties.Name="{x:Bind local:Bind.Prefix('Due date: ', ViewModel.Detail.DueText), Mode=OneWay}"
-                              IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
-                <DropDownButton.Flyout>
-                  <Flyout x:Name="DueFlyout" Placement="BottomEdgeAlignedLeft" Opening="OnDateFlyoutOpening">
-                    <StackPanel Spacing="8">
-                      <CalendarView x:Name="DueCalendar" SelectionMode="Single" SelectedDatesChanged="OnDueCalendarChanged" />
-                      <TimePicker MinWidth="0" HorizontalAlignment="Stretch" SelectedTime="{x:Bind ViewModel.Detail.DueTime, Mode=OneWay}"
-                                  SelectedTimeChanged="OnDueTimeChanged" AutomationProperties.Name="Due time"
-                                  IsEnabled="{x:Bind ViewModel.Detail.HasDueDate, Mode=OneWay, FallbackValue=False}" />
-                      <StackPanel Orientation="Horizontal" Spacing="16">
-                        <HyperlinkButton Content="No time" Click="OnClearDueTimeClick" AutomationProperties.Name="No due time"
-                                         IsEnabled="{x:Bind ViewModel.Detail.HasDueTime, Mode=OneWay, FallbackValue=False}" />
-                        <HyperlinkButton Content="No due date" Click="OnClearDueClick"
-                                         IsEnabled="{x:Bind ViewModel.Detail.HasDueDate, Mode=OneWay, FallbackValue=False}" />
-                      </StackPanel>
-                    </StackPanel>
-                  </Flyout>
-                </DropDownButton.Flyout>
-              </DropDownButton>
-              <StackPanel Orientation="Horizontal" Spacing="8" Margin="12,0,0,2"
-                          Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasRepeat), Mode=OneWay, FallbackValue=Collapsed}">
-                <FontIcon Glyph="&#xE8EE;" FontSize="14" VerticalAlignment="Top" Margin="0,3,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <StackPanel>
-                  <TextBlock Text="{x:Bind ViewModel.Detail.RepeatText, Mode=OneWay}" TextWrapping="Wrap"
-                             AutomationProperties.Name="{x:Bind local:Bind.Prefix('Repeats: ', ViewModel.Detail.RepeatText), Mode=OneWay}" />
-                  <TextBlock Text="Can't be changed in Norn yet" Style="{StaticResource CaptionTextBlockStyle}"
-                             Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-              </StackPanel>
-              </StackPanel>
-
-              <!-- Reminders (design: "Reminders"): the list, each with a remove button, then quick
-                   choices relative to the due (or start) date and a set time. Built on opening. -->
-              <TextBlock Grid.Row="2" Text="Reminders" VerticalAlignment="Center" />
-              <DropDownButton x:Name="RemindersButton" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                              AutomationProperties.Name="{x:Bind local:Bind.Prefix('Reminders: ', ViewModel.Detail.RemindersText), Mode=OneWay}"
-                              IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
-                <TextBlock Text="{x:Bind ViewModel.Detail.RemindersText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
-                <DropDownButton.Flyout>
-                  <Flyout x:Name="RemindersFlyout" Placement="BottomEdgeAlignedLeft" Opening="OnRemindersOpening">
-                    <StackPanel Width="300" Spacing="8">
-                      <StackPanel x:Name="ReminderRows" Spacing="2" />
-                      <TextBlock Text="Add" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                      <StackPanel x:Name="ReminderPresets" Spacing="2" />
-                      <TextBlock x:Name="ReminderNoDate" Text="Set a due date to add reminders before it." TextWrapping="Wrap"
-                                 Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                      <TextBlock Text="At a set time" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                      <CalendarDatePicker x:Name="ReminderDate" HorizontalAlignment="Stretch" PlaceholderText="Pick a date"
-                                          AutomationProperties.Name="Reminder date" DateChanged="OnReminderAtChanged" />
-                      <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                          <ColumnDefinition Width="*" />
-                          <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TimePicker x:Name="ReminderTime" MinWidth="0" HorizontalAlignment="Stretch" AutomationProperties.Name="Reminder time"
-                                    SelectedTimeChanged="OnReminderAtChanged" />
-                        <Button x:Name="ReminderAtAdd" Grid.Column="1" Content="Add" Click="OnAddReminderAtClick"
-                                AutomationProperties.Name="Add reminder at this time" />
-                      </Grid>
-                    </StackPanel>
-                  </Flyout>
-                </DropDownButton.Flyout>
-              </DropDownButton>
-
-              <!-- Priority: (1) none (2) low (3) medium (4) high, named, in their colors. -->
-              <TextBlock Grid.Row="3" Text="Priority" VerticalAlignment="Center" />
-              <ContentControl Grid.Row="3" Grid.Column="1" IsTabStop="False"
-                              IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
-              <StackPanel Orientation="Horizontal" Spacing="4">
-                <RadioButton GroupName="Priority" Content="None" Tag="1" Style="{StaticResource PriorityRadioStyle}" BorderBrush="{ThemeResource PriorityNoneBrush}"
-                             IsChecked="{x:Bind local:Bind.Is(ViewModel.Detail.PriorityLevel, 1), Mode=OneWay}" Checked="OnPriorityChecked"
-                             ToolTipService.ToolTip="No priority" AutomationProperties.Name="Priority 1, none" />
-                <RadioButton GroupName="Priority" Content="Low" Tag="2" Style="{StaticResource PriorityRadioStyle}" BorderBrush="{ThemeResource PriorityLowBrush}"
-                             IsChecked="{x:Bind local:Bind.Is(ViewModel.Detail.PriorityLevel, 2), Mode=OneWay}" Checked="OnPriorityChecked"
-                             ToolTipService.ToolTip="Low priority" AutomationProperties.Name="Priority 2, low" />
-                <RadioButton GroupName="Priority" Content="Medium" Tag="3" Style="{StaticResource PriorityRadioStyle}" BorderBrush="{ThemeResource PriorityMediumBrush}"
-                             IsChecked="{x:Bind local:Bind.Is(ViewModel.Detail.PriorityLevel, 3), Mode=OneWay}" Checked="OnPriorityChecked"
-                             ToolTipService.ToolTip="Medium priority" AutomationProperties.Name="Priority 3, medium" />
-                <RadioButton GroupName="Priority" Content="High" Tag="4" Style="{StaticResource PriorityRadioStyle}" BorderBrush="{ThemeResource PriorityHighBrush}"
-                             IsChecked="{x:Bind local:Bind.Is(ViewModel.Detail.PriorityLevel, 4), Mode=OneWay}" Checked="OnPriorityChecked"
-                             ToolTipService.ToolTip="High priority" AutomationProperties.Name="Priority 4, high" />
-              </StackPanel>
-              </ContentControl>
-
-              <!-- Categories: one line; the flyout checks off categories already in use, or adds new ones. -->
-              <TextBlock Grid.Row="4" Text="Categories" VerticalAlignment="Center" />
-              <DropDownButton x:Name="CategoriesButton" Grid.Row="4" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                              AutomationProperties.Name="{x:Bind local:Bind.Prefix('Categories: ', ViewModel.Detail.CategoriesText), Mode=OneWay}"
-                              IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
-                <TextBlock Text="{x:Bind ViewModel.Detail.CategoriesText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
-                <DropDownButton.Flyout>
-                  <Flyout x:Name="CategoriesFlyout" Placement="BottomEdgeAlignedLeft" Opening="OnCategoriesOpening" Closed="OnCategoriesClosed">
-                    <StackPanel Width="260" Spacing="8">
-                      <ScrollViewer MaxHeight="260">
-                        <StackPanel x:Name="CategoryChecks" Spacing="2" />
-                      </ScrollViewer>
-                      <TextBlock x:Name="NoCategoriesText" Text="No categories yet. Add one below." TextWrapping="Wrap"
-                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                      <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                          <ColumnDefinition Width="*" />
-                          <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBox x:Name="NewCategoryBox" PlaceholderText="New category" KeyDown="OnNewCategoryKeyDown"
-                                 AutomationProperties.Name="New category" />
-                        <Button Grid.Column="1" Content="Add" Click="OnAddCategoryClick" />
-                      </Grid>
-                    </StackPanel>
-                  </Flyout>
-                </DropDownButton.Flyout>
-              </DropDownButton>
-
-            </Grid>
-
-            <!-- Subtasks: tick one here, or open it by its name. A new one understands dates and so on, as quick add does. -->
-            <StackPanel Spacing="4" Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.ShowsSubtasks), Mode=OneWay}">
-              <TextBlock Text="Subtasks" />
-              <ItemsControl x:Name="SubtaskList" ItemsSource="{x:Bind ViewModel.PaneSubtasks}" IsTabStop="False" AutomationProperties.Name="Subtasks">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:TaskRowViewModel">
-                    <Grid ColumnSpacing="4">
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                      </Grid.ColumnDefinitions>
-                      <CheckBox Style="{x:Bind CheckBoxStyle}" IsChecked="{x:Bind IsCompleted}" IsEnabled="{x:Bind CanToggle}"
-                                Click="OnSubtaskCheckClick" VerticalAlignment="Center"
-                                ToolTipService.ToolTip="{x:Bind CheckBoxTip}" AutomationProperties.Name="{x:Bind CheckBoxName}" />
-                      <Button Grid.Column="1" Click="OnSubtaskClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                              Background="Transparent" BorderThickness="0" Padding="6,8" AutomationProperties.Name="{x:Bind}">
-                        <Grid ColumnSpacing="8">
-                          <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                          </Grid.ColumnDefinitions>
-                          <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" Opacity="{x:Bind TitleOpacity}" />
-                          <TextBlock Grid.Column="1" Text="{x:Bind DueText}" Foreground="{x:Bind DueBrush}" VerticalAlignment="Center"
-                                     Style="{StaticResource CaptionTextBlockStyle}" />
-                        </Grid>
-                      </Button>
-                    </Grid>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <Grid ColumnSpacing="8" Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.IsEditable), Mode=OneWay, FallbackValue=Collapsed}">
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*" />
-                  <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBox x:Name="SubtaskBox" PlaceholderText="Add a subtask" KeyDown="OnSubtaskBoxKeyDown" AutomationProperties.Name="Add a subtask"
-                         Text="{x:Bind ViewModel.SubtaskText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                         AutomationProperties.HelpText="{x:Bind ViewModel.SubtaskPreview, Mode=OneWay}" />
-                <Button Grid.Column="1" Content="Add" Click="OnAddSubtaskClick" AutomationProperties.Name="Add the subtask" />
-              </Grid>
-              <TextBlock Text="{x:Bind ViewModel.SubtaskPreview, Mode=OneWay}" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
-                         Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite"
-                         Visibility="{x:Bind local:Bind.VisibleIfText(ViewModel.SubtaskPreview), Mode=OneWay}" />
-            </StackPanel>
-
-            <!-- Notes: shown formatted (Markdown; web, email, phone and street-address links), with
-                 the raw text in a box for editing (the pencil, or double-click the notes). -->
-            <StackPanel Spacing="6">
-              <Grid>
-                <TextBlock Text="Notes" VerticalAlignment="Center" />
-                <Button HorizontalAlignment="Right" Padding="6,2" Background="Transparent" BorderThickness="0" Click="OnEditNotesClick"
-                        ToolTipService.ToolTip="Edit notes" AutomationProperties.Name="Edit notes"
-                        Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.CanStartEditingNotes), Mode=OneWay, FallbackValue=Collapsed}">
-                  <SymbolIcon Symbol="Edit" />
-                </Button>
-              </Grid>
-              <Border Padding="12,8" CornerRadius="4" BorderThickness="1" MinHeight="60"
-                      Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
-                      DoubleTapped="OnNotesDoubleTapped"
-                      Visibility="{x:Bind local:Bind.CollapsedIf(ViewModel.Detail.IsEditingNotes), Mode=OneWay, FallbackValue=Collapsed}">
-                <RichTextBlock x:Name="NotesView" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.Name="Notes" />
-              </Border>
-              <TextBox x:Name="NotesBox" PlaceholderText="Add notes (Markdown works: **bold**, - lists, [links](https://…))"
-                       PlaceholderForeground="{ThemeResource TextFillColorTertiaryBrush}"
-                       Text="{x:Bind ViewModel.Detail.Description, Mode=OneWay}" AutomationProperties.Name="Notes"
-                       IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}"
-                       Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.IsEditingNotes), Mode=OneWay, FallbackValue=Collapsed}"
-                       AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120" LostFocus="OnDetailDescriptionLostFocus" />
-            </StackPanel>
-
-            <!-- Used less often. -->
-            <Grid ColumnSpacing="12" RowSpacing="8">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" MinWidth="72" />
-                <ColumnDefinition Width="*" />
-              </Grid.ColumnDefinitions>
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-              </Grid.RowDefinitions>
-
-              <TextBlock Text="Start" VerticalAlignment="Center" />
-              <DropDownButton x:Name="StartButton" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                              Content="{x:Bind ViewModel.Detail.StartText, Mode=OneWay}"
-                              AutomationProperties.Name="{x:Bind local:Bind.Prefix('Start date: ', ViewModel.Detail.StartText), Mode=OneWay}"
-                              IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
-                <DropDownButton.Flyout>
-                  <Flyout x:Name="StartFlyout" Placement="BottomEdgeAlignedLeft" Opening="OnDateFlyoutOpening">
-                    <StackPanel Spacing="8">
-                      <CalendarView x:Name="StartCalendar" SelectionMode="Single" SelectedDatesChanged="OnStartCalendarChanged" />
-                      <TimePicker MinWidth="0" HorizontalAlignment="Stretch" SelectedTime="{x:Bind ViewModel.Detail.StartTime, Mode=OneWay}"
-                                  SelectedTimeChanged="OnStartTimeChanged" AutomationProperties.Name="Start time"
-                                  IsEnabled="{x:Bind ViewModel.Detail.HasStartDate, Mode=OneWay, FallbackValue=False}" />
-                      <StackPanel Orientation="Horizontal" Spacing="16">
-                        <HyperlinkButton Content="No time" Click="OnClearStartTimeClick" AutomationProperties.Name="No start time"
-                                         IsEnabled="{x:Bind ViewModel.Detail.HasStartTime, Mode=OneWay, FallbackValue=False}" />
-                        <HyperlinkButton Content="No start date" Click="OnClearStartClick"
-                                         IsEnabled="{x:Bind ViewModel.Detail.HasStartDate, Mode=OneWay, FallbackValue=False}" />
-                      </StackPanel>
-                    </StackPanel>
-                  </Flyout>
-                </DropDownButton.Flyout>
-              </DropDownButton>
-
-              <!-- Location (design: "Location"): coordinates, set by pasting coordinates or a map
-                   link (read offline). The map button opens it in Google Maps. -->
-              <TextBlock Grid.Row="1" Text="Location" VerticalAlignment="Center" />
-              <Grid Grid.Row="1" Grid.Column="1">
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*" />
-                  <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <DropDownButton x:Name="LocationButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                                AutomationProperties.Name="{x:Bind local:Bind.Prefix('Location: ', ViewModel.Detail.LocationText), Mode=OneWay}"
-                                IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
-                  <TextBlock Text="{x:Bind ViewModel.Detail.LocationText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
-                  <DropDownButton.Flyout>
-                    <Flyout x:Name="LocationFlyout" Placement="BottomEdgeAlignedLeft" Opening="OnLocationOpening" Opened="OnLocationOpened">
-                      <StackPanel Width="300" Spacing="8">
-                        <TextBox x:Name="LocationBox" PlaceholderText="Paste coordinates or a map link"
-                                 PlaceholderForeground="{ThemeResource TextFillColorTertiaryBrush}"
-                                 TextChanged="OnLocationTextChanged" KeyDown="OnLocationKeyDown"
-                                 AutomationProperties.Name="Coordinates or map link" />
-                        <TextBlock x:Name="LocationPreview" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   AutomationProperties.LiveSetting="Polite" />
-                        <TextBlock TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   Text="{x:Bind local:Bind.Prefix('Place name (from another app): ', ViewModel.Detail.PlaceName), Mode=OneWay}"
-                                   Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasPlaceName), Mode=OneWay, FallbackValue=Collapsed}" />
-                        <StackPanel Orientation="Horizontal" Spacing="12">
-                          <Button x:Name="LocationSave" Content="Save" Style="{StaticResource AccentButtonStyle}" Click="OnLocationSaveClick" />
-                          <HyperlinkButton Content="Remove location" Click="OnLocationRemoveClick"
-                                           IsEnabled="{x:Bind ViewModel.Detail.HasGeo, Mode=OneWay, FallbackValue=False}" />
-                        </StackPanel>
-                      </StackPanel>
-                    </Flyout>
-                  </DropDownButton.Flyout>
-                </DropDownButton>
-                <Button Grid.Column="1" Margin="4,0,0,0" Padding="8,5" Click="OnOpenMapClick"
-                        ToolTipService.ToolTip="{x:Bind ViewModel.Detail.MapLinkTip, Mode=OneWay}" AutomationProperties.Name="{x:Bind ViewModel.Detail.MapLinkTip, Mode=OneWay}"
-                        Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.HasMapLink), Mode=OneWay, FallbackValue=Collapsed}">
-                  <FontIcon Glyph="&#xE81D;" FontSize="16" />
-                </Button>
-              </Grid>
-            </Grid>
-
-            <Button Click="OnDeleteTaskClick" Margin="0,8,0,0" ToolTipService.ToolTip="Delete this task (Delete)"
-                    AutomationProperties.Name="Delete task"
-                    IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <SymbolIcon Symbol="Delete" />
-                <TextBlock Text="Delete task" />
-              </StackPanel>
-            </Button>
-          </StackPanel>
-        </ScrollViewer>
-        </Grid>
-      </Border>
+      <local:DetailPane x:Name="DetailPane" Grid.Column="1" Width="380"
+                        CloseRequested="OnDetailCloseRequested" DeleteRequested="OnDetailDeleteRequested" TaskOpened="OnDetailTaskOpened"
+                        Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasDetail), Mode=OneWay}" />
       </Grid>
-    </NavigationView>
+      </local:Sidebar.Body>
+    </local:Sidebar>
 
     <!-- Toasts: notices stack in the bottom-right corner, newest at the bottom, at most five.
          Information fades after a few seconds; warnings and errors stay until closed. Every notice
@@ -731,199 +315,13 @@
             <Border.Shadow>
               <ThemeShadow />
             </Border.Shadow>
-            <InfoBar IsOpen="True" IsClosable="True" Severity="{x:Bind Severity}" Title="{x:Bind Title}" Message="{x:Bind Message}"
+            <InfoBar IsOpen="True" IsClosable="True" Severity="{x:Bind local:Bind.Severity(Severity)}" Title="{x:Bind Title}" Message="{x:Bind Message}"
                      CloseButtonClick="OnToastClosed" />
           </Border>
         </DataTemplate>
       </ItemsControl.ItemTemplate>
     </ItemsControl>
 
-    <!-- Status bar (VS Code style): sync state and when it last finished on the left; unsynced
-         changes on the right. Clicking the sync item syncs now, or after a failure shows why. -->
-    <Grid Grid.Row="2" Height="28" Padding="8,0" ColumnSpacing="8" BorderThickness="0,1,0,0"
-          Background="{ThemeResource LayerOnMicaBaseAltFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-          Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasAccounts), Mode=OneWay}">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="Auto" />
-        <ColumnDefinition Width="*" />
-        <ColumnDefinition Width="Auto" />
-        <ColumnDefinition Width="Auto" />
-        <ColumnDefinition Width="Auto" />
-        <ColumnDefinition Width="Auto" />
-      </Grid.ColumnDefinitions>
-
-      <Button x:Name="SyncStatusButton" Click="OnSyncStatusClick" Padding="6,0" MinHeight="0" Height="24"
-              Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="{x:Bind ViewModel.SyncStatusTip, Mode=OneWay}"
-              AutomationProperties.Name="{x:Bind ViewModel.SyncStatusText, Mode=OneWay}">
-        <StackPanel Orientation="Horizontal" Spacing="6">
-          <ProgressRing Width="12" Height="12" MinWidth="0" MinHeight="0" IsActive="{x:Bind ViewModel.IsSyncing, Mode=OneWay}"
-                        Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.IsSyncing), Mode=OneWay}" />
-          <FontIcon FontSize="12" Glyph="{x:Bind ViewModel.SyncStatusGlyph, Mode=OneWay}" Foreground="{x:Bind ViewModel.SyncStatusBrush, Mode=OneWay}"
-                    Visibility="{x:Bind local:Bind.CollapsedIf(ViewModel.IsSyncing), Mode=OneWay}" />
-          <TextBlock Text="{x:Bind ViewModel.SyncStatusText, Mode=OneWay}" FontSize="12" VerticalAlignment="Center"
-                     AutomationProperties.LiveSetting="Polite" />
-        </StackPanel>
-        <FlyoutBase.AttachedFlyout>
-          <Flyout Placement="TopEdgeAlignedLeft">
-            <StackPanel Width="420" Spacing="8">
-              <TextBlock Text="Sync didn't finish" Style="{StaticResource BodyStrongTextBlockStyle}" />
-              <ItemsControl ItemsSource="{x:Bind ViewModel.SyncErrors}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="x:String">
-                    <TextBlock Text="{x:Bind}" TextWrapping="Wrap" IsTextSelectionEnabled="True" Margin="0,0,0,6" />
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <Button Content="Try again" Command="{x:Bind ViewModel.SyncCommand}" Click="OnSyncRetryClick" />
-            </StackPanel>
-          </Flyout>
-        </FlyoutBase.AttachedFlyout>
-      </Button>
-
-      <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.PendingChangesText, Mode=OneWay}" FontSize="12" VerticalAlignment="Center"
-                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-
-      <!-- Agent activity (design: "Huginn"): every change an AI agent made, newest first, kept
-           across restarts, each with its own Undo. Shown once an agent has changed something. -->
-      <Button x:Name="AgentActivityButton" Grid.Column="3" Padding="6,0" MinHeight="0" Height="24"
-              Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Agent activity"
-              Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasAgentActivity), Mode=OneWay}"
-              AutomationProperties.Name="{x:Bind local:Bind.AgentActivity(ViewModel.UnseenAgentActivity), Mode=OneWay}">
-        <StackPanel Orientation="Horizontal" Spacing="4">
-          <FontIcon Glyph="&#xE99A;" FontSize="13" />
-          <InfoBadge Value="{x:Bind ViewModel.UnseenAgentActivity, Mode=OneWay}" Style="{StaticResource AttentionValueInfoBadgeStyle}"
-                     Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasUnseenAgentActivity), Mode=OneWay}" />
-        </StackPanel>
-        <Button.Flyout>
-          <Flyout Placement="TopEdgeAlignedRight" Opened="OnAgentActivityOpened" Closed="OnAgentActivityClosed">
-            <StackPanel Width="420" Spacing="8">
-              <TextBlock Text="Agent activity" Style="{StaticResource BodyStrongTextBlockStyle}" />
-              <TextBlock Text="Changes AI agents made to your tasks. Undo is refused if the task has changed since."
-                         TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-              <ScrollViewer MaxHeight="420">
-                <ItemsControl ItemsSource="{x:Bind ViewModel.AgentActivity}" Margin="0,0,16,0">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:AgentActivityRowViewModel">
-                      <Grid ColumnSpacing="10" Padding="0,6" AutomationProperties.Name="{x:Bind AutomationName, Mode=OneWay}">
-                        <Grid.ColumnDefinitions>
-                          <ColumnDefinition Width="*" />
-                          <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Spacing="2">
-                          <TextBlock Text="{x:Bind Header}" Style="{StaticResource CaptionTextBlockStyle}"
-                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                          <TextBlock Text="{x:Bind Description}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
-                        </StackPanel>
-                        <Button Grid.Column="1" Content="Undo" VerticalAlignment="Center" Click="OnAgentUndoClick" Tag="{x:Bind}"
-                                AutomationProperties.Name="{x:Bind UndoName}"
-                                Visibility="{x:Bind local:Bind.VisibleIf(CanUndo), Mode=OneWay}" />
-                        <TextBlock Grid.Column="1" Text="Undone" VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   Visibility="{x:Bind local:Bind.VisibleIf(IsUndone), Mode=OneWay}" />
-                      </Grid>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </ScrollViewer>
-            </StackPanel>
-          </Flyout>
-        </Button.Flyout>
-      </Button>
-
-      <!-- Undo history (design: "Undo"): this session's changes, newest first. Undo (or Ctrl+Z)
-           puts back the newest one not yet undone. -->
-      <Button x:Name="UndoButton" Grid.Column="4" Padding="6,0" MinHeight="0" Height="24"
-              Background="Transparent" BorderThickness="0"
-              ToolTipService.ToolTip="{x:Bind local:Bind.Prefix('Undo history · ', ViewModel.UndoLabel), Mode=OneWay}"
-              AutomationProperties.Name="Undo history">
-        <FontIcon Glyph="&#xE7A7;" FontSize="13" />
-        <Button.Flyout>
-          <Flyout x:Name="UndoFlyout" Placement="TopEdgeAlignedRight">
-            <StackPanel Width="380" Spacing="8">
-              <Grid>
-                <TextBlock Text="Undo history" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
-                <Button HorizontalAlignment="Right" Click="OnUndoClick" IsEnabled="{x:Bind ViewModel.CanUndo, Mode=OneWay}"
-                        ToolTipService.ToolTip="{x:Bind ViewModel.UndoLabel, Mode=OneWay}" AutomationProperties.Name="{x:Bind ViewModel.UndoLabel, Mode=OneWay}">
-                  <StackPanel Orientation="Horizontal" Spacing="6">
-                    <FontIcon Glyph="&#xE7A7;" FontSize="12" />
-                    <TextBlock Text="Undo (Ctrl+Z)" />
-                  </StackPanel>
-                </Button>
-              </Grid>
-              <TextBlock Text="Changes you make this session appear here." Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                         Visibility="{x:Bind local:Bind.CollapsedIf(ViewModel.HasHistory), Mode=OneWay}" />
-              <ScrollViewer MaxHeight="400" Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasHistory), Mode=OneWay}">
-                <ItemsControl ItemsSource="{x:Bind ViewModel.History}" Margin="0,0,16,0">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:UndoEntryViewModel">
-                      <Grid ColumnSpacing="10" Padding="0,5" AutomationProperties.Name="{x:Bind}">
-                        <Grid.ColumnDefinitions>
-                          <ColumnDefinition Width="*" />
-                          <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Spacing="1">
-                          <TextBlock Text="{x:Bind Description}" TextWrapping="Wrap" />
-                          <TextBlock Text="{x:Bind StateText, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}"
-                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        </StackPanel>
-                        <TextBlock Grid.Column="1" Text="{x:Bind TimeText}" Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                      </Grid>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </ScrollViewer>
-            </StackPanel>
-          </Flyout>
-        </Button.Flyout>
-      </Button>
-
-      <!-- The bell: this session's notices, newest first, with a count of unseen ones. -->
-      <Button x:Name="NotificationsButton" Grid.Column="5" Padding="6,0" MinHeight="0" Height="24"
-              Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Notifications"
-              AutomationProperties.Name="{x:Bind local:Bind.Unread(ViewModel.UnreadCount), Mode=OneWay}">
-        <StackPanel Orientation="Horizontal" Spacing="4">
-          <FontIcon Glyph="&#xEA8F;" FontSize="13" />
-          <InfoBadge Value="{x:Bind ViewModel.UnreadCount, Mode=OneWay}" Style="{StaticResource AttentionValueInfoBadgeStyle}"
-                     Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasUnread), Mode=OneWay}" />
-        </StackPanel>
-        <Button.Flyout>
-          <Flyout Placement="TopEdgeAlignedRight" Opened="OnNotificationsOpened">
-            <StackPanel Width="380" Spacing="8">
-              <Grid>
-                <TextBlock Text="Notifications" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
-                <HyperlinkButton HorizontalAlignment="Right" Content="Clear" Click="OnClearNotificationsClick"
-                                 Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasNotifications), Mode=OneWay}" />
-              </Grid>
-              <TextBlock Text="Nothing yet this session." Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                         Visibility="{x:Bind local:Bind.CollapsedIf(ViewModel.HasNotifications), Mode=OneWay}" />
-              <ScrollViewer MaxHeight="420" Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasNotifications), Mode=OneWay}">
-                <ItemsControl ItemsSource="{x:Bind ViewModel.Notifications}" Margin="0,0,16,0">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:NotificationViewModel">
-                      <Grid ColumnSpacing="10" Padding="0,6" AutomationProperties.Name="{x:Bind}">
-                        <Grid.ColumnDefinitions>
-                          <ColumnDefinition Width="Auto" />
-                          <ColumnDefinition Width="*" />
-                          <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="14" VerticalAlignment="Top" Margin="0,2,0,0" />
-                        <StackPanel Grid.Column="1" Spacing="2">
-                          <TextBlock Text="{x:Bind Title}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
-                          <TextBlock Text="{x:Bind Message}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        </StackPanel>
-                        <TextBlock Grid.Column="2" Text="{x:Bind TimeText}" Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                      </Grid>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </ScrollViewer>
-            </StackPanel>
-          </Flyout>
-        </Button.Flyout>
-      </Button>
-    </Grid>
+    <local:StatusBar x:Name="StatusBar" Grid.Row="2" />
   </Grid>
 </Window>

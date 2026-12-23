@@ -76,6 +76,7 @@ norn/
     Norn.Sync.Harness/   console app for sync testing (milestone 1)
   tests/
     Norn.Agent.Tests/    Huginn over a real pipe, with a real MCP client
+    Norn.App.Tests/      the view models and app services, without a window
     Norn.Core.Tests/
     Norn.Sync.Tests/     includes the real-world VTODO corpus
     Shared/              iCalendar texts and a temporary database, compiled into each project
@@ -83,6 +84,12 @@ norn/
     design.md            this document
     adr/                 one file per architecture decision
 ```
+
+### How the app is put together
+
+- **`AppHost`** builds everything, connects it, starts it, and on quitting stops it in order. `App` only handles errors and a startup that fails.
+- **`MainWindow`** has the title bar, the task list and the dialogs. `Sidebar`, `DetailPane` and `StatusBar` are controls of their own: they raise events for what the window decides (closing the pane, asking before a delete) and call the view model for the rest.
+- **View models never use WinUI.** They reach the UI thread and its timers through `IUiThread`, give a severity or a color rather than a brush (`Bind` turns it into one), and get reminders' notifications and the startup entry through interfaces. Norn.App.Tests compiles them, and the services they use, without WinUI, so the build fails if one does.
 
 ### Seams for later modules
 
@@ -501,7 +508,7 @@ Todoist's sections (`/`) and assignees (`+`) have no CalDAV equivalent and aren'
 - **What's never logged,** at any level, verbose included: headers (so never the password), query strings, request or response bodies, and task content. Items are identified by ID. Request paths are redacted (`LogRedaction`): a segment that is the user name or an e-mail address becomes `~user`, and an item's file name `~item.ics`.
 - **How.** Messages are source-generated (`[LoggerMessage]`), so a disabled level costs nothing. `crash.log` (unexpected exceptions, with stacks) sits in the same folder.
 
-**Errors** (Dec 2, 2026; `UiErrors`, `GuardedSynchronizationContext`). Expected failures are handled where they happen and explained there: a sync error, a read-only list, a wrong password. Anything unexpected is logged with its stack, appended to `crash.log`, and shown as an error toast ("Something went wrong… Norn kept running"). Norn then carries on. Local writes are transactions, so a half-finished action leaves no half-written data.
+**Errors** (Dec 2, 2026; `UiErrors`, `DispatcherGuards`, `GuardedSynchronizationContext`). Expected failures are handled where they happen and explained there: a sync error, a read-only list, a wrong password. Anything unexpected is logged with its stack, appended to `crash.log`, and shown as an error toast ("Something went wrong… Norn kept running"). Norn then carries on. Local writes are transactions, so a half-finished action leaves no half-written data.
 
 - **Why it needs a guard.** Measured in the Native AOT build, WinUI reports only exceptions from XAML event handlers (`Application.UnhandledException`). Several other paths end the process at once with 0xC000027B and no log:
   - a `DispatcherQueue` callback;
