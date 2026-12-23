@@ -59,14 +59,21 @@ public sealed partial class MainViewModel
         ShowFamily();
     }
 
+    /// <summary>The pane's task as a row, for its menu; null if there's none, or it's gone.</summary>
+    public TaskRowViewModel? PaneRow() => PaneTask is { } task ? Row(task) : null;
+
+    private StoredTask? PaneTask => Detail is { } pane ? _shown.Tasks.FirstOrDefault(t => t.ItemId == pane.ItemId) : null;
+
+    private TaskRowViewModel Row(StoredTask task) => new(task, 0, _clock.GetLocalNow(), _clock.LocalTimeZone, CultureInfo.CurrentCulture);
+
     /// <summary>Fills in the parent and subtasks. Rows that look the same stay, so a refresh doesn't take the focus from one.</summary>
     private void ShowFamily()
     {
-        StoredTask? task = Detail is { } pane ? _shown.Tasks.FirstOrDefault(t => t.ItemId == pane.ItemId) : null;
+        StoredTask? task = PaneTask;
         PaneParent = task is null ? null : ParentOf(task);
         List<TaskRowViewModel> rows = task?.Uid is not { } uid ? [] : _shown.Tasks
             .Where(t => t.ParentUid == uid && t.CalendarId == task.CalendarId && t.ItemId != task.ItemId)
-            .Select(t => new TaskRowViewModel(t, 0, _clock.GetLocalNow(), _clock.LocalTimeZone, CultureInfo.CurrentCulture))
+            .Select(Row)
             .ToList();
         for (int i = 0; i < rows.Count; i++)
         {

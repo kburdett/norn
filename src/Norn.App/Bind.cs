@@ -14,6 +14,8 @@ internal static class Bind
     public static Visibility VisibleIfText(string? text) =>
         string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
 
+    public static bool HasText(string? text) => !string.IsNullOrWhiteSpace(text);
+
     public static Visibility VisibleIf(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
 
     public static Visibility CollapsedIf(bool value) => value ? Visibility.Collapsed : Visibility.Visible;

@@ -1,7 +1,10 @@
 using System.Globalization;
 using Microsoft.UI;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Norn.App.Services;
@@ -62,11 +65,17 @@ public sealed partial class Sidebar : UserControl
     /// <summary>In a wide window it's open beside the task list; in a narrow one it's icons only, and opens over the list.</summary>
     public void Arrange(bool wide)
     {
+        _wide = wide;
+        if (!Navigation.IsLoaded) return; // OnNavigationLoaded does it: changed any sooner, NavigationView stays empty
         if (wide == (Navigation.PaneDisplayMode == NavigationViewPaneDisplayMode.Left)) return;
         if (!wide) _openWhenWide = Navigation.IsPaneOpen;
         Navigation.PaneDisplayMode = wide ? NavigationViewPaneDisplayMode.Left : NavigationViewPaneDisplayMode.LeftCompact;
         Navigation.IsPaneOpen = wide && _openWhenWide;
     }
+
+    private bool _wide = true;
+
+    private void OnNavigationLoaded(object sender, RoutedEventArgs e) => Arrange(_wide);
 
     public void Toggle() => Navigation.IsPaneOpen = !Navigation.IsPaneOpen;
 
@@ -89,8 +98,25 @@ public sealed partial class Sidebar : UserControl
         }
         SettingsButton.HorizontalAlignment = open ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
         SettingsText.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        ArrangeCounts();
+        ArrangeEntries();
+        if (open && _showCategories && _categoriesEntry is { } entry)
+        {
+            int first = Navigation.MenuItems.IndexOf(entry) + 2; // past their header
+            if (first < Navigation.MenuItems.Count && Navigation.MenuItems[first] is NavigationViewItem category)
+                category.Focus(FocusState.Programmatic); // scrolls to it, too
+        }
+        _showCategories = false;
         Resized?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Set while it opens from the narrow sidebar's Categories entry.</summary>
+    private bool _showCategories;
+
+    private void OnNavigationItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    {
+        if (_categoriesEntry is null || !ReferenceEquals(args.InvokedItemContainer, _categoriesEntry)) return;
+        _showCategories = true;
+        DispatcherQueue.Run(DispatcherQueuePriority.Low, () => Navigation.IsPaneOpen = true); // not yet: NavigationView closes it after a click
     }
 
     // ---- Entries ----
@@ -123,6 +149,12 @@ public sealed partial class Sidebar : UserControl
 
         if (ViewModel.Categories.Count > 0)
         {
+            if (_categoriesEntry is null)
+            {
+                _categoriesEntry = CategoriesEntry();
+                _categoriesEntry.Loaded += (_, _) => ShowCategorySelected(); // it has no template to change before
+            }
+            items.Add(_categoriesEntry);
             items.Add(new NavigationViewItemHeader { Content = "Categories" });
             foreach ((string name, int count) in ViewModel.Categories)
                 items.Add(Item(new TaskView.Category(name), name, "", count, critical: false));
@@ -138,7 +170,7 @@ public sealed partial class Sidebar : UserControl
                 Navigation.MenuItems.Clear();
                 foreach (object item in items) Navigation.MenuItems.Add(item);
             }
-            ArrangeCounts();
+            ArrangeEntries();
         }
         finally
         {
@@ -151,6 +183,7 @@ public sealed partial class Sidebar : UserControl
     {
         NavigationViewItem { Tag: TaskView view } => view,
         NavigationViewItemHeader header => "header:" + header.Content,
+        NavigationViewItem { Tag: string name } => name,
         _ => null,
     };
 
@@ -222,14 +255,45 @@ public sealed partial class Sidebar : UserControl
     };
 
     /// <summary>
-    /// In the narrow sidebar a count sits on top of its icon, so only Overdue's shows, moved clear
-    /// of the scroll bar. The others are in the tooltips.
+    /// The narrow sidebar's one entry for every category: they'd all have the same icon there, with
+    /// their names only in tooltips, which touch doesn't have. Opens the sidebar.
     /// </summary>
-    private void ArrangeCounts()
+    private NavigationViewItem? _categoriesEntry;
+
+    private static NavigationViewItem CategoriesEntry()
+    {
+        NavigationViewItem item = new()
+        {
+            Content = new EntryContent { Text = "Categories" },
+            Icon = new FontIcon { Glyph = "\uE8EC" }, // Tag
+            Tag = "categories",
+            SelectsOnInvoked = false, // it only opens the sidebar
+        };
+        ToolTipService.SetToolTip(item, "Categories");
+        AutomationProperties.SetName(item, "Categories (opens the sidebar)");
+        return item;
+    }
+
+    /// <summary>
+    /// Fits the entries to the sidebar. In the narrow one, categories become a single entry, and a
+    /// list's dot has its first letter. A count there would sit on top of its icon, so only
+    /// Overdue's shows, moved clear of the scroll bar; the others are in the tooltips.
+    /// </summary>
+    private void ArrangeEntries()
     {
         bool open = Navigation.IsPaneOpen;
-        foreach (NavigationViewItem item in Navigation.MenuItems.OfType<NavigationViewItem>())
+        bool categories = false;
+        foreach (FrameworkElement entry in Navigation.MenuItems.OfType<FrameworkElement>())
         {
+            if (ReferenceEquals(entry, _categoriesEntry))
+            {
+                entry.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
+                categories = true;
+                continue;
+            }
+            if (categories) entry.Visibility = open ? Visibility.Visible : Visibility.Collapsed; // they come last
+            if (entry is not NavigationViewItem item) continue;
+            if (item.Tag is TaskView.List) ArrangeDot(item);
             if (item.InfoBadge is not { } badge) continue;
             bool overdue = item.Tag is TaskView.Smart { Kind: SmartList.Overdue };
             badge.Visibility = open || overdue ? Visibility.Visible : Visibility.Collapsed;
@@ -237,15 +301,51 @@ public sealed partial class Sidebar : UserControl
         }
     }
 
-    private static NavigationViewItem ListItem(TaskListViewModel list)
+    /// <summary>
+    /// A list's dot: in the narrow sidebar, larger and with the name's first letter on it. The letter
+    /// is added to the entry's template, as an icon can only be one glyph.
+    /// </summary>
+    private void ArrangeDot(NavigationViewItem item)
     {
-        // The list's color as a dot for its icon, as in Tasks.org (all that shows when the sidebar is narrow).
+        const string LetterName = "DotLetter";
+        if (VisualTree.FindNamed(item, "IconBox") is not { } dot || VisualTree.FindNamed(item, "ContentGrid") is not Grid grid) return; // not shown yet
+        bool open = Navigation.IsPaneOpen;
+        dot.Height = open ? 16 : 22; // 16 is NavigationView's own
+        TextBlock? letter = grid.Children.OfType<TextBlock>().FirstOrDefault(t => t.Name == LetterName);
+        if (letter is null)
+        {
+            if (open) return;
+            letter = new TextBlock
+            {
+                Name = LetterName,
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false,
+            };
+            AutomationProperties.SetAccessibilityView(letter, AccessibilityView.Raw); // the entry has the whole name
+            grid.Children.Add(letter);
+        }
+        letter.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
+        if (item.Content is EntryContent entry) letter.Text = Phrases.Initial(entry.Text);
+        if (item.Icon is FontIcon { Foreground: SolidColorBrush { Color: var c } })
+        {
+            Rgba text = ListColor.TextOn(new Rgba(c.R, c.G, c.B, c.A));
+            letter.Foreground = new SolidColorBrush(ColorHelper.FromArgb(text.A, text.R, text.G, text.B));
+        }
+    }
+
+    private NavigationViewItem ListItem(TaskListViewModel list)
+    {
+        // The list's color as a dot for its icon, as in Tasks.org.
         NavigationViewItem item = new()
         {
             Tag = new TaskView.List(list.Id),
             Content = new EntryContent { Text = list.Name, IsLocked = list.IsReadOnly },
             Icon = new FontIcon { Glyph = "", FontSize = 10, Foreground = Bind.ListDot(list.Color) }, // CircleFill
         };
+        item.Loaded += (_, _) => ArrangeDot(item); // it has no template to add the letter to before
         if (list.OpenTasks > 0) item.InfoBadge = CountBadge(list.OpenTasks, critical: false);
         string name = OpenTasksName(list.Name, list.OpenTasks) + (list.IsReadOnly ? ", read-only" : "");
         ToolTipService.SetToolTip(item, name);
@@ -271,12 +371,32 @@ public sealed partial class Sidebar : UserControl
 
     private void OnNavigationSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
-        if (!_building && args.SelectedItem is NavigationViewItem { Tag: TaskView view }) ViewChosen?.Invoke(this, view);
+        if (_building || args.SelectedItem is not NavigationViewItem { Tag: TaskView view }) return;
+        _selected = view;
+        ShowCategorySelected();
+        ViewChosen?.Invoke(this, view);
+    }
+
+    private TaskView? _selected;
+
+    /// <summary>
+    /// With a category shown, the narrow sidebar's Categories entry looks selected: the category's own
+    /// is hidden there. Only the look, as NavigationView closes the sidebar when its selection moves.
+    /// </summary>
+    private void ShowCategorySelected()
+    {
+        if (_categoriesEntry is not { } entry) return;
+        bool selected = _selected is TaskView.Category;
+        if (VisualTree.FindNamed(entry, "SelectionIndicator") is { } bar) bar.Opacity = selected ? 1 : 0;
+        entry.Background = selected ? (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"] : new SolidColorBrush(Colors.Transparent);
+        AutomationProperties.SetName(entry, _selected is TaskView.Category(var name) ? $"Categories, {name} selected (opens the sidebar)" : "Categories (opens the sidebar)");
     }
 
     /// <summary>Selects the entry for <paramref name="view"/>, if it has one, without showing it again; null selects none.</summary>
     public void Select(TaskView? view)
     {
+        _selected = view;
+        ShowCategorySelected();
         _building = true;
         try
         {

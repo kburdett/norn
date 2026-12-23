@@ -7,6 +7,7 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -28,6 +29,9 @@ public sealed partial class DetailPane : UserControl
 
     /// <summary>The close button, or Esc.</summary>
     public event EventHandler? CloseRequested;
+
+    /// <summary>The "⋯" button: the window answers with <see cref="ShowMenu"/>.</summary>
+    public event EventHandler? MenuRequested;
 
     /// <summary>"Delete task": the window asks first.</summary>
     public event EventHandler? DeleteRequested;
@@ -53,6 +57,14 @@ public sealed partial class DetailPane : UserControl
 
     public void FocusCloseButton() => DetailCloseButton.Focus(FocusState.Programmatic);
 
+    public void ShowMenu(MenuFlyout menu)
+    {
+        ArgumentNullException.ThrowIfNull(menu);
+        menu.ShowAt(DetailMenuButton, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight });
+    }
+
+    public void FocusMenuButton() => DetailMenuButton.Focus(FocusState.Programmatic);
+
     /// <summary>
     /// Saves what's being typed in the pane. For switching views without moving focus (a shortcut,
     /// a reminder): that can close the pane, and its boxes otherwise save only when focus leaves them.
@@ -69,6 +81,8 @@ public sealed partial class DetailPane : UserControl
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => CloseRequested?.Invoke(this, EventArgs.Empty);
+
+    private void OnMenuClick(object sender, RoutedEventArgs e) => MenuRequested?.Invoke(this, EventArgs.Empty);
 
     private void OnEscape(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
@@ -245,9 +259,7 @@ public sealed partial class DetailPane : UserControl
             Button remove = new()
             {
                 Content = new FontIcon { Glyph = "", FontSize = 12 }, // Cancel
-                Padding = new Thickness(6),
-                Background = new SolidColorBrush(Colors.Transparent),
-                BorderThickness = new Thickness(0),
+                Style = (Style)Application.Current.Resources["QuietIconButtonStyle"],
             };
             ToolTipService.SetToolTip(remove, "Remove");
             AutomationProperties.SetName(remove, "Remove reminder: " + text);
@@ -264,7 +276,16 @@ public sealed partial class DetailPane : UserControl
         ReminderPresets.Children.Clear();
         foreach (TaskAlarm preset in detail.Presets)
         {
-            HyperlinkButton add = new() { Content = detail.DescribeReminder(preset), Padding = new Thickness(0, 2, 0, 2) };
+            // Each the flyout's full width, and tall enough that a finger doesn't pick the next one.
+            HyperlinkButton add = new()
+            {
+                Content = detail.DescribeReminder(preset),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                MinHeight = 40,
+                Margin = new Thickness(-12, 0, -12, 0),
+                Padding = new Thickness(12, 0, 12, 0),
+            };
             add.Click += async (_, _) =>
             {
                 await detail.AddReminderAsync(preset);

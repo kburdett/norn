@@ -48,6 +48,19 @@ public class ListColorTests
         Assert.True(shown.R < pale.R);
     }
 
+    [Theory]
+    [InlineData("#1D4ED8", 255)]
+    [InlineData("#7F1D1D", 255)]
+    [InlineData("#FACC15", 0)]
+    [InlineData("#808080", 0)] // the hardest to read on: still 4.5:1 with the better of the two
+    public void TextOnAListColorIsBlackOrWhiteWhicheverIsReadable(string color, byte expected)
+    {
+        Rgba fill = ListColor.Parse(color)!.Value;
+        Rgba text = ListColor.TextOn(fill);
+        Assert.Equal(new Rgba(expected, expected, expected, 255), text);
+        Assert.True(ListColor.Contrast(text, fill) >= ListColor.ReadableContrast);
+    }
+
     [Fact]
     public void TransparencyIsDroppedForText() => Assert.Equal(255, ListColor.ReadableOn(new Rgba(255, 255, 255, 0x40), s_dark).A);
 }
