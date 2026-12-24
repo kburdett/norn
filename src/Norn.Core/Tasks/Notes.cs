@@ -101,6 +101,25 @@ public static partial class Notes
         return blocks;
     }
 
+    /// <summary>
+    /// Where in <paramref name="source"/>, notes as typed, the formatted text <paramref name="shown"/>
+    /// ends: where the cursor goes when the formatted notes are clicked there. The two differ by
+    /// the Markdown itself, so what's shown is followed through the source, skipping what isn't shown.
+    /// </summary>
+    public static int SourceIndex(string source, string shown)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(shown);
+        int at = 0;
+        foreach (char c in shown)
+        {
+            if (char.IsWhiteSpace(c)) continue; // line breaks and spacing differ
+            int found = source.IndexOf(c, at);
+            if (found >= 0) at = found + 1; // otherwise Norn's own, such as a list's bullet
+        }
+        return at;
+    }
+
     private static void AddBlock(List<NoteBlock> blocks, Block block, int listDepth, bool quoted, MapProvider maps)
     {
         switch (block)

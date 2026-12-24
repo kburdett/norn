@@ -14,6 +14,7 @@ using Microsoft.UI.Xaml.Media;
 using Norn.App.Services;
 using Norn.App.ViewModels;
 using Norn.Core.Tasks;
+using Windows.Foundation;
 using Windows.UI.Text;
 using VirtualKey = Windows.System.VirtualKey;
 
@@ -22,7 +23,12 @@ namespace Norn.App;
 /// <summary>The open task's details (design: "Detail pane"). The window places it, and closes it.</summary>
 public sealed partial class DetailPane : UserControl
 {
-    public DetailPane() => InitializeComponent();
+    public DetailPane()
+    {
+        InitializeComponent();
+        // Even when handled: text that can be selected marks its taps so.
+        NotesFrame.AddHandler(TappedEvent, new TappedEventHandler(OnNotesTapped), handledEventsToo: true);
+    }
 
     /// <summary>Set by <see cref="Attach"/>, before the pane is ever shown.</summary>
     public MainViewModel ViewModel { get; private set; } = null!;
@@ -401,16 +407,46 @@ public sealed partial class DetailPane : UserControl
         if (e.PropertyName == nameof(TaskDetailViewModel.NoteBlocks)) RenderNotes();
     }
 
-    private void StartEditingNotes()
+    /// <param name="cursor">Where in the notes, as typed, the cursor goes.</param>
+    private void StartEditingNotes(int cursor)
     {
         if (ViewModel.Detail is not { IsEditable: true } detail) return;
         detail.IsEditingNotes = true;
-        DispatcherQueue.Run(DispatcherQueuePriority.Low, () => NotesBox.Focus(FocusState.Programmatic));
+        DispatcherQueue.Run(DispatcherQueuePriority.Low, () =>
+        {
+            NotesBox.Focus(FocusState.Programmatic);
+            NotesBox.Select(Math.Min(cursor, NotesBox.Text.Length), 0);
+        });
     }
 
-    private void OnEditNotesClick(object sender, RoutedEventArgs e) => StartEditingNotes();
+    private void OnEditNotesClick(object sender, RoutedEventArgs e) => StartEditingNotes(0);
 
-    private void OnNotesDoubleTapped(object sender, DoubleTappedRoutedEventArgs e) => StartEditingNotes();
+    /// <summary>A click edits the notes, there. Not one on a link, which opens it; and dragging, to select text, isn't a tap.</summary>
+    private void OnNotesTapped(object sender, TappedRoutedEventArgs e)
+    {
+        if (ViewModel.Detail is not { IsEditable: true } detail || NotesView.SelectedText.Length > 0) return;
+        Point at = e.GetPosition(NotesView);
+        TextPointer? clicked = NotesView.GetPositionFromPoint(at);
+        if (clicked is null || IsOnLink(clicked, at)) return;
+        NotesView.Select(NotesView.ContentStart, clicked);
+        string before = NotesView.SelectedText;
+        NotesView.Select(NotesView.ContentStart, NotesView.ContentStart);
+        StartEditingNotes(Notes.SourceIndex(NotesBox.Text, before));
+    }
+
+    /// <summary>The nearest text to a click beside or below a link can be the link's: that isn't a click on it.</summary>
+    private static bool IsOnLink(TextPointer clicked, Point at)
+    {
+        const double Near = 12; // about a character
+        Rect character = clicked.GetCharacterRect(LogicalDirection.Forward);
+        if (at.X < character.Left - Near || at.X > character.Right + Near || at.Y < character.Top || at.Y > character.Bottom) return false;
+        for (object? element = clicked.Parent; element is TextElement text; element = text.ElementStart.Parent)
+        {
+            if (text is Hyperlink) return true;
+            if (ReferenceEquals(text.ElementStart.Parent, text)) break;
+        }
+        return false;
+    }
 
     /// <summary>Draws the notes: Markdown blocks and styles, with links that open in their app.</summary>
     private void RenderNotes()

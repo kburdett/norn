@@ -330,7 +330,8 @@
         </StackPanel>
 
         <!-- Notes: shown formatted (Markdown; web, email, phone and street-address links), with
-             the raw text in a box for editing (the pencil, or double-click the notes). -->
+             the raw text in a box for editing: click the notes, or the pencil. A click on a link opens
+             it instead, and dragging selects text to copy. -->
         <StackPanel Spacing="6">
           <Grid>
             <TextBlock Text="Notes" VerticalAlignment="Center" />
@@ -341,9 +342,8 @@
               <SymbolIcon Symbol="Edit" />
             </Button>
           </Grid>
-          <Border Padding="12,8" CornerRadius="4" BorderThickness="1" MinHeight="60"
+          <Border x:Name="NotesFrame" Padding="12,8" CornerRadius="4" BorderThickness="1" MinHeight="60"
                   Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
-                  DoubleTapped="OnNotesDoubleTapped"
                   Visibility="{x:Bind local:Bind.CollapsedIf(ViewModel.Detail.IsEditingNotes), Mode=OneWay, FallbackValue=Collapsed}">
             <RichTextBlock x:Name="NotesView" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.Name="Notes" />
           </Border>
