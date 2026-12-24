@@ -28,7 +28,6 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     private TaskDate? _due;
     private TaskDate? _start;
     private RepeatRule? _repeat;
-    private bool _afterCompletion;
 
     public TaskDetailViewModel(TaskDetail detail, SaveField save, CultureInfo culture, TimeProvider clock, MapProvider maps)
     {
@@ -61,8 +60,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         (DueDate, DueTime) = ToPickers(_due);
         (StartDate, StartTime) = ToPickers(_start);
         _repeat = RepeatRule.Parse(task?.RecurrenceRule, Zone);
-        _afterCompletion = task?.RepeatsFromCompletion == true;
-        RepeatText = RecurrenceText.Describe(task?.RecurrenceRule, culture, Zone, _afterCompletion);
+        RepeatText = RecurrenceText.Describe(task?.RecurrenceRule, culture, Zone);
         CanEditRepeat = IsEditable && task?.IsOpen == true;
         Geo = task?.Geo;
         PlaceName = task?.Location ?? "";
@@ -301,27 +299,26 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     /// <summary>The repeat editor, showing the task's rule, or a weekly one to start from.</summary>
     /// <param name="weekStartsOn">The first day of the week, as Windows is set.</param>
     public RepeatEditorViewModel EditRepeat(DayOfWeek weekStartsOn) =>
-        new(_repeat, _afterCompletion, unreadable: HasRepeat && _repeat is null, (_due ?? _start)?.Day, Today, weekStartsOn, _culture);
+        new(_repeat, unreadable: HasRepeat && _repeat is null, (_due ?? _start)?.Day, Today, weekStartsOn, _culture);
 
     /// <summary>Saves what the repeat editor shows, if it's a whole rule and changes anything.</summary>
     public Task SaveRepeatAsync(RepeatEditorViewModel editor)
     {
         ArgumentNullException.ThrowIfNull(editor);
         if (editor.Rule is not { } rule) return Task.CompletedTask;
-        if (rule.ToRuleText() == _repeat?.ToRuleText() && editor.AfterCompletion == _afterCompletion) return Task.CompletedTask;
-        return SetRepeatAsync(rule, editor.AfterCompletion);
+        if (rule.ToRuleText() == _repeat?.ToRuleText()) return Task.CompletedTask;
+        return SetRepeatAsync(rule);
     }
 
     /// <summary>"Don't repeat": the task stays, on its current date.</summary>
-    public Task StopRepeatingAsync() => HasRepeat ? SetRepeatAsync(null, false) : Task.CompletedTask;
+    public Task StopRepeatingAsync() => HasRepeat ? SetRepeatAsync(null) : Task.CompletedTask;
 
-    private async Task SetRepeatAsync(RepeatRule? rule, bool afterCompletion)
+    private async Task SetRepeatAsync(RepeatRule? rule)
     {
         if (!CanEditRepeat) return;
         DateOnly today = Today;
         _repeat = rule;
-        _afterCompletion = afterCompletion;
-        RepeatText = RecurrenceText.Describe(rule?.ToRuleText(), _culture, Zone, afterCompletion);
+        RepeatText = RecurrenceText.Describe(rule?.ToRuleText(), _culture, Zone);
         if (rule is not null)
         {
             // The dates the edit fills in (TaskEdits.SetRepeat).
@@ -334,7 +331,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
             });
         }
         string zone = LocalTimes.IanaId(Zone);
-        await _save(ItemId, (raw, now) => TaskEdits.SetRepeat(raw, rule, afterCompletion, today, zone, now));
+        await _save(ItemId, (raw, now) => TaskEdits.SetRepeat(raw, rule, today, zone, now));
     }
 
     [ObservableProperty]

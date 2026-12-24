@@ -94,7 +94,7 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         int? rfcPriority = ParsePriority(priority);
         string? rule = ParseRepeat(repeat, dueDate);
         // A repeating task needs a start date (RFC 5545): its due date, as quick add does.
-        QuickAddResult fields = new(name, dueDate, startDate ?? (rule is null ? null : dueDate), rule, false, null, Categories(categories), rfcPriority);
+        QuickAddResult fields = new(name, dueDate, startDate ?? (rule is null ? null : dueDate), rule, null, Categories(categories), rfcPriority);
         return new NewTask(fields, string.IsNullOrWhiteSpace(notes) ? null : Clean(notes),
             Reminders(reminders, hasDue: fields.Due is not null, hasStart: fields.Start is not null, [], zone));
     }
@@ -188,7 +188,7 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
                     TaskFields task = Fields(raw);
                     if (rule is not null && !task.NeedsDoing)
                         throw new McpException($"{Quoted(item.RawIcs)} is {TaskTools.StatusName(task.Status)}; reopen it first, with reopen_task.");
-                    raw = TaskEdits.SetRepeat(raw, rule, task.RepeatsFromCompletion, DateOnly.FromDateTime(now.DateTime), ZoneId, now);
+                    raw = TaskEdits.SetRepeat(raw, rule, DateOnly.FromDateTime(now.DateTime), ZoneId, now);
                     changed.Add("repeat");
                 }
                 if (reminders is not null)

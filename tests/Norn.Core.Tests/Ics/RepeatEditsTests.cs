@@ -17,8 +17,8 @@ public class RepeatEditsTests
     private static string? Line(string ics, string name) =>
         ics.Split("\r\n").FirstOrDefault(l => l.StartsWith(name + ":", StringComparison.Ordinal) || l.StartsWith(name + ";", StringComparison.Ordinal));
 
-    private static string Set(string ics, RepeatRule? rule, bool afterCompletion = false) =>
-        TaskEdits.SetRepeat(ics, rule, afterCompletion, s_today, Zone, s_now);
+    private static string Set(string ics, RepeatRule? rule) =>
+        TaskEdits.SetRepeat(ics, rule, s_today, Zone, s_now);
 
     [Fact]
     public void ATaskWithNoDateIsDueOnTheRulesFirstDay()
@@ -64,9 +64,9 @@ public class RepeatEditsTests
     {
         // 8 pm on Dec 11 in New York is Dec 12 in UTC.
         string set = Set(Task("DUE;TZID=America/New_York:20261204T200000"), s_weekly with { Until = new DateOnly(2026, 12, 11) });
-        TaskCompletion first = TaskEdits.Complete(set, s_now, s_newYork);
+        TaskCompletion first = TaskEdits.Complete(set, s_now);
         Assert.Equal("DUE;TZID=America/New_York:20261211T200000", Line(first.Ics, "DUE"));
-        Assert.Equal(CompletionOutcome.SeriesCompleted, TaskEdits.Complete(first.Ics, s_now, s_newYork).Outcome);
+        Assert.Equal(CompletionOutcome.SeriesCompleted, TaskEdits.Complete(first.Ics, s_now).Outcome);
     }
 
     [Fact]
@@ -80,26 +80,19 @@ public class RepeatEditsTests
     }
 
     [Fact]
-    public void RepeatingFromCompletionIsMarkedOnceAndUnmarked()
-    {
-        string set = Set(Set(Task("DUE;VALUE=DATE:20261204"), s_weekly, afterCompletion: true), s_weekly, afterCompletion: true);
-        Assert.Single(set.Split("\r\n"), l => l.StartsWith(TaskRecurrence.RepeatFromProperty, StringComparison.Ordinal));
-        Assert.True(IcsItemParser.Parse(set).Task!.RepeatsFromCompletion);
-        Assert.False(IcsItemParser.Parse(Set(set, s_weekly)).Task!.RepeatsFromCompletion);
-    }
-
-    [Fact]
     public void ChangingTheRuleKeepsSkippedDatesAndStoppingRemovesThem()
     {
-        string task = Task("DTSTART;VALUE=DATE:20261204", "DUE;VALUE=DATE:20261204", "RRULE:FREQ=WEEKLY", "EXDATE;VALUE=DATE:20261211");
+        string task = Task("DTSTART;VALUE=DATE:20261204", "DUE;VALUE=DATE:20261204", "RRULE:FREQ=WEEKLY", "EXDATE;VALUE=DATE:20261211",
+            TaskRecurrence.RepeatFromProperty + ":COMPLETION");
         string daily = Set(task, new RepeatRule(RepeatUnit.Day));
         Assert.Equal("RRULE:FREQ=DAILY", Line(daily, "RRULE"));
         Assert.NotNull(Line(daily, "EXDATE"));
+        Assert.NotNull(Line(daily, TaskRecurrence.RepeatFromProperty)); // ignored, not removed
 
-        string stopped = Set(TaskEdits.SetRepeat(task, s_weekly, true, s_today, Zone, s_now), null);
+        string stopped = Set(task, null);
         Assert.All(["RRULE", "EXDATE", TaskRecurrence.RepeatFromProperty], name => Assert.Null(Line(stopped, name)));
         Assert.Equal("DUE;VALUE=DATE:20261204", Line(stopped, "DUE"));
-        Assert.Equal(CompletionOutcome.Completed, TaskEdits.Complete(stopped, s_now, s_newYork).Outcome);
+        Assert.Equal(CompletionOutcome.Completed, TaskEdits.Complete(stopped, s_now).Outcome);
     }
 
     [Fact]

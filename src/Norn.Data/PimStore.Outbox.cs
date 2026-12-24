@@ -197,7 +197,7 @@ public sealed partial class PimStore
     public CompletionOutcome CompleteTask(long itemId, DateTimeOffset now)
     {
         StoredItem item = GetItem(itemId);
-        TaskCompletion completion = TaskEdits.Complete(item.RawIcs, now, _clock.LocalTimeZone);
+        TaskCompletion completion = TaskEdits.Complete(item.RawIcs, now);
         RecordAdvance(item, completion.Ics, reopenSubtasks: completion.Outcome == CompletionOutcome.Advanced, now);
         return completion.Outcome;
     }
@@ -267,7 +267,7 @@ public sealed partial class PimStore
     public void RepairEarlyCompletion(long itemId, DateTimeOffset now)
     {
         StoredItem item = GetItem(itemId);
-        RecordAdvance(item, TaskEdits.RepairEarlyCompletion(item.RawIcs, now, _clock.LocalTimeZone), reopenSubtasks: true, now);
+        RecordAdvance(item, TaskEdits.RepairEarlyCompletion(item.RawIcs, now), reopenSubtasks: true, now);
     }
 
     /// <summary>Keeps a series completed early as ended, on purpose (<see cref="TaskEdits.ConfirmSeriesEnded"/>).</summary>

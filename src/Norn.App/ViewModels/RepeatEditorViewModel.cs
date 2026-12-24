@@ -45,7 +45,7 @@ public sealed partial class RepeatEditorViewModel : ObservableObject
     /// <param name="date">The task's due date, or else its start date.</param>
     /// <param name="weekStartsOn">The first day of the week, as Windows is set.</param>
     public RepeatEditorViewModel(
-        RepeatRule? rule, bool afterCompletion, bool unreadable, DateOnly? date, DateOnly today,
+        RepeatRule? rule, bool unreadable, DateOnly? date, DateOnly today,
         DayOfWeek weekStartsOn, CultureInfo culture)
     {
         ArgumentNullException.ThrowIfNull(culture);
@@ -83,7 +83,6 @@ public sealed partial class RepeatEditorViewModel : ObservableObject
         _endIndex = rule?.Until is not null ? OnDate : rule?.Count is not null ? AfterCount : Never;
         EndDate = new DateTimeOffset((rule?.Until ?? day.AddMonths(1)).ToDateTime(TimeOnly.MinValue));
         EndCount = rule?.Count ?? 10;
-        AfterCompletion = afterCompletion;
         Update();
     }
 
@@ -125,16 +124,11 @@ public sealed partial class RepeatEditorViewModel : ObservableObject
     [ObservableProperty]
     public partial double EndCount { get; set; }
 
-    [ObservableProperty]
-    public partial bool AfterCompletion { get; set; }
-
     partial void OnIntervalChanged(double value) => Update();
 
     partial void OnEndDateChanged(DateTimeOffset? value) => Update();
 
     partial void OnEndCountChanged(double value) => Update();
-
-    partial void OnAfterCompletionChanged(bool value) => Update();
 
     // ---- What it comes to ----
 
@@ -195,9 +189,8 @@ public sealed partial class RepeatEditorViewModel : ObservableObject
             rule = rule with { Count = count };
         }
 
-        string text = RecurrenceText.Describe(rule.ToRuleText(), _culture, afterCompletion: AfterCompletion);
+        string text = RecurrenceText.Describe(rule.ToRuleText(), _culture);
         if (_date is null) text += $"\nFirst due {Day(first)}";
-        if (AfterCompletion) return (rule, text); // the dates depend on when it's done
         IReadOnlyList<DateOnly> next = TaskRecurrence.Upcoming(rule, first, 3);
         return (rule, text + (next.Count == 0 ? "\nNo more dates after this one" : "\nThen " + string.Join(" · ", next.Select(Day))));
     }

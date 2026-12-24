@@ -9,8 +9,8 @@ public sealed class RepeatEditorTests : AppTestBase
 {
     private static readonly DateOnly s_today = new(2026, 12, 2);
 
-    private static RepeatEditorViewModel Editor(string? rule, DateOnly? date, bool afterCompletion = false) =>
-        new(RepeatRule.Parse(rule, TimeZoneInfo.Utc), afterCompletion, unreadable: false, date, s_today, DayOfWeek.Sunday, CultureInfo.GetCultureInfo("en-US"));
+    private static RepeatEditorViewModel Editor(string? rule, DateOnly? date) =>
+        new(RepeatRule.Parse(rule, TimeZoneInfo.Utc), unreadable: false, date, s_today, DayOfWeek.Sunday, CultureInfo.GetCultureInfo("en-US"));
 
     private static RepeatEditorViewModel Edit(MainViewModel main) => main.Detail!.EditRepeat(DayOfWeek.Monday);
 
@@ -81,15 +81,13 @@ public sealed class RepeatEditorTests : AppTestBase
             RepeatEditorViewModel editor = Edit(main);
             editor.UnitIndex = (int)RepeatUnit.Day;
             editor.Interval = 3;
-            editor.AfterCompletion = true;
             Assert.Contains("First due", editor.Preview, StringComparison.Ordinal);
             await main.Detail.SaveRepeatAsync(editor);
 
-            Assert.Equal("Every 3 days after completion", main.Detail!.RepeatText);
+            Assert.Equal("Every 3 days", main.Detail!.RepeatText);
             Assert.True(main.Detail.HasDueDate);
             Assert.Equal(("FREQ=DAILY;INTERVAL=3", "2026-12-02", "2026-12-02"),
                 (Stored("Water plants").RecurrenceRule, Stored("Water plants").Due, Stored("Water plants").Start));
-            Assert.True(Edit(main).AfterCompletion);
 
             await main.UndoAsync();
             Assert.Null(Stored("Water plants").RecurrenceRule);

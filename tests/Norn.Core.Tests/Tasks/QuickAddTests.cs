@@ -126,7 +126,6 @@ public class QuickAddTests
         QuickAddResult result = Parse($"Water plants {phrase}");
         Assert.Equal("Water plants", result.Title);
         Assert.Equal(rule, result.RecurrenceRule);
-        Assert.False(result.RepeatFromCompletion);
     }
 
     [Fact]
@@ -150,11 +149,10 @@ public class QuickAddTests
     }
 
     [Fact]
-    public void RepeatAfterCompletion()
+    public void EveryWithAnExclamationMarkIsJustWords()
     {
-        QuickAddResult result = Parse("Haircut every! 4 weeks");
-        Assert.Equal("FREQ=WEEKLY;INTERVAL=4", result.RecurrenceRule);
-        Assert.True(result.RepeatFromCompletion);
+        QuickAddResult result = Parse("Haircut every! 4 weeks"); // once counted from completion
+        Assert.Equal(("Haircut every! 4 weeks", null), (result.Title, result.RecurrenceRule));
     }
 
     [Fact]
@@ -196,8 +194,8 @@ public class QuickAddTests
     [Fact]
     public void ThePreviewSaysWhatWasUnderstood()
     {
-        QuickAddResult result = Parse("Pay water bill fri 5pm every! month #Inbox %Errands p4");
-        Assert.Equal("Due Fri, Dec 4, 5:00 PM · Every month after completion · %Errands · High priority",
+        QuickAddResult result = Parse("Pay water bill fri 5pm every month #Inbox %Errands p4");
+        Assert.Equal("Due Fri, Dec 4, 5:00 PM · Every month · %Errands · High priority",
             QuickAdd.Describe(result, s_today, CultureInfo.GetCultureInfo("en-US")).Replace(' ', ' '));
     }
 
@@ -216,13 +214,6 @@ public class QuickAddTests
         Assert.Equal(["Work"], fields.Categories);
         Assert.Equal(1, fields.Priority);
         Assert.Contains("BEGIN:VTIMEZONE", ics, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void RepeatAfterCompletionIsWrittenAsNornsMarker()
-    {
-        string ics = TaskEdits.NewTask("new@norn.invalid", Parse("Haircut every! 4 weeks"), "America/New_York", s_now);
-        Assert.Contains($"{TaskRecurrence.RepeatFromProperty}:COMPLETION", ics, StringComparison.Ordinal);
     }
 
     // ---- Reminders (!) ----

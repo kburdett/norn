@@ -426,7 +426,7 @@ public sealed partial class MainWindow : Window
     [
         ("Due", ["today", "tmr", "fri", "next week", "in 3 days", "dec 5", "2026-12-05"], null),
         ("Time", ["5pm", "5:30pm", "at 17:00"], "after a date; alone, it's today"),
-        ("Repeat", ["daily", "every 3 days", "every mon, wed", "every weekday"], "every! repeats from when it's done"),
+        ("Repeat", ["daily", "every 3 days", "every mon, wed", "every weekday"], null),
         ("List", ["#Homelab"], null),
         ("Category", ["%Errands"], null),
         ("Priority", ["p1", "p2", "p3", "p4"], "none, low, medium, high"),

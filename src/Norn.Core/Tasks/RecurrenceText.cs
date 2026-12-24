@@ -17,8 +17,7 @@ public static class RecurrenceText
 
     /// <summary>The rule in words, or the rule itself if it uses parts this doesn't describe.</summary>
     /// <param name="zone">The user's zone: an end written as a UTC time can fall on another day there. Null: the day as written.</param>
-    /// <param name="afterCompletion">It counts from the day the task is completed.</param>
-    public static string Describe(string? rrule, CultureInfo culture, TimeZoneInfo? zone = null, bool afterCompletion = false)
+    public static string Describe(string? rrule, CultureInfo culture, TimeZoneInfo? zone = null)
     {
         ArgumentNullException.ThrowIfNull(culture);
         if (string.IsNullOrWhiteSpace(rrule)) return "";
@@ -71,8 +70,6 @@ public static class RecurrenceText
             if (described.Contains(null)) return rrule;
             text += " on the " + string.Join(", ", described);
         }
-
-        if (afterCompletion) text += " after completion";
 
         // Tasks.org counts COUNT from the current occurrence (it's decremented on each completion).
         if (parts.TryGetValue("COUNT", out string? c) && int.TryParse(c, CultureInfo.InvariantCulture, out int count))

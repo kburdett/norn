@@ -25,7 +25,7 @@ public class TaskRecurrenceTests
 
     private static bool IsFlagged(string ics) => IcsItemParser.Parse(ics).Task!.SeriesCompletedEarly;
 
-    private static TaskCompletion Complete(string ics, DateTimeOffset? when = null) => TaskEdits.Complete(ics, when ?? s_roundOne, s_newYork);
+    private static TaskCompletion Complete(string ics, DateTimeOffset? when = null) => TaskEdits.Complete(ics, when ?? s_roundOne);
 
     /// <summary>Another app's rule can match nothing; trying every second until the year 9999 would hang the sync that read it.</summary>
     [Theory]
@@ -68,14 +68,15 @@ public class TaskRecurrenceTests
     }
 
     [Fact]
-    public void CaseBRepeatAfterCompletionCountsFromTheCompletionDay()
+    public void CaseBAnOlderVersionsMarkerIsIgnoredButKept()
     {
         TaskCompletion done = Complete(Task("DTSTART;VALUE=DATE:20261128", "DUE;VALUE=DATE:20261128", "RRULE:FREQ=DAILY;INTERVAL=3",
             $"{TaskRecurrence.RepeatFromProperty}:COMPLETION"));
 
-        // Completed Nov 27 (a day early): Nov 30, not Dec 1.
-        Assert.Equal("DTSTART;VALUE=DATE:20261130", Line(done.Ics, "DTSTART"));
-        Assert.Equal("DUE;VALUE=DATE:20261130", Line(done.Ics, "DUE"));
+        // Completed Nov 27 (a day early): three days from the due date, as in other apps.
+        Assert.Equal("DTSTART;VALUE=DATE:20261201", Line(done.Ics, "DTSTART"));
+        Assert.Equal("DUE;VALUE=DATE:20261201", Line(done.Ics, "DUE"));
+        Assert.Equal($"{TaskRecurrence.RepeatFromProperty}:COMPLETION", Line(done.Ics, TaskRecurrence.RepeatFromProperty));
     }
 
     [Fact]
@@ -83,17 +84,6 @@ public class TaskRecurrenceTests
     {
         TaskCompletion done = Complete(Task("DTSTART;VALUE=DATE:20261128", "DUE;VALUE=DATE:20261128", "RRULE:FREQ=DAILY;INTERVAL=3"));
         Assert.Equal("DUE;VALUE=DATE:20261201", Line(done.Ics, "DUE"));
-    }
-
-    [Fact]
-    public void CaseBRepeatAfterCompletionUsesTheLocalDay()
-    {
-        // 9 pm Nov 27 in New York is Nov 28 in UTC; the local day is what counts.
-        DateTimeOffset lateEvening = new(2026, 11, 27, 21, 0, 0, TimeSpan.FromHours(-5));
-        TaskCompletion done = Complete(
-            Task("DUE;VALUE=DATE:20261128", "RRULE:FREQ=DAILY;INTERVAL=3", $"{TaskRecurrence.RepeatFromProperty}:COMPLETION"),
-            lateEvening);
-        Assert.Equal("DUE;VALUE=DATE:20261130", Line(done.Ics, "DUE"));
     }
 
     [Fact]
@@ -285,7 +275,7 @@ public class TaskRecurrenceTests
 
         Assert.True(IsFlagged(thunderbird));
 
-        string repaired = TaskEdits.RepairEarlyCompletion(thunderbird, s_roundOne, s_newYork);
+        string repaired = TaskEdits.RepairEarlyCompletion(thunderbird, s_roundOne);
         Assert.Equal("DUE;TZID=America/New_York:20270112T130000", Line(repaired, "DUE"));
         Assert.Equal("STATUS:NEEDS-ACTION", Line(repaired, "STATUS"));
         Assert.Null(Line(repaired, "COMPLETED"));
@@ -304,7 +294,7 @@ public class TaskRecurrenceTests
     [Fact]
     public void ReopenClearsTheCompletion()
     {
-        string completed = TaskEdits.Complete(Task("DUE;VALUE=DATE:20261203"), s_roundOne, s_newYork).Ics;
+        string completed = TaskEdits.Complete(Task("DUE;VALUE=DATE:20261203"), s_roundOne).Ics;
         string reopened = TaskEdits.Reopen(completed, s_roundOne);
 
         Assert.Equal("STATUS:NEEDS-ACTION", Line(reopened, "STATUS"));

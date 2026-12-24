@@ -179,7 +179,7 @@ Completing a recurring task in Norn must leave exactly what Tasks.org would leav
 - **The last occurrence completes the series:** STATUS:COMPLETED, with dates and RRULE left alone.
 - **Subtasks reopen** when their recurring parent advances, in the same transaction.
 - **The due date is the anchor,** or the start date if there's none. Dates are counted in the task's own wall time, so they survive daylight saving. Seconds are kept as written; Tasks.org writes `:01` on timed dues.
-- **Repeat after completion** is stored as `X-NORN-REPEAT-FROM:COMPLETION`. Tasks.org keeps that setting on the phone and never syncs it, so such tasks look like ordinary repeats until it's set in Norn too. For hourly and minutely rules, Norn doesn't yet count from the completion time.
+- **Repeats count from the due date only.** Norn used to offer counting from completion, marked with `X-NORN-REPEAT-FROM:COMPLETION`. No other app read that (Tasks.org has the setting, but never syncs it), so the next date depended on where a task was completed. The marker is ignored now, and left in place until the task stops repeating.
 - **A recurring task always gets a start date,** equal to its due date if none was given, because RFC 5545 requires one. One-off tasks don't.
 - **Never rely on LAST-MODIFIED:** Tasks.org drops it.
 
@@ -267,7 +267,7 @@ A small, predictable grammar that works offline. A preview says what was underst
 | Token | Examples | Sets |
 | --- | --- | --- |
 | Date, time | `today`, `tmr`, `fri`, `next week`, `in 3 days`, `dec 5`, `2026-12-05`, `5pm`, `at 17:00` | Due |
-| Repeat | `daily`, `every 3 days`, `every mon, wed`, `every weekday`; `every!` counts from completion | Repeat |
+| Repeat | `daily`, `every 3 days`, `every mon, wed`, `every weekday` | Repeat |
 | `#List` | `#Home Projects` | List (longest matching name) |
 | `%Category` | `%Errands`, `@Errands` | Category |
 | Priority | `p1` none, `p2` low, `p3` medium, `p4` high | Priority. **The reverse of Todoist** |
@@ -291,7 +291,7 @@ Each field saves when it's committed, and only if it changed. The edit is applie
 
 ### Repeat
 
-The editor (`RepeatRule`, `RepeatEditor`) covers daily to yearly rules, weekdays, a day of the month or nth weekday, an end, and repeating from completion. Its preview uses the code that completes tasks, so the dates it shows are the dates you get. Rules it can't show, such as BYSETPOS, are described and kept until the user saves a new one.
+The editor (`RepeatRule`, `RepeatEditor`) covers daily to yearly rules, weekdays, a day of the month or nth weekday, and an end. Its preview uses the code that completes tasks, so the dates it shows are the dates you get. Rules it can't show, such as BYSETPOS, are described and kept until the user saves a new one.
 
 ### Location
 

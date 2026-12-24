@@ -28,7 +28,7 @@ public partial class CorpusRoundFiveTests
     public void CompletingOneOccurrenceEarlyMatchesTasksOrgAndIsNeverFlagged()
     {
         // Q: due Dec 4, ticked off on Nov 30 (local): Dec 11, still open.
-        TaskCompletion done = TaskEdits.Complete(s_before["q"], s_completedOnThePhone, TimeZoneInfo.FindSystemTimeZoneById("America/New_York"));
+        TaskCompletion done = TaskEdits.Complete(s_before["q"], s_completedOnThePhone);
 
         Assert.Equal(CompletionOutcome.Advanced, done.Outcome);
         Assert.Equal(IcsItemParser.Parse(s_after["q"]).Task!.Due, IcsItemParser.Parse(done.Ics).Task!.Due);
