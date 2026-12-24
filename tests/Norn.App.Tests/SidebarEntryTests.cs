@@ -1,5 +1,6 @@
 using Norn.App.ViewModels;
 using Norn.Core.Tasks;
+using Norn.Data;
 
 namespace Norn.App.Tests;
 
@@ -27,6 +28,24 @@ public sealed class SidebarEntryTests : AppTestBase
                 ],
                 entries);
             return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public Task AListCountsTheSameTasksAsAllAndItsHeading()
+    {
+        AddTask(Work, "Report");
+        AddTask(Work, "Finished", "STATUS:COMPLETED");
+        AddTask(Work, "Ended early", "STATUS:COMPLETED", "DUE;VALUE=DATE:20261203", "RRULE:FREQ=WEEKLY");
+        Store.ApplyPull(Work.Id, [new ItemFromServer($"{Work.Href}bad.ics", "\"1\"", "not iCalendar")], [], new CollectionSyncState("t2", null));
+        return WithMainAsync(async main =>
+        {
+            SidebarEntry.View[] views = [.. SidebarEntry.All(main, []).OfType<SidebarEntry.View>()];
+            Assert.Equal(3, views.Single(v => v.Name == "All").Count);
+            Assert.Equal(3, views.Single(v => v.Name == "Work").Count);
+
+            await main.ShowAsync(new TaskView.List(Work.Id));
+            Assert.StartsWith("3 open, 1 completed", main.Subheading, StringComparison.Ordinal);
         });
     }
 

@@ -21,7 +21,10 @@ internal static partial class HuginnLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Agent session {Session} ended ({Client})")]
     public static partial void SessionEnded(this ILogger logger, int session, string client);
 
-    /// <summary>A session that ended on an error, logged like <see cref="ToolFailed(ILogger, string, Exception)"/>: a message from inside a session can quote what the agent sent.</summary>
+    /// <summary>
+    /// A session that ended on an error, logged like <see cref="ToolFailed(ILogger, string, Exception)"/>:
+    /// a message from inside a session can quote what the agent sent.
+    /// </summary>
     public static void SessionFailed(this ILogger logger, int session, Exception exception)
     {
         if (!logger.IsEnabled(LogLevel.Warning)) return;

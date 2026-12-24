@@ -31,7 +31,8 @@ public abstract class CompatTests(CompatServer server) : IAsyncLifetime
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable("NORN_COMPAT") == "1", "Needs the servers in tests/compat, and NORN_COMPAT=1.");
 
-        CalDavDiscoveryResult found = await CalDavAccounts.TestAsync(server.Url, server.UserName, CompatServer.Password, cancellationToken: TestContext.Current.CancellationToken);
+        CalDavDiscoveryResult found = await CalDavAccounts.TestAsync(
+            server.Url, server.UserName, CompatServer.Password, cancellationToken: TestContext.Current.CancellationToken);
         _home = found.CalendarHomeUrl.AbsolutePath;
         _tasks = await NewListAsync("Tasks");
         _other = await NewListAsync("Other");
@@ -397,7 +398,8 @@ public abstract class CompatTests(CompatServer server) : IAsyncLifetime
                 .Where(c => !s_changedByAnEdit.Any(p => c.Contains($" {p}", StringComparison.Ordinal))));
         }
 
-        if (server.AddsMissingTimeZones) changes.RemoveAll(c => c.Contains("/VTIMEZONE[", StringComparison.Ordinal) && c.Contains("  + ", StringComparison.Ordinal));
+        if (server.AddsMissingTimeZones)
+            changes.RemoveAll(c => c.Contains("/VTIMEZONE[", StringComparison.Ordinal) && c.Contains("  + ", StringComparison.Ordinal));
         AssertNoDifference(changes);
         await AssertNothingLeftToSyncAsync(norn);
     }

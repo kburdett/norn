@@ -5,7 +5,7 @@ using Norn.Diagnostics;
 namespace Norn.App.Services;
 
 /// <summary>
-/// Norn's logging (design: "Diagnostics"): rolling text files in a <c>logs</c> folder next to the
+/// Norn's logging (design: "Logging"): rolling text files in a <c>logs</c> folder next to the
 /// database (<c>%LOCALAPPDATA%\Norn\logs</c> normally), one file a day, at most 10 MB each, kept for
 /// 7 days (<see cref="FileLoggerProvider"/>: written in the background, and never failing the
 /// caller); and the <c>Microsoft-Extensions-Logging</c> EventSource, for a live trace tool.

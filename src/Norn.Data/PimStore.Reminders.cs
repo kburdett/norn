@@ -20,14 +20,14 @@ public sealed partial class PimStore
     /// </summary>
     public IReadOnlyList<ReminderSource> GetReminders()
     {
-        using SqliteCommand command = Command("""
+        using SqliteCommand command = Command($"""
             SELECT i.uid, t.summary, COALESCE(c.display_name, c.href), t.due, t.due_utc, t.dtstart, t.dtstart_utc,
                    a.related, a.offset_seconds, a.absolute_utc, a.action
             FROM alarms a
             JOIN items i ON i.id = a.item_id
             JOIN tasks t ON t.item_id = i.id
             JOIN collections c ON c.id = i.collection_id
-            WHERE COALESCE(t.status, '') NOT IN ('COMPLETED', 'CANCELLED') AND i.local_state <> 'deleted' AND i.uid IS NOT NULL
+            WHERE {IsOpen} AND i.local_state <> 'deleted' AND i.uid IS NOT NULL
             ORDER BY i.id, a.position
             """);
         using SqliteDataReader reader = command.ExecuteReader();
@@ -49,11 +49,11 @@ public sealed partial class PimStore
     /// </summary>
     public IReadOnlySet<string> GetOpenTaskUids()
     {
-        using SqliteCommand command = Command("""
+        using SqliteCommand command = Command($"""
             SELECT i.uid
             FROM items i
             JOIN tasks t ON t.item_id = i.id
-            WHERE COALESCE(t.status, '') NOT IN ('COMPLETED', 'CANCELLED') AND i.local_state <> 'deleted' AND i.uid IS NOT NULL
+            WHERE {IsOpen} AND i.local_state <> 'deleted' AND i.uid IS NOT NULL
             """);
         using SqliteDataReader reader = command.ExecuteReader();
         HashSet<string> uids = new(StringComparer.Ordinal);

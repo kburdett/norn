@@ -15,10 +15,16 @@ namespace Norn.Sync.CalDav;
 /// <param name="ETag">The response's ETag header, if any (e.g. after a PUT).</param>
 internal sealed record DavResult(HttpStatusCode StatusCode, Uri Url, string Body, bool SentCredentials, string Address, string? ETag = null)
 {
-    /// <summary>Parses the body as a 207 Multi-Status document.</summary>
-    /// <exception cref="CalDavException">The body isn't a multistatus document Norn can read.</exception>
-    public DavMultiStatus ParseMultiStatus()
+    /// <summary>The server did what was asked (2xx).</summary>
+    public bool IsSuccess => (int)StatusCode is >= 200 and < 300;
+
+    /// <summary>The body of a 207 Multi-Status response: what every PROPFIND and REPORT is answered with.</summary>
+    /// <param name="action">What Norn was doing, e.g. "listing calendars".</param>
+    /// <exception cref="CalDavException">The server answered something else, or Norn can't read the body.</exception>
+    public DavMultiStatus ReadMultiStatus(string action)
     {
+        if (StatusCode == HttpStatusCode.Unauthorized && SentCredentials) throw LoginFailed();
+        if (StatusCode != HttpStatusCode.MultiStatus) throw new CalDavException($"{Describe(action)} ({Address}).", StatusCode);
         try
         {
             return DavXml.ParseMultiStatus(Body, Url);
@@ -29,11 +35,13 @@ internal sealed record DavResult(HttpStatusCode StatusCode, Uri Url, string Body
         }
     }
 
-    /// <summary>The error for a response whose status wasn't the expected one.</summary>
-    /// <param name="action">What Norn was doing, e.g. "listing calendars".</param>
-    /// <param name="hint">Optional advice appended to the message (start it with a space).</param>
-    public CalDavException UnexpectedStatus(string action, string hint = "") =>
-        new($"The server returned {(int)StatusCode} {StatusCode} while {action} ({Address}).{hint}", StatusCode);
+    /// <summary>The error when the server refused the user name and password it was sent.</summary>
+    public CalDavException LoginFailed() =>
+        new($"Login failed at {CalDavClient.Origin(Url)}. "
+            + "Check the user name and password. For Nextcloud with two-factor login, use an app password.", StatusCode);
+
+    /// <summary>"The server returned 403 Forbidden while uploading", for an error: the caller ends the sentence.</summary>
+    public string Describe(string action) => $"The server returned {(int)StatusCode} {StatusCode} while {action}";
 }
 
 /// <summary>

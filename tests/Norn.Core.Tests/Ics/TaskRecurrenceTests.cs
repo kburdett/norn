@@ -90,7 +90,9 @@ public class TaskRecurrenceTests
     {
         // 9 pm Nov 27 in New York is Nov 28 in UTC; the local day is what counts.
         DateTimeOffset lateEvening = new(2026, 11, 27, 21, 0, 0, TimeSpan.FromHours(-5));
-        TaskCompletion done = Complete(Task("DUE;VALUE=DATE:20261128", "RRULE:FREQ=DAILY;INTERVAL=3", $"{TaskRecurrence.RepeatFromProperty}:COMPLETION"), lateEvening);
+        TaskCompletion done = Complete(
+            Task("DUE;VALUE=DATE:20261128", "RRULE:FREQ=DAILY;INTERVAL=3", $"{TaskRecurrence.RepeatFromProperty}:COMPLETION"),
+            lateEvening);
         Assert.Equal("DUE;VALUE=DATE:20261130", Line(done.Ics, "DUE"));
     }
 

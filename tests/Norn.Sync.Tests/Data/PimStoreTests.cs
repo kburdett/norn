@@ -82,8 +82,8 @@ public sealed class PimStoreTests : PimStoreTestBase
     public void NeverOverwritesOrDeletesAnItemWithLocalChanges()
     {
         Store.ApplyPull(List.Id, [Item("a", "\"1\"", "A"), Item("b", "\"1\"", "B")], [], new CollectionSyncState("t1", null));
-        Store.SetLocalState(List.Id, "/cal/tasks/a.ics", "dirty");
-        Store.SetLocalState(List.Id, "/cal/tasks/b.ics", "dirty");
+        SetLocalState("a", "dirty");
+        SetLocalState("b", "dirty");
 
         PullApplied applied = Store.ApplyPull(List.Id, [Item("a", "\"2\"", "Server edit")], ["/cal/tasks/b.ics"], new CollectionSyncState("t2", null));
 
@@ -97,7 +97,9 @@ public sealed class PimStoreTests : PimStoreTestBase
     [Fact]
     public void StoresAnItemThatCannotBeParsedWithItsError()
     {
-        PullApplied applied = Store.ApplyPull(List.Id, [new ItemFromServer("/cal/tasks/bad.ics", "\"1\"", "not iCalendar")], [], new CollectionSyncState("t1", null));
+        PullApplied applied = Store.ApplyPull(
+            List.Id, [new ItemFromServer("/cal/tasks/bad.ics", "\"1\"", "not iCalendar")],
+            [], new CollectionSyncState("t1", null));
 
         Assert.Equal(1, applied.ParseErrors);
         Assert.Equal(1, applied.Added);
@@ -107,18 +109,27 @@ public sealed class PimStoreTests : PimStoreTestBase
     [Fact]
     public void EachPulledTaskKeepsOnlyItsOwnFields()
     {
-        string[] reminders = ["BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER;RELATED=END:-PT15M", "END:VALARM", "BEGIN:VALARM", "ACTION:AUDIO", "TRIGGER;VALUE=DATE-TIME:20261219T080000Z", "END:VALARM"];
+        string[] reminders =
+        [
+            "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER;RELATED=END:-PT15M", "END:VALARM",
+            "BEGIN:VALARM", "ACTION:AUDIO", "TRIGGER;VALUE=DATE-TIME:20261219T080000Z", "END:VALARM",
+        ];
         string full = TestIcs.Todo("full", "Full",
             ["PRIORITY:1", "CATEGORIES:Home,Errands", "LOCATION:Main St", "DUE;VALUE=DATE:20261220", "RRULE:FREQ=WEEKLY", .. reminders]);
 
         // One pull writes them all with the same statements, so nothing may be left over from the one before.
         PullApplied applied = Store.ApplyPull(List.Id,
-            [new ItemFromServer("/cal/tasks/full.ics", "\"1\"", full), new ItemFromServer("/cal/tasks/bad.ics", "\"1\"", "not iCalendar"), Item("bare", "\"1\"", "Bare")],
+            [
+                new ItemFromServer("/cal/tasks/full.ics", "\"1\"", full),
+                new ItemFromServer("/cal/tasks/bad.ics", "\"1\"", "not iCalendar"),
+                Item("bare", "\"1\"", "Bare"),
+            ],
             [], new CollectionSyncState("t1", null));
 
         Assert.Equal((3, 1), (applied.Added, applied.ParseErrors));
         StoredTask first = Store.GetTasks().Single(t => t.Uid == "full");
-        Assert.Equal((1, "Home\nErrands", "2026-12-20", "FREQ=WEEKLY", true), (first.Priority, first.Categories, first.Due, first.RecurrenceRule, first.HasLocation));
+        Assert.Equal((1, "Home\nErrands", "2026-12-20", "FREQ=WEEKLY", true),
+            (first.Priority, first.Categories, first.Due, first.RecurrenceRule, first.HasLocation));
         StoredTask last = Store.GetTasks().Single(t => t.Uid == "bare");
         Assert.Equal(("Bare", null, "", null, null, false), (last.Summary, last.Priority, last.Categories, last.Due, last.RecurrenceRule, last.HasLocation));
         Assert.Equal([("full", -900L, "DISPLAY"), ("full", null, "AUDIO")], Store.GetReminders().Select(r => (r.Uid, r.Alarm.OffsetSeconds, r.Alarm.Action)));

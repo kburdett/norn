@@ -92,9 +92,10 @@ Then:
 
 1. Branch from `main`.
 2. Make the change, with tests.
-3. Check it as CI will. Warnings are errors.
+3. Check it as CI will. Warnings are errors, and the first command lists C# lines over 160 characters: there should be none.
 
    ```sh
+   git grep -nP "(*UTF)^[^\r]{161,}" -- "*.cs"
    dotnet format Norn.slnx --verify-no-changes
    dotnet build -c Release
    dotnet test -c Release

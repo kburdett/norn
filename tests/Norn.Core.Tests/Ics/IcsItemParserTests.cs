@@ -54,7 +54,6 @@ public class IcsItemParserTests
     {
         IcsDateValue due = Task("DUE;VALUE=DATE:20261208").Due!;
         Assert.Equal("2026-12-08", due.Value);
-        Assert.True(due.IsDateOnly);
         Assert.Null(due.Utc);
     }
 
@@ -68,7 +67,6 @@ public class IcsItemParserTests
         Assert.Equal("2026-12-08T13:00:01", due.Value);
         Assert.Equal("America/New_York", due.TzId);
         Assert.Equal("2026-12-08T18:00:01Z", due.Utc);
-        Assert.False(due.IsDateOnly);
     }
 
     [Fact]
@@ -138,7 +136,8 @@ public class IcsItemParserTests
     [Fact]
     public void EventHasNoTaskFields()
     {
-        ParsedItem item = IcsItemParser.Parse(TestIcs.Calendar("BEGIN:VEVENT", "UID:e@norn.invalid", "DTSTART:20261208T090000Z", "SUMMARY:Meeting", "END:VEVENT"));
+        ParsedItem item = IcsItemParser.Parse(TestIcs.Calendar(
+            "BEGIN:VEVENT", "UID:e@norn.invalid", "DTSTART:20261208T090000Z", "SUMMARY:Meeting", "END:VEVENT"));
         Assert.Equal("VEVENT", item.Component);
         Assert.Equal("e@norn.invalid", item.Uid);
         Assert.Null(item.Task);

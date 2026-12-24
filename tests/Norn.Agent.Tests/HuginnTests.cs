@@ -266,7 +266,8 @@ public sealed class HuginnTests
         int read;
         try
         {
-            read = await pipe.ReadAsync(new byte[1], TestContext.Current.CancellationToken).AsTask().WaitAsync(s_failAfter, TestContext.Current.CancellationToken);
+            read = await pipe.ReadAsync(new byte[1], TestContext.Current.CancellationToken).AsTask()
+                .WaitAsync(s_failAfter, TestContext.Current.CancellationToken);
         }
         catch (IOException) when (!OperatingSystem.IsWindows())
         {

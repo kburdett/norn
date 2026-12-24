@@ -34,6 +34,19 @@ public sealed class PimStoreEarlyCompletionTests : PimStoreTestBase
     }
 
     [Fact]
+    public void ItsListCountsTheTasksThatNeedDoing()
+    {
+        Store.ApplyPull(List.Id, [new ItemFromServer("/cal/tasks/bad.ics", "\"1\"", "not iCalendar")], [], new CollectionSyncState("t2", null));
+        Assert.Equal(["bad.ics", "open", "s"], Store.GetTasks().Where(t => t.NeedsDoing).Select(t => t.Uid ?? "bad.ics").Order(StringComparer.Ordinal));
+
+        Assert.Equal(3, Store.GetTaskLists().Single().OpenTasks);
+
+        Store.ConfirmSeriesEnded(Task("s").ItemId, s_now);
+
+        Assert.Equal(2, Store.GetTaskLists().Single().OpenTasks);
+    }
+
+    [Fact]
     public void RepairReopensAtTheNextDateWithItsSubtasks()
     {
         Store.RepairEarlyCompletion(Task("s").ItemId, s_now);
@@ -87,7 +100,8 @@ public sealed class PimStoreEarlyCompletionTests : PimStoreTestBase
     {
         // Take the database back to schema 3, as an older Norn left it.
         Reopen("DROP TABLE conflict_copies; ALTER TABLE tasks DROP COLUMN completed_early; " +
-            "ALTER TABLE tasks DROP COLUMN geo_lat; ALTER TABLE tasks DROP COLUMN geo_lon; ALTER TABLE tasks DROP COLUMN location; DROP TABLE agent_activity_items; DROP TABLE agent_activity; DROP TABLE alarms; PRAGMA user_version = 3;");
+            "ALTER TABLE tasks DROP COLUMN geo_lat; ALTER TABLE tasks DROP COLUMN geo_lon; ALTER TABLE tasks DROP COLUMN location; "
+            + "DROP TABLE agent_activity_items; DROP TABLE agent_activity; DROP TABLE alarms; PRAGMA user_version = 3;");
         Assert.Equal(PimStore.LatestSchemaVersion, Store.SchemaVersion);
         Assert.Equal(3, Store.UpgradedFrom);
         Assert.True(Task("s").SeriesCompletedEarly);
@@ -97,7 +111,7 @@ public sealed class PimStoreEarlyCompletionTests : PimStoreTestBase
     [Fact]
     public void TheParserFlagsTheSameWay()
     {
-        Assert.True(TaskEdits.IsSeriesCompletedEarly(Raw("s")));
-        Assert.False(TaskEdits.IsSeriesCompletedEarly(Raw("f")));
+        Assert.True(IcsItemParser.Parse(Raw("s")).Task!.SeriesCompletedEarly);
+        Assert.False(IcsItemParser.Parse(Raw("f")).Task!.SeriesCompletedEarly);
     }
 }

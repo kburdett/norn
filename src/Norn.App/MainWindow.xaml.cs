@@ -158,19 +158,11 @@ public sealed partial class MainWindow : Window
             await Task.Delay(500, cancellationToken);
 
         StackPanel tasks = new() { Spacing = 4 };
-        foreach (string line in request.Tasks) tasks.Children.Add(new TextBlock { Text = line, TextWrapping = TextWrapping.Wrap });
+        foreach (string line in request.Tasks) tasks.Children.Add(ConfirmDialog.Text(line));
         StackPanel content = new() { Spacing = 12 };
-        content.Children.Add(new TextBlock { Text = request.Message, TextWrapping = TextWrapping.Wrap });
+        content.Children.Add(ConfirmDialog.Text(request.Message));
         content.Children.Add(new ScrollViewer { Content = tasks, MaxHeight = 280 });
-        ContentDialog dialog = new()
-        {
-            XamlRoot = Content.XamlRoot,
-            Title = request.Title,
-            Content = content,
-            PrimaryButtonText = request.Action,
-            CloseButtonText = "Don't allow",
-            DefaultButton = ContentDialogButton.Close,
-        };
+        ContentDialog dialog = ConfirmDialog.Create(Content.XamlRoot, request.Title, content, request.Action, cancel: "Don't allow");
         _askingForAgent = true;
         try
         {
@@ -271,17 +263,9 @@ public sealed partial class MainWindow : Window
     private async Task ConfirmAndDeleteAsync(long itemId, string title)
     {
         int subtasks = ViewModel.CountSubtasks(itemId);
-        ContentDialog dialog = new()
-        {
-            XamlRoot = Content.XamlRoot,
-            Title = "Delete this task?",
-            Content = $"“{title}” will be deleted here and on the server"
-                + (subtasks == 0 ? "." : subtasks == 1 ? ", with its subtask." : $", with its {subtasks} subtasks."),
-            PrimaryButtonText = "Delete",
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Close,
-        };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary) await ViewModel.DeleteTaskAsync(itemId, title);
+        string message = $"“{title}” will be deleted here and on the server"
+            + (subtasks == 0 ? "." : subtasks == 1 ? ", with its subtask." : $", with its {subtasks} subtasks.");
+        if (await ConfirmDialog.AskAsync(Content.XamlRoot, "Delete this task?", message, "Delete")) await ViewModel.DeleteTaskAsync(itemId, title);
     }
 
     /// <summary>
@@ -352,17 +336,9 @@ public sealed partial class MainWindow : Window
     /// <summary>Asks first, with the count: the deletes reach the server (undo puts them back).</summary>
     private async Task ConfirmAndDeleteCompletedAsync(CompletedHeaderRow header)
     {
-        ContentDialog dialog = new()
-        {
-            XamlRoot = Content.XamlRoot,
-            Title = "Delete completed tasks?",
-            Content = Phrases.Count(header.Deletable, "completed task")
-                + $" in “{ViewModel.Heading}” will be deleted here and on the server. Open tasks aren't touched.",
-            PrimaryButtonText = "Delete",
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Close,
-        };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        string message = Phrases.Count(header.Deletable, "completed task")
+            + $" in “{ViewModel.Heading}” will be deleted here and on the server. Open tasks aren't touched.";
+        if (!await ConfirmDialog.AskAsync(Content.XamlRoot, "Delete completed tasks?", message, "Delete")) return;
         await ViewModel.DeleteCompletedAsync();
         TaskList.Focus(FocusState.Keyboard);
     }

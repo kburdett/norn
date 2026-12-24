@@ -210,7 +210,7 @@ internal static class Migrations
         );
         """,
 
-        // 9: no new columns. PimStore re-parses the tasks whose dates it couldn't fully read before:
+        // 9: no new columns. Migrator re-parses the tasks whose dates it couldn't fully read before:
         // due dates given as a DURATION, and times in a zone only the item defines.
         "",
     ];

@@ -100,7 +100,8 @@ public sealed partial class UpdateViewModel : ObservableObject, IDisposable
     // ---- Updating ----
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StatusTitle), nameof(StatusDetail), nameof(IsBusy), nameof(HasUpdate), nameof(CanInstall), nameof(MustDownloadByHand), nameof(IsDownloading))]
+    [NotifyPropertyChangedFor(nameof(StatusTitle), nameof(StatusDetail), nameof(IsBusy),
+        nameof(HasUpdate), nameof(CanInstall), nameof(MustDownloadByHand), nameof(IsDownloading))]
     [NotifyCanExecuteChangedFor(nameof(CheckCommand), nameof(InstallCommand))]
     public partial UpdateStage Stage { get; private set; }
 

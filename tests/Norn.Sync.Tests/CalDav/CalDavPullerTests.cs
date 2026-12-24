@@ -1,3 +1,4 @@
+using Norn.Core.Ics;
 using Norn.Data;
 using Norn.Sync.CalDav;
 
@@ -28,7 +29,8 @@ public sealed class CalDavPullerTests : IDisposable
 
     private StoredCalendar List => _store.GetCollection(_accountId, FakeCalendar.Path)!;
 
-    private Task<PullReport> Pull() => CalDavPuller.PullAsync(_client, new StoreWriter(_store), List, FakeCalendar.Url, cancellationToken: TestContext.Current.CancellationToken);
+    private Task<PullReport> Pull() =>
+        CalDavPuller.PullAsync(_client, new StoreWriter(_store), List, FakeCalendar.Url, cancellationToken: TestContext.Current.CancellationToken);
 
     private IEnumerable<string?> Summaries => _store.GetTasks().Select(t => t.Summary).Order();
 
@@ -165,7 +167,8 @@ public sealed class CalDavPullerTests : IDisposable
 
         await Pull();
 
-        Assert.Equal([$"multiget {CalDavCalendarSync.MultigetBatchSize}", "multiget 5"], _server.Requests.Where(r => r.StartsWith("multiget", StringComparison.Ordinal)));
+        Assert.Equal([$"multiget {CalDavCalendarSync.MultigetBatchSize}", "multiget 5"],
+            _server.Requests.Where(r => r.StartsWith("multiget", StringComparison.Ordinal)));
         Assert.Equal(CalDavCalendarSync.MultigetBatchSize + 5, _store.GetTasks().Count);
     }
 
@@ -186,7 +189,8 @@ public sealed class CalDavPullerTests : IDisposable
     {
         _server.Put("a", "A");
         await Pull();
-        _store.SetLocalState(List.Id, FakeCalendar.Href("a"), "dirty");
+        StoredItem item = _store.FindItemsByUid("a").Single();
+        _store.RecordLocalEdit(item.Id, TaskEdits.SetPriority(item.RawIcs, 1, DateTimeOffset.UtcNow));
 
         _server.Put("a", "Server edit");
         PullReport report = await Pull();

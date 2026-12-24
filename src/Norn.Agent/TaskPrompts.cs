@@ -39,7 +39,9 @@ internal sealed class TaskPrompts(HuginnStore store, TaskTools tools, TimeProvid
         {
             if (string.IsNullOrWhiteSpace(list)) return ((string?)null, (TaskResults?)null, TaskTools.Lists(s));
             long id = TaskTools.ResolveList(s, list);
-            return (s.GetTaskLists().First(l => l.Id == id).Name, tools.Search(s, null, id.ToString(CultureInfo.InvariantCulture), null, null, false, MaxTasks), TaskTools.Lists(s));
+            return (s.GetTaskLists().First(l => l.Id == id).Name,
+                tools.Search(s, null, id.ToString(CultureInfo.InvariantCulture), null, null, false, MaxTasks),
+                TaskTools.Lists(s));
         });
         StringBuilder ask = new($"Help me break down a project into tasks. Today is {Today()}. The project: {project.Trim()}\n\n");
         ask.Append("First, if the goal, the deadline or what's already done isn't clear, ask me, a few questions at most. "
@@ -81,7 +83,9 @@ internal sealed class TaskPrompts(HuginnStore store, TaskTools tools, TimeProvid
         (string name, TaskResults tasks, TaskListInfo[] lists) = store.Read("triage_list", s =>
         {
             long id = TaskTools.ResolveList(s, list);
-            return (s.GetTaskLists().First(l => l.Id == id).Name, tools.Search(s, null, id.ToString(CultureInfo.InvariantCulture), null, null, false, MaxTasks), TaskTools.Lists(s));
+            return (s.GetTaskLists().First(l => l.Id == id).Name,
+                tools.Search(s, null, id.ToString(CultureInfo.InvariantCulture), null, null, false, MaxTasks),
+                TaskTools.Lists(s));
         });
         StringBuilder ask = new($"Help me triage my “{name}” list. Today is {Today()}. For each open task, suggest what to do with it: "
             + "give it a due date or a priority, add categories, move it to a better list, or delete it if it's no longer needed. "

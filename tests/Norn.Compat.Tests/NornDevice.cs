@@ -74,7 +74,8 @@ internal sealed class NornDevice : IAsyncDisposable
     }
 
     public StoredCalendar List(string path) =>
-        Store.GetCalendars(_account.Id).Single(c => c.Href.EndsWith("/" + path.TrimEnd('/')[(path.TrimEnd('/').LastIndexOf('/') + 1)..] + "/", StringComparison.Ordinal));
+        Store.GetCalendars(_account.Id).Single(
+            c => c.Href.EndsWith("/" + path.TrimEnd('/')[(path.TrimEnd('/').LastIndexOf('/') + 1)..] + "/", StringComparison.Ordinal));
 
     public IReadOnlyList<StoredTask> Tasks(string listPath) => Store.GetTasks(List(listPath).Id);
 

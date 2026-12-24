@@ -1,6 +1,6 @@
 namespace Norn.Core.Tasks;
 
-/// <summary>The built-in lists across all accounts (design: "UI and UX", Shell). Sidebar order.</summary>
+/// <summary>The built-in lists across all accounts (design: "UI and UX"), in the sidebar's order.</summary>
 public enum SmartList
 {
     /// <summary>Open tasks due today or earlier, overdue first.</summary>

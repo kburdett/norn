@@ -49,9 +49,13 @@ public sealed partial class MainViewModel
                     _deletableCompleted = split.Deletable;
                     int removed = split.Deletable.Sum(t => 1 + _shown.SubtaskCounts.GetValueOrDefault(t.ItemId));
                     rows.Add(new CompletedHeaderRow(split.Completed.Count(r => r.Depth == 0), removed, expanded, list is { IsReadOnly: false }));
-                    if (expanded) foreach ((StoredTask task, int depth) in split.Completed) rows.Add(new TaskRowViewModel(task, depth, now, _clock.LocalTimeZone, culture));
+                    if (expanded)
+                    {
+                        foreach ((StoredTask task, int depth) in split.Completed)
+                            rows.Add(new TaskRowViewModel(task, depth, now, _clock.LocalTimeZone, culture));
+                    }
                 }
-                int openCount = tasks.Count(t => t.IsOpen);
+                int openCount = tasks.Count(t => t.NeedsDoing);
                 Heading = list?.Name ?? "Tasks";
                 Subheading = $"{openCount} open" + (tasks.Count > openCount ? $", {tasks.Count - openCount} completed" : "")
                     + (list is null ? "" : $" · {list.AccountName}") + (list is { IsReadOnly: true } ? " · read-only" : "");

@@ -47,6 +47,11 @@ jobs:
         if: matrix.os == 'windows-latest'
         run: dotnet format ${{ matrix.solution }} --verify-no-changes --no-restore
 
+      - name: Check line length
+        # At most 160 characters (.editorconfig). It lists any line that's longer.
+        if: matrix.os == 'ubuntu-latest'
+        run: "! git grep -nP '(*UTF)^[^\\r]{161,}' -- '*.cs'"
+
       - name: Build
         # Directory.Build.props: analyzers, code style in build and warnings as errors.
         run: dotnet build ${{ matrix.solution }} --no-restore -c Release

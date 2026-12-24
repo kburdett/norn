@@ -12,7 +12,8 @@ public class CalDavDiscoveryTests
     // non-calendar collections it lists in the calendar home.
     private const string PrincipalResponse = """
         <?xml version="1.0"?>
-        <d:multistatus xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns" xmlns:cal="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
+        <d:multistatus xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns" xmlns:cal="urn:ietf:params:xml:ns:caldav"
+            xmlns:cs="http://calendarserver.org/ns/" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
          <d:response>
           <d:href>/remote.php/dav/</d:href>
           <d:propstat>
@@ -38,7 +39,8 @@ public class CalDavDiscoveryTests
 
     private const string CalendarsResponse = """
         <?xml version="1.0"?>
-        <d:multistatus xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/" xmlns:x1="http://apple.com/ns/ical/" xmlns:nc="http://nextcloud.org/ns">
+        <d:multistatus xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/"
+            xmlns:x1="http://apple.com/ns/ical/" xmlns:nc="http://nextcloud.org/ns">
          <d:response>
           <d:href>/remote.php/dav/calendars/norn/</d:href>
           <d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>

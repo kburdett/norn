@@ -357,7 +357,9 @@ public sealed partial class Sidebar : UserControl
         bool selected = _selected is TaskView.Category;
         if (VisualTree.FindNamed(entry, "SelectionIndicator") is { } bar) bar.Opacity = selected ? 1 : 0;
         entry.Background = selected ? (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"] : new SolidColorBrush(Colors.Transparent);
-        AutomationProperties.SetName(entry, _selected is TaskView.Category(var name) ? $"Categories, {name} selected (opens the sidebar)" : "Categories (opens the sidebar)");
+        AutomationProperties.SetName(entry,
+            _selected is TaskView.Category(var name) ? $"Categories, {name} selected (opens the sidebar)"
+            : "Categories (opens the sidebar)");
     }
 
     /// <summary>Selects the entry for <paramref name="view"/>, if it has one, without showing it again; null selects none.</summary>

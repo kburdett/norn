@@ -64,7 +64,8 @@ internal static partial class LogMessages
     [LoggerMessage(Level = LogLevel.Information, Message = "Showing {Count} reminder(s){Grouped}")]
     public static partial void ShowingReminders(this ILogger logger, int count, string grouped);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Updated account {Account} (user name changed: {UserNameChanged}, password changed: {PasswordChanged})")]
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Updated account {Account} (user name changed: {UserNameChanged}, password changed: {PasswordChanged})")]
     public static partial void AccountUpdated(this ILogger logger, long account, bool userNameChanged, bool passwordChanged);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Rebuilding account {Account} from the server")]

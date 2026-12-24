@@ -242,15 +242,19 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         StringBuilder report = new();
         report.AppendLine(CultureInfo.InvariantCulture, $"Norn {typeof(SettingsViewModel).Assembly.GetName().Version}");
-        report.AppendLine(CultureInfo.InvariantCulture, $".NET {Environment.Version}, {RuntimeInformation.OSDescription}, {RuntimeInformation.ProcessArchitecture}");
-        report.AppendLine(CultureInfo.InvariantCulture, $"Database schema {_store.SchemaVersion}; logs in {AppPaths.LogFolder}; verbose logging {(AppLog.Verbose ? "on" : "off")}");
+        report.AppendLine(CultureInfo.InvariantCulture,
+            $".NET {Environment.Version}, {RuntimeInformation.OSDescription}, {RuntimeInformation.ProcessArchitecture}");
+        report.AppendLine(CultureInfo.InvariantCulture,
+            $"Database schema {_store.SchemaVersion}; logs in {AppPaths.LogFolder}; verbose logging {(AppLog.Verbose ? "on" : "off")}");
         report.AppendLine(CultureInfo.InvariantCulture, $"Sync every {(AppPaths.IntervalOverride?.ToString() ?? $"{_settings.SyncIntervalMinutes} min")}");
-        report.AppendLine(CultureInfo.InvariantCulture, $"AI agent access {(_huginn.IsRunning ? "on" : "off")}; norn-mcp {(File.Exists(McpCommand) ? "present" : "missing")}");
+        report.AppendLine(CultureInfo.InvariantCulture,
+            $"AI agent access {(_huginn.IsRunning ? "on" : "off")}; norn-mcp {(File.Exists(McpCommand) ? "present" : "missing")}");
         report.AppendLine();
         foreach (AccountRowViewModel account in Accounts)
             report.AppendLine(CultureInfo.InvariantCulture, $"Account {account.Id} on {account.Server}: {account.Summary}");
         IReadOnlyList<OutboxSummary> outbox = _store.GetOutbox();
-        string byKind = outbox.Count == 0 ? "" : $" ({string.Join(", ", outbox.GroupBy(o => o.Operation, StringComparer.Ordinal).Select(g => $"{g.Count()} {g.Key}"))})";
+        IEnumerable<string> kinds = outbox.GroupBy(o => o.Operation, StringComparer.Ordinal).Select(g => $"{g.Count()} {g.Key}");
+        string byKind = outbox.Count == 0 ? "" : $" ({string.Join(", ", kinds)})";
         report.AppendLine(CultureInfo.InvariantCulture, $"Pending changes: {outbox.Count}{byKind}");
         report.AppendLine(CultureInfo.InvariantCulture, $"Conflicts: {outbox.Count(o => o.LocalState == LocalStates.Conflict)}");
         foreach (OutboxSummary failing in outbox.Where(o => o.LastError is not null))

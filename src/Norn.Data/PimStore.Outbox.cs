@@ -243,7 +243,12 @@ public sealed partial class PimStore
                 parseError = ex.Message;
             }
         }
-        return new TaskDetail(itemId, fields, reader.GetString(4), reader.GetInt64(3) != 0, reader.GetString(1), parseError) { RawIcs = reader.GetString(0), CalendarId = reader.GetInt64(5), AccountId = reader.GetInt64(6) };
+        return new TaskDetail(itemId, fields, reader.GetString(4), reader.GetInt64(3) != 0, reader.GetString(1), parseError)
+        {
+            RawIcs = reader.GetString(0),
+            CalendarId = reader.GetInt64(5),
+            AccountId = reader.GetInt64(6),
+        };
     }
 
     /// <summary>
@@ -298,7 +303,7 @@ public sealed partial class PimStore
                 WHERE i.collection_id = $collection AND sub.depth < 50)
             SELECT sub.item_id FROM sub JOIN tasks t ON t.item_id = sub.item_id JOIN items i ON i.id = sub.item_id
             WHERE i.local_state <> 'deleted' {(includeConflicts ? "" : "AND i.local_state <> 'conflict'")}
-              {(completedOnly ? "AND t.status IN ('COMPLETED', 'CANCELLED')" : "")}
+              {(completedOnly ? $"AND NOT {IsOpen}" : "")}
             ORDER BY sub.depth
             """, ("$collection", calendarId), ("$uid", uid));
         using SqliteDataReader reader = command.ExecuteReader();

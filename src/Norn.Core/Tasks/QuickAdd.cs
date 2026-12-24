@@ -26,7 +26,7 @@ public sealed record QuickAddResult(
 
 /// <summary>
 /// A reminder typed in quick add, worked out against the task's dates when it's added
-/// (<see cref="Ics.TaskEdits.NewTask(string, QuickAddResult, string, DateTimeOffset)"/>), since
+/// (<see cref="Ics.TaskEdits.NewTask(string, QuickAddResult, string, DateTimeOffset, string?)"/>), since
 /// the view can still give it a due date (Today).
 /// </summary>
 /// <param name="OffsetSeconds"><c>!</c> (0) or <c>!30m</c> (-1800): relative to the due date, or the start date if there's no due date.</param>
@@ -166,7 +166,10 @@ public static class QuickAdd
         return TryTime([new Token(rest, Literal: false)], 0, out _) is { } at ? new QuickReminder(null, at) : null;
     }
 
-    /// <summary>The preview under the box: "Due Fri, Dec 4, 5:00 PM · Every week · %Errands · High priority". The list isn't included: the app shows where the task goes ("→ Inbox") whether or not #List named it.</summary>
+    /// <summary>
+    /// The preview under the box: "Due Fri, Dec 4, 5:00 PM · Every week · %Errands · High priority". The
+    /// list isn't included: the app shows where the task goes ("→ Inbox") whether or not #List named it.
+    /// </summary>
     public static string Describe(QuickAddResult result, DateOnly today, CultureInfo culture)
     {
         ArgumentNullException.ThrowIfNull(result);
@@ -183,7 +186,8 @@ public static class QuickAdd
         {
             if (reminder.At is { } at) parts.Add("Reminder at " + at.ToString("t", culture));
             else if (anchor is null) parts.Add("Reminder needs a date");
-            else parts.Add("Reminder " + (reminder.OffsetSeconds is null or 0 ? $"at {anchor} time" : ReminderText.Relative(reminder.OffsetSeconds.Value, anchor)));
+            else if (reminder.OffsetSeconds is null or 0) parts.Add($"Reminder at {anchor} time");
+            else parts.Add("Reminder " + ReminderText.Relative(reminder.OffsetSeconds.Value, anchor));
         }
         return string.Join(" · ", parts);
     }

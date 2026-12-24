@@ -49,7 +49,10 @@ public static class Reminders
         }
     }
 
-    /// <summary>A stored start or due value as an instant: the same moment as shown, with a date-only value at <see cref="DateOnlyTime"/> in <paramref name="zone"/>.</summary>
+    /// <summary>
+    /// A stored start or due value as an instant: the same moment as shown, with a date-only value at
+    /// <see cref="DateOnlyTime"/> in <paramref name="zone"/>.
+    /// </summary>
     internal static DateTimeOffset? Instant(string? value, string? utc, TimeZoneInfo zone)
     {
         if (TaskMoment.Parse(value, utc, zone) is not { } moment) return null;

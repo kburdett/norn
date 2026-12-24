@@ -44,7 +44,9 @@ public sealed partial class RepeatEditorViewModel : ObservableObject
     /// <param name="unreadable">The task has a rule the editor can't show; saving replaces it.</param>
     /// <param name="date">The task's due date, or else its start date.</param>
     /// <param name="weekStartsOn">The first day of the week, as Windows is set.</param>
-    public RepeatEditorViewModel(RepeatRule? rule, bool afterCompletion, bool unreadable, DateOnly? date, DateOnly today, DayOfWeek weekStartsOn, CultureInfo culture)
+    public RepeatEditorViewModel(
+        RepeatRule? rule, bool afterCompletion, bool unreadable, DateOnly? date, DateOnly today,
+        DayOfWeek weekStartsOn, CultureInfo culture)
     {
         ArgumentNullException.ThrowIfNull(culture);
         _culture = culture;

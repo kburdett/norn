@@ -57,7 +57,8 @@ public sealed class TaskToolsTests : IAsyncLifetime
     [Fact]
     public async Task DescribesEachTaskInLocalTime()
     {
-        Dictionary<string, JsonElement> tasks = (await _session.ResultAsync("search_tasks")).GetProperty("tasks").EnumerateArray().ToDictionary(t => t.GetProperty("uid").GetString()!);
+        Dictionary<string, JsonElement> tasks = (await _session.ResultAsync("search_tasks"))
+            .GetProperty("tasks").EnumerateArray().ToDictionary(t => t.GetProperty("uid").GetString()!);
 
         JsonElement ship = tasks["ship"];
         Assert.Equal("Ship the release", ship.GetProperty("title").GetString());
@@ -126,7 +127,8 @@ public sealed class TaskToolsTests : IAsyncLifetime
         string unknown = await _session.ErrorAsync("search_tasks", """{"list":"Groceries"}""");
         Assert.Contains("There's no list called \"Groceries\". The lists are: Personal, Work.", unknown, StringComparison.Ordinal);
 
-        Assert.Contains("Use today, upcoming, overdue, started or all.", await _session.ErrorAsync("search_tasks", """{"view":"tomorrow"}"""), StringComparison.Ordinal);
+        Assert.Contains("Use today, upcoming, overdue, started or all.",
+            await _session.ErrorAsync("search_tasks", """{"view":"tomorrow"}"""), StringComparison.Ordinal);
         Assert.Contains("isn't a view", await _session.ErrorAsync("search_tasks", """{"view":"1"}"""), StringComparison.Ordinal);
         Assert.Contains("limit must be from 1 to 200", await _session.ErrorAsync("search_tasks", """{"limit":0}"""), StringComparison.Ordinal);
         Assert.Contains("no task with uid \"nope\"", await _session.ErrorAsync("get_task", """{"uid":"nope"}"""), StringComparison.Ordinal);

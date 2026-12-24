@@ -86,7 +86,8 @@ public sealed class SettingsTests : AppTestBase
         long id = AddTask(Inbox, "Report");
         Store.EditTask(id, raw => TaskEdits.Rename(raw, "Report v2", Clock.GetUtcNow()));
         AccountRowViewModel row = Assert.Single(Page(Settings).Accounts);
-        Assert.Equal(("norn@cloud.example.com", "cloud.example.com", "https://cloud.example.com/", "norn"), (row.Name, row.Server, row.ServerUrl, row.UserName));
+        Assert.Equal(("norn@cloud.example.com", "cloud.example.com", "https://cloud.example.com/", "norn"),
+            (row.Name, row.Server, row.ServerUrl, row.UserName));
         Assert.Equal("2 lists · 1 change not synced", row.Summary);
         Assert.Equal(("Edit norn@cloud.example.com", "Remove norn@cloud.example.com", "Rebuild norn@cloud.example.com from server"),
             (row.EditName, row.RemoveName, row.RebuildName));
@@ -109,7 +110,11 @@ public sealed class SettingsTests : AppTestBase
 
         Assert.Equal((true, "Changes waiting to sync (3)"), (page.HasOutbox, page.OutboxTitle));
         Assert.Equal(
-            [("update · Inbox", "Waiting for the next sync"), ("update · Inbox · 1 failed attempt(s)", "The server is busy."), ("update · Work · conflict", "It was deleted on the server.")],
+            [
+                ("update · Inbox", "Waiting for the next sync"),
+                ("update · Inbox · 1 failed attempt(s)", "The server is busy."),
+                ("update · Work · conflict", "It was deleted on the server."),
+            ],
             page.Outbox.Select(o => (o.Text, o.Detail)));
     }
 

@@ -32,7 +32,7 @@ public partial class CorpusRoundFiveTests
 
         Assert.Equal(CompletionOutcome.Advanced, done.Outcome);
         Assert.Equal(IcsItemParser.Parse(s_after["q"]).Task!.Due, IcsItemParser.Parse(done.Ics).Task!.Due);
-        Assert.False(TaskEdits.IsSeriesCompletedEarly(s_after["q"]));
+        Assert.False(IcsItemParser.Parse(s_after["q"]).Task!.SeriesCompletedEarly);
     }
 
     [Theory]
@@ -50,7 +50,7 @@ public partial class CorpusRoundFiveTests
     [Fact]
     public void UntickingInTasksOrgReopensTheSameOccurrenceAndClearsTheFlag()
     {
-        Assert.True(TaskEdits.IsSeriesCompletedEarly(s_before["s"]));
+        Assert.True(IcsItemParser.Parse(s_before["s"]).Task!.SeriesCompletedEarly);
 
         TaskFields task = IcsItemParser.Parse(s_after["s"]).Task!;
         Assert.Equal("NEEDS-ACTION", task.Status);
@@ -62,7 +62,7 @@ public partial class CorpusRoundFiveTests
     [Fact]
     public void TasksOrgDropsNornsEndedRuleWhenItRewritesTheTaskWhichStaysUnflagged()
     {
-        Assert.False(TaskEdits.IsSeriesCompletedEarly(s_before["t"]));
+        Assert.False(IcsItemParser.Parse(s_before["t"]).Task!.SeriesCompletedEarly);
 
         TaskFields task = IcsItemParser.Parse(s_after["t"]).Task!;
         Assert.Equal("COMPLETED", task.Status);

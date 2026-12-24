@@ -11,7 +11,7 @@ public sealed partial class PimStore
     /// its statements once, however many tasks it writes, and compiling is most of the work: use
     /// one writer for many tasks.
     /// </summary>
-    private sealed class TaskWriter(SqliteConnection connection, SqliteTransaction transaction) : IDisposable
+    internal sealed class TaskWriter(SqliteConnection connection, SqliteTransaction transaction) : IDisposable
     {
         private readonly SqliteCommand _deleteTask = Command(connection, transaction, "DELETE FROM tasks WHERE item_id = $id");
 

@@ -87,7 +87,8 @@ public sealed class RepeatEditorTests : AppTestBase
 
             Assert.Equal("Every 3 days after completion", main.Detail!.RepeatText);
             Assert.True(main.Detail.HasDueDate);
-            Assert.Equal(("FREQ=DAILY;INTERVAL=3", "2026-12-02", "2026-12-02"), (Stored("Water plants").RecurrenceRule, Stored("Water plants").Due, Stored("Water plants").Start));
+            Assert.Equal(("FREQ=DAILY;INTERVAL=3", "2026-12-02", "2026-12-02"),
+                (Stored("Water plants").RecurrenceRule, Stored("Water plants").Due, Stored("Water plants").Start));
             Assert.True(Edit(main).AfterCompletion);
 
             await main.UndoAsync();

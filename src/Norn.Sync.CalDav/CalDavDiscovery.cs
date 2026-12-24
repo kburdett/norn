@@ -66,7 +66,7 @@ public static class CalDavDiscovery
             DavResult result = await client.PropfindAsync(candidate, depth: 0, s_principalQuery, cancellationToken).ConfigureAwait(false);
             if (result.StatusCode == HttpStatusCode.Unauthorized)
             {
-                if (result.SentCredentials) throw AuthenticationFailed(client, result.StatusCode);
+                if (result.SentCredentials) throw result.LoginFailed();
                 tried.Add($"{client.Redacted(candidate)}: redirected to another server ({CalDavClient.Origin(result.Url)}), which asked to log in. "
                     + "Norn only sends your password to the server you entered; if that server is right, enter it as the server URL.");
                 continue;
@@ -101,8 +101,7 @@ public static class CalDavDiscovery
     private static async Task<Uri> FindCalendarHomeAsync(CalDavClient client, Uri principal, CancellationToken cancellationToken)
     {
         DavResult result = await client.PropfindAsync(principal, depth: 0, s_homeQuery, cancellationToken).ConfigureAwait(false);
-        EnsureMultiStatus(client, result, "reading the calendar home");
-        return result.ParseMultiStatus().Responses
+        return result.ReadMultiStatus("reading the calendar home").Responses
             .Select(r => DavXml.HrefIn(r[DavNames.CalendarHomeSet], result.Url))
             .FirstOrDefault(u => u is not null)
             ?? throw new CalDavException($"The server didn't say where the calendars are (no calendar-home-set on {client.Redacted(principal)}).");
@@ -118,9 +117,7 @@ public static class CalDavDiscovery
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(home);
         DavResult result = await client.PropfindAsync(home, depth: 1, s_calendarsQuery, cancellationToken).ConfigureAwait(false);
-        EnsureMultiStatus(client, result, "listing calendars");
-
-        return result.ParseMultiStatus().Responses
+        return result.ReadMultiStatus("listing calendars").Responses
             .Where(r => r[DavNames.ResourceType]?.Element(DavNames.Calendar) is not null)
             .Select(ToCalendar)
             .OrderBy(c => c.DisplayName ?? c.Url.AbsolutePath, StringComparer.CurrentCultureIgnoreCase)
@@ -157,18 +154,6 @@ public static class CalDavDiscovery
             .SelectMany(p => p.Elements())
             .Any(p => writePrivileges.Contains(p.Name));
     }
-
-    private static void EnsureMultiStatus(CalDavClient client, DavResult result, string action)
-    {
-        if (result.StatusCode == HttpStatusCode.Unauthorized && result.SentCredentials)
-            throw AuthenticationFailed(client, result.StatusCode);
-        if (result.StatusCode != HttpStatusCode.MultiStatus)
-            throw result.UnexpectedStatus(action);
-    }
-
-    private static CalDavException AuthenticationFailed(CalDavClient client, HttpStatusCode status) =>
-        new($"Login failed at {CalDavClient.Origin(client.ServerUrl)}. "
-            + "Check the user name and password. For Nextcloud with two-factor login, use an app password.", status);
 
     private static string? NonEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

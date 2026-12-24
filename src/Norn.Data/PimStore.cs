@@ -111,7 +111,8 @@ public sealed record StoredTask(
     public TaskMoment? StartAt(TimeZoneInfo zone) => TaskMoment.Parse(Start, StartUtc, zone);
 }
 
-/// <summary>A task list for the sidebar: its account, name, color and open-task count.</summary>
+/// <summary>A task list for the sidebar: its account, name and color.</summary>
+/// <param name="OpenTasks">How many of its tasks need doing (<see cref="StoredTask.NeedsDoing"/>).</param>
 public sealed record TaskListSummary(long Id, long AccountId, string AccountName, string Name, string? Color, bool IsReadOnly, int OpenTasks);
 
 /// <summary>What <see cref="PimStore.ApplyPull"/> did.</summary>
@@ -161,7 +162,7 @@ public sealed partial class PimStore : IDisposable
         {
             connection.Open();
             Execute(connection, "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
-            int? upgradedFrom = Migrate(connection);
+            int? upgradedFrom = Migrator.Run(connection);
             return new PimStore(connection, clock ?? TimeProvider.System, upgradedFrom);
         }
         catch
@@ -378,15 +379,6 @@ public sealed partial class PimStore : IDisposable
         command.ExecuteNonQuery();
     }
 
-    /// <summary>Puts an item in a state directly, without the change that leads to it. For tests.</summary>
-    internal void SetLocalState(long collectionId, string href, string localState)
-    {
-        using SqliteCommand command = Command(
-            "UPDATE items SET local_state = $state WHERE collection_id = $collection AND href = $href",
-            ("$state", localState), ("$collection", collectionId), ("$href", href));
-        if (command.ExecuteNonQuery() != 1) throw new InvalidOperationException($"No item {href} in collection {collectionId}.");
-    }
-
     /// <summary>Adds a sync of one list to the history, which keeps the last <see cref="SyncLogKept"/>.</summary>
     public void LogSync(long? collectionId, DateTimeOffset started, string result, string? detail)
     {
@@ -401,13 +393,16 @@ public sealed partial class PimStore : IDisposable
         transaction.Commit();
     }
 
-    /// <summary>Every list that holds tasks, grouped by account, with how many tasks are open.</summary>
+    /// <summary>
+    /// Every list that holds tasks, grouped by account, with how many of its tasks need doing
+    /// (<see cref="StoredTask.NeedsDoing"/>, as the smart lists count them).
+    /// </summary>
     public IReadOnlyList<TaskListSummary> GetTaskLists()
     {
-        using SqliteCommand command = Command("""
+        using SqliteCommand command = Command($"""
             SELECT c.id, a.id, a.display_name, COALESCE(c.display_name, c.href), c.color, c.read_only,
-                   (SELECT COUNT(*) FROM items i JOIN tasks t ON t.item_id = i.id
-                    WHERE i.collection_id = c.id AND i.local_state <> 'deleted' AND COALESCE(t.status, '') NOT IN ('COMPLETED', 'CANCELLED'))
+                   (SELECT COUNT(*) FROM items i LEFT JOIN tasks t ON t.item_id = i.id
+                    WHERE i.collection_id = c.id AND {IsListed} AND {NeedsDoing})
             FROM collections c JOIN accounts a ON a.id = c.account_id
             WHERE c.supports_vtodo = 1
             ORDER BY a.display_name, COALESCE(c.display_name, c.href) COLLATE NOCASE
@@ -434,7 +429,7 @@ public sealed partial class PimStore : IDisposable
             FROM items i
             JOIN collections c ON c.id = i.collection_id
             LEFT JOIN tasks t ON t.item_id = i.id
-            WHERE (i.component = 'VTODO' OR i.parse_error IS NOT NULL) AND i.local_state <> 'deleted'
+            WHERE {IsListed}
               AND ($calendar IS NULL OR i.collection_id = $calendar)
             ORDER BY 1, t.status = 'COMPLETED', t.summary
             """, ("$calendar", calendarId));
@@ -459,7 +454,7 @@ public sealed partial class PimStore : IDisposable
 
     /// <summary>
     /// Tasks whose title, description or categories contain every word of <paramref name="query"/>,
-    /// as a word or the start of one, ignoring case and accents (FTS5; design: "Full-text search").
+    /// as a word or the start of one, ignoring case and accents (FTS5; design: "Data model and local storage").
     /// Best matches first, title matches weighing most.
     /// </summary>
     public IReadOnlyList<StoredTask> SearchTasks(string query, int limit = 200)
@@ -493,6 +488,17 @@ public sealed partial class PimStore : IDisposable
             .ToList();
         return words.Count == 0 ? null : string.Join(' ', words);
     }
+
+    // Conditions for SQL over items (i) and tasks (t, which has no row for a task Norn couldn't read).
+
+    /// <summary><see cref="GetTasks"/> returns the item: a task, or one Norn couldn't read, that isn't deleted.</summary>
+    private const string IsListed = "((i.component = 'VTODO' OR i.parse_error IS NOT NULL) AND i.local_state <> 'deleted')";
+
+    /// <summary><see cref="StoredTask.IsOpen"/>.</summary>
+    private const string IsOpen = $"(COALESCE(t.status, '') NOT IN ('{TodoStatus.Completed}', '{TodoStatus.Cancelled}'))";
+
+    /// <summary><see cref="StoredTask.NeedsDoing"/>.</summary>
+    private const string NeedsDoing = $"({IsOpen} OR t.completed_early = 1)";
 
     private const string TaskColumns = """
         SELECT COALESCE(c.display_name, c.href), t.summary, t.status, t.priority, t.due, t.dtstart, t.rrule,
@@ -548,139 +554,6 @@ public sealed partial class PimStore : IDisposable
     {
         using TaskWriter writer = new(_connection, transaction.Sqlite);
         writer.Write(itemId, task);
-    }
-
-    /// <returns>The version it started from, or null if there was nothing to do.</returns>
-    private static int? Migrate(SqliteConnection connection)
-    {
-        using SqliteCommand versionCommand = connection.CreateCommand();
-        versionCommand.CommandText = "PRAGMA user_version";
-        int version = Convert.ToInt32(versionCommand.ExecuteScalar(), CultureInfo.InvariantCulture);
-        if (version > Migrations.All.Count)
-        {
-            throw new InvalidOperationException(
-                $"The database is from a newer version of Norn (schema {version}; this version knows up to {Migrations.All.Count}).");
-        }
-
-        for (int next = version + 1; next <= Migrations.All.Count; next++)
-        {
-            using SqliteTransaction transaction = connection.BeginTransaction();
-            using SqliteCommand command = connection.CreateCommand();
-            command.Transaction = transaction;
-            // PRAGMA can't take a parameter; the value is an integer we control.
-            command.CommandText = Migrations.All[next - 1] + $"\nPRAGMA user_version = {next.ToString(CultureInfo.InvariantCulture)};";
-            command.ExecuteNonQuery();
-            if (next == Migrations.CompletedEarly) BackfillCompletedEarly(connection, transaction);
-            if (next == Migrations.Location) BackfillLocation(connection, transaction);
-            if (next == Migrations.Alarms) BackfillAlarms(connection, transaction);
-            if (next == Migrations.Dates) BackfillDates(connection, transaction);
-            transaction.Commit();
-        }
-        return version < Migrations.All.Count ? version : null;
-    }
-
-    /// <summary>Fills in the alarms table for tasks stored before migration 7.</summary>
-    private static void BackfillAlarms(SqliteConnection connection, SqliteTransaction transaction)
-    {
-        using TaskWriter writer = new(connection, transaction);
-        // Only items with a VALARM can have one: no need to parse the rest.
-        foreach ((long itemId, TaskFields task) in ParseStored(connection, transaction, "i.raw_ics LIKE '%BEGIN:VALARM%'"))
-            if (task.Alarms.Count > 0) writer.WriteAlarms(itemId, task.Alarms);
-    }
-
-    /// <summary>
-    /// Works out the dates Norn couldn't read before migration 9: a due date given as a DURATION,
-    /// and times in a zone only the item defines.
-    /// </summary>
-    private static void BackfillDates(SqliteConnection connection, SqliteTransaction transaction)
-    {
-        List<(long Id, TaskFields Task)> found = ParseStored(connection, transaction, """
-            (t.due IS NULL AND i.raw_ics LIKE '%DURATION%')
-            OR (t.due_tzid IS NOT NULL AND t.due_utc IS NULL) OR (t.dtstart_tzid IS NOT NULL AND t.dtstart_utc IS NULL)
-            """);
-
-        using SqliteCommand update = connection.CreateCommand();
-        update.Transaction = transaction;
-        update.CommandText = "UPDATE tasks SET due = $due, due_tzid = $dueTz, due_utc = $dueUtc, dtstart_utc = $startUtc WHERE item_id = $id";
-        SqliteParameter id = update.Parameters.Add("$id", SqliteType.Integer);
-        SqliteParameter due = update.Parameters.Add("$due", SqliteType.Text);
-        SqliteParameter dueTz = update.Parameters.Add("$dueTz", SqliteType.Text);
-        SqliteParameter dueUtc = update.Parameters.Add("$dueUtc", SqliteType.Text);
-        SqliteParameter startUtc = update.Parameters.Add("$startUtc", SqliteType.Text);
-        foreach ((long itemId, TaskFields task) in found)
-        {
-            id.Value = itemId;
-            due.Value = (object?)task.Due?.Value ?? DBNull.Value;
-            dueTz.Value = (object?)task.Due?.TzId ?? DBNull.Value;
-            dueUtc.Value = (object?)task.Due?.Utc ?? DBNull.Value;
-            startUtc.Value = (object?)task.Start?.Utc ?? DBNull.Value;
-            update.ExecuteNonQuery();
-        }
-    }
-
-    /// <summary>Fills in the location columns for tasks stored before migration 6.</summary>
-    private static void BackfillLocation(SqliteConnection connection, SqliteTransaction transaction)
-    {
-        // Only items that mention GEO or LOCATION can have either: no need to parse the rest.
-        List<(long Id, TaskFields Task)> found = ParseStored(connection, transaction, "i.raw_ics LIKE '%GEO%' OR i.raw_ics LIKE '%LOCATION%'");
-
-        using SqliteCommand update = connection.CreateCommand();
-        update.Transaction = transaction;
-        update.CommandText = "UPDATE tasks SET geo_lat = $lat, geo_lon = $lon, location = $location WHERE item_id = $id";
-        SqliteParameter id = update.Parameters.Add("$id", SqliteType.Integer);
-        SqliteParameter lat = update.Parameters.Add("$lat", SqliteType.Real);
-        SqliteParameter lon = update.Parameters.Add("$lon", SqliteType.Real);
-        SqliteParameter location = update.Parameters.Add("$location", SqliteType.Text);
-        foreach ((long itemId, TaskFields task) in found.Where(f => f.Task.Geo is not null || f.Task.Location is not null))
-        {
-            id.Value = itemId;
-            lat.Value = (object?)task.Geo?.Latitude ?? DBNull.Value;
-            lon.Value = (object?)task.Geo?.Longitude ?? DBNull.Value;
-            location.Value = (object?)task.Location ?? DBNull.Value;
-            update.ExecuteNonQuery();
-        }
-    }
-
-    /// <summary>Flags completed repeating tasks stored before migration 4 (only those can be flagged).</summary>
-    private static void BackfillCompletedEarly(SqliteConnection connection, SqliteTransaction transaction)
-    {
-        List<(long Id, TaskFields Task)> found = ParseStored(connection, transaction, "t.status = 'COMPLETED' AND t.rrule IS NOT NULL");
-
-        using SqliteCommand update = connection.CreateCommand();
-        update.Transaction = transaction;
-        update.CommandText = "UPDATE tasks SET completed_early = 1 WHERE item_id = $id";
-        SqliteParameter id = update.Parameters.Add("$id", SqliteType.Integer);
-        foreach ((long itemId, _) in found.Where(f => f.Task.SeriesCompletedEarly))
-        {
-            id.Value = itemId;
-            update.ExecuteNonQuery();
-        }
-    }
-
-    /// <summary>
-    /// Parses the stored tasks a migration has new columns for. One that can't be read now (it could
-    /// when it was stored) is left out, so its new columns stay empty.
-    /// </summary>
-    /// <param name="where">Which tasks, as SQL over items (i) and tasks (t); always a constant.</param>
-    private static List<(long Id, TaskFields Task)> ParseStored(SqliteConnection connection, SqliteTransaction transaction, string where)
-    {
-        using SqliteCommand select = connection.CreateCommand();
-        select.Transaction = transaction;
-        select.CommandText = $"SELECT i.id, i.raw_ics FROM items i JOIN tasks t ON t.item_id = i.id WHERE {where}";
-        using SqliteDataReader reader = select.ExecuteReader();
-        List<(long, TaskFields)> found = new();
-        while (reader.Read())
-        {
-            try
-            {
-                if (IcsItemParser.Parse(reader.GetString(1)).Task is { } task) found.Add((reader.GetInt64(0), task));
-            }
-            catch (FormatException)
-            {
-                // Left out, as described above.
-            }
-        }
-        return found;
     }
 
     private SqliteCommand Command(string sql, params (string Name, object? Value)[] parameters)

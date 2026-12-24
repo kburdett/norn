@@ -38,14 +38,16 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
     private Task<ChangeResult> CreateTask(
         McpServer server,
         [Description("What needs doing.")] string title,
-        [Description("The list to add it to: a name or id from list_task_lists. If left out, the first list the user can change, or the parent's list.")] string? list = null,
+        [Description("The list to add it to: a name or id from list_task_lists. "
+            + "If left out, the first list the user can change, or the parent's list.")] string? list = null,
         [Description("Makes it a subtask of this task: the parent's uid, from search_tasks or an earlier create_task.")] string? parentUid = null,
         [Description("When it's due, in local time: 2026-12-24 for a day, or 2026-12-24T15:00 for a time.")] string? due = null,
         [Description("When it starts, in the same form. Until then it's left out of the started view.")] string? start = null,
         [Description("none, low, medium or high.")] string? priority = null,
         [Description("Notes.")] string? notes = null,
         [Description("Categories (tags).")] string[]? categories = null,
-        [Description("How it repeats, as an iCalendar RRULE such as FREQ=WEEKLY;BYDAY=MO or FREQ=MONTHLY;BYMONTHDAY=1. Needs a due date.")] string? repeat = null,
+        [Description("How it repeats, as an iCalendar RRULE such as FREQ=WEEKLY;BYDAY=MO or FREQ=MONTHLY;BYMONTHDAY=1. "
+            + "Needs a due date.")] string? repeat = null,
         [Description(RemindersHelp)] string[]? reminders = null)
     {
         string arguments = Arguments(w =>
@@ -122,7 +124,11 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         return new Destination(parent.CalendarId, parent.ListName, parentUid, Quoted(parent.RawIcs));
     }
 
-    [Description("Changes a task's title, parent, dates, repeat, reminders, priority, notes or categories; only what's passed changes. Pass \"none\" to clear parentUid, due, start, repeat or notes, and an empty list to clear reminders or categories. To move a task to another list, use move_task. The change is listed in Norn's agent activity, where the user can undo it.")]
+    [Description("Changes a task's title, parent, dates, repeat, reminders, priority, notes or categories; "
+        + "only what's passed changes. Pass \"none\" to clear parentUid, due, start, repeat or notes, "
+        + "and an empty list to clear reminders or categories. "
+        + "To move a task to another list, use move_task. "
+        + "The change is listed in Norn's agent activity, where the user can undo it.")]
     private Task<ChangeResult> UpdateTask(
         McpServer server,
         [Description("The task's uid, from search_tasks.")] string uid,
@@ -133,9 +139,12 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         [Description("New notes, replacing the old ones; or none.")] string? notes = null,
         [Description("The task's categories, replacing the old ones.")] string[]? categories = null,
         [Description("Text to add on a new line at the end of the notes, keeping what's there.")] string? appendNotes = null,
-        [Description("Makes it a subtask of the task with this uid, in the same list, along with its own subtasks; or none to take it out from under its parent.")] string? parentUid = null,
-        [Description("How it repeats, as an iCalendar RRULE such as FREQ=WEEKLY;BYDAY=MO or FREQ=MONTHLY;BYDAY=2TU; or none. A task with no date becomes due on the first day it falls on.")] string? repeat = null,
-        [Description("All the task's reminders, replacing the old ones. " + RemindersHelp + " To keep one it has, pass it as get_task shows it.")] string[]? reminders = null)
+        [Description("Makes it a subtask of the task with this uid, in the same list, "
+            + "along with its own subtasks; or none to take it out from under its parent.")] string? parentUid = null,
+        [Description("How it repeats, as an iCalendar RRULE such as FREQ=WEEKLY;BYDAY=MO or FREQ=MONTHLY;BYDAY=2TU; "
+            + "or none. A task with no date becomes due on the first day it falls on.")] string? repeat = null,
+        [Description("All the task's reminders, replacing the old ones. " + RemindersHelp
+            + " To keep one it has, pass it as get_task shows it.")] string[]? reminders = null)
     {
         string arguments = Arguments(w =>
         {
@@ -185,7 +194,9 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
                 if (reminders is not null)
                 {
                     TaskFields task = Fields(raw); // with its new dates
-                    raw = TaskEdits.SetReminders(raw, Reminders(reminders, task.Due is not null, task.Start is not null, task.Alarms, clock.LocalTimeZone), now);
+                    raw = TaskEdits.SetReminders(raw,
+                        Reminders(reminders, task.Due is not null, task.Start is not null, task.Alarms, clock.LocalTimeZone),
+                        now);
                     changed.Add("reminders");
                 }
                 List<string> isNow = newTitle is null ? [] : [$"“{newTitle}”"];
@@ -207,7 +218,9 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         });
     }
 
-    [Description("Completes a task. A repeating task moves on to its next date instead, and its completed subtasks reopen with it. The change is listed in Norn's agent activity, where the user can undo it.")]
+    [Description("Completes a task. A repeating task moves on to its next date instead, "
+        + "and its completed subtasks reopen with it. "
+        + "The change is listed in Norn's agent activity, where the user can undo it.")]
     private Task<ChangeResult> CompleteTask(McpServer server, [Description("The task's uid, from search_tasks.")] string uid)
     {
         string arguments = Arguments(w => Put(w, "uid", uid));
@@ -232,7 +245,9 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         });
     }
 
-    [Description("Reopens a completed or cancelled task, on the same date. Its subtasks stay as they are. The change is listed in Norn's agent activity, where the user can undo it.")]
+    [Description("Reopens a completed or cancelled task, on the same date. "
+        + "Its subtasks stay as they are. "
+        + "The change is listed in Norn's agent activity, where the user can undo it.")]
     private Task<ChangeResult> ReopenTask(McpServer server, [Description("The task's uid, from search_tasks with includeCompleted.")] string uid)
     {
         string arguments = Arguments(w => Put(w, "uid", uid));
@@ -249,7 +264,9 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         });
     }
 
-    [Description("Moves a task, with its subtasks, to another list of the same account. To move it under another task in its list, use update_task. The change is listed in Norn's agent activity, where the user can undo it.")]
+    [Description("Moves a task, with its subtasks, to another list of the same account. "
+        + "To move it under another task in its list, use update_task. "
+        + "The change is listed in Norn's agent activity, where the user can undo it.")]
     private Task<ChangeResult> MoveTask(
         McpServer server,
         [Description("The task's uid, from search_tasks.")] string uid,
@@ -314,7 +331,8 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         if (DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly day)) return new TaskDate(day);
         if (DateTime.TryParseExact(value, formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime time))
             return new TaskDate(DateOnly.FromDateTime(time), new TimeOnly(time.Hour, time.Minute));
-        throw new McpException($"{name} must be a date (2026-12-24) or a date and local time (2026-12-24T15:00){(allowClear ? ", or none" : "")}, not \"{text}\".");
+        throw new McpException($"{name} must be a date (2026-12-24) or a date and local time (2026-12-24T15:00)"
+            + $"{(allowClear ? ", or none" : "")}, not \"{text}\".");
     }
 
     internal static int? ParsePriority(string? text) => text?.Trim().ToUpperInvariant() switch
@@ -337,7 +355,8 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
     /// <summary>The rule for a task that's already there. As in the detail pane, it's one that Norn can show all of.</summary>
     private static RepeatRule ParseNewRepeat(string text, TimeZoneInfo zone) =>
         RepeatRule.Parse(ParseRule(text), zone)
-        ?? throw new McpException($"Norn can't change a task to repeat by \"{text}\". Use FREQ (DAILY, WEEKLY, MONTHLY or YEARLY) with, if needed, INTERVAL, COUNT or UNTIL, "
+        ?? throw new McpException($"Norn can't change a task to repeat by \"{text}\". "
+            + "Use FREQ (DAILY, WEEKLY, MONTHLY or YEARLY) with, if needed, INTERVAL, COUNT or UNTIL, "
             + "BYDAY for days of the week (WEEKLY) or one such as 2TU or -1FR (MONTHLY), or one BYMONTHDAY (MONTHLY).");
 
     /// <summary>A rule Norn can describe in words (so it can show it).</summary>
@@ -349,14 +368,17 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         if (!rule.StartsWith("FREQ=", StringComparison.Ordinal) && !rule.Contains(";FREQ=", StringComparison.Ordinal)
             || RecurrenceText.Describe(rule, CultureInfo.InvariantCulture) == rule)
         {
-            throw new McpException($"Norn can't use the repeat rule \"{text}\". Use an RRULE with FREQ (DAILY, WEEKLY, MONTHLY or YEARLY) and, if needed, INTERVAL, BYDAY, BYMONTHDAY, BYMONTH, COUNT or UNTIL.");
+            throw new McpException($"Norn can't use the repeat rule \"{text}\". "
+                + "Use an RRULE with FREQ (DAILY, WEEKLY, MONTHLY or YEARLY) and, if needed, "
+                + "INTERVAL, BYDAY, BYMONTHDAY, BYMONTH, COUNT or UNTIL.");
         }
         return rule;
     }
 
     /// <summary>What an agent is told about reminders, wherever it can pass them.</summary>
     internal const string RemindersHelp =
-        "Each is how long before it's due (or before it starts, if it has no due date), such as 15m, 2h, 1d or 1w, or 0m for at that time; or a local time, such as 2026-12-24T09:00.";
+        "Each is how long before it's due (or before it starts, if it has no due date), "
+            + "such as 15m, 2h, 1d or 1w, or 0m for at that time; or a local time, such as 2026-12-24T09:00.";
 
     /// <summary>
     /// The reminders an agent asked for. One that matches an <paramref name="existing"/> reminder
@@ -421,7 +443,8 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         if (anchor is not (null or "due" or "start")) throw Unclear();
         anchor ??= hasDue ? "due" : "start";
         if (!(anchor == "due" ? hasDue : hasStart))
-            throw new McpException($"The reminder \"{text}\" needs the task to have a {(hasStart || anchor == "due" ? "due" : "due or start")} date. Pass one, or give the reminder a time of its own, such as 2026-12-24T09:00.");
+            throw new McpException($"The reminder \"{text}\" needs the task to have a {(hasStart || anchor == "due" ? "due" : "due or start")} date. "
+                + "Pass one, or give the reminder a time of its own, such as 2026-12-24T09:00.");
         return new TaskAlarm(anchor == "due" ? "END" : "START", seconds, null, "DISPLAY");
     }
 
@@ -438,9 +461,11 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
         string title = Quoted(parent.RawIcs);
         if (parent.Id == item.Id) throw new McpException($"{task} can't be its own parent.");
         if (parent.CalendarId != item.CalendarId)
-            throw new McpException($"{title} is in {parent.ListName}, but {task} is in {item.ListName}, and subtasks go in their parent's list. Move {task} there first, with move_task.");
+            throw new McpException($"{title} is in {parent.ListName}, but {task} is in {item.ListName}, "
+                + $"and subtasks go in their parent's list. Move {task} there first, with move_task.");
         if (s.WhyAgentCannot(parent.Id, AgentChange.Edit) is { } why) throw new McpException(why);
-        if (s.Snapshot(item.Id, withSubtasks: true).Any(i => i.ItemId == parent.Id)) throw new McpException($"{title} is under {task}, so it can't be its parent.");
+        if (s.Snapshot(item.Id, withSubtasks: true).Any(i => i.ItemId == parent.Id))
+            throw new McpException($"{title} is under {task}, so it can't be its parent.");
         return (parentUid, $"under {title}");
     }
 
@@ -460,7 +485,7 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
     {
         try
         {
-            return $"“{TaskTools.Title(IcsItemParser.Parse(rawIcs).Task?.Summary)}”";
+            return $"“{TaskTitle.Of(IcsItemParser.Parse(rawIcs).Task?.Summary)}”";
         }
         catch (FormatException)
         {

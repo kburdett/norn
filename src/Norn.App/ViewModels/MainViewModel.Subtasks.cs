@@ -31,7 +31,7 @@ public sealed partial class MainViewModel
 
     public bool HasPaneParent => PaneParent is not null;
 
-    public string PaneParentText => PaneParent is { } parent ? $"Part of “{parent.Summary ?? "(no title)"}”" : "";
+    public string PaneParentText => PaneParent is { } parent ? $"Part of “{TaskTitle.Of(parent.Summary)}”" : "";
 
     /// <summary>The pane's task's own subtasks (theirs are reached by opening them), as in its list.</summary>
     public ObservableCollection<TaskRowViewModel> PaneSubtasks { get; } = [];

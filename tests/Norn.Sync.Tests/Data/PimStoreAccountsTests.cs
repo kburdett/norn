@@ -30,7 +30,8 @@ public sealed class PimStoreAccountsTests : PimStoreTestBase
         Assert.Single(Store.GetTasks(List.Id), t => t.Uid == "a"); // its tasks stay
 
         // Rediscovery finds the same row by server and the new user name, and keeps the chosen name.
-        StoredAccount again = Store.UpsertAccount(new Uri("https://cloud.example.com/"), "norn@example.com", new Uri("https://cloud.example.com/p/norn/"), null);
+        StoredAccount again = Store.UpsertAccount(
+            new Uri("https://cloud.example.com/"), "norn@example.com", new Uri("https://cloud.example.com/p/norn/"), null);
         Assert.Equal(Account.Id, again.Id);
         Assert.Equal("Home", again.DisplayName);
         Assert.Equal(new Uri("https://cloud.example.com/p/norn/"), Store.GetPrincipalUrl(Account.Id));

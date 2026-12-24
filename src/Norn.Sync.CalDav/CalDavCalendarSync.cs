@@ -60,9 +60,8 @@ public static class CalDavCalendarSync
                 deleted.Clear();
                 continue;
             }
-            EnsureMultiStatus(result, "asking for changes");
 
-            DavMultiStatus multiStatus = result.ParseMultiStatus();
+            DavMultiStatus multiStatus = result.ReadMultiStatus("asking for changes");
             bool truncated = false;
             foreach (DavResponse response in multiStatus.Responses)
             {
@@ -90,7 +89,8 @@ public static class CalDavCalendarSync
             if (!truncated) return new CalDavChanges(token, [.. changed.Values], [.. deleted.Values], isFullSync);
         }
 
-        throw new CalDavException($"The server kept truncating the change list for {client.Redacted(collectionUrl)}; gave up after {MaxTruncatedRounds} rounds.");
+        throw new CalDavException($"The server kept truncating the change list for {client.Redacted(collectionUrl)}; "
+            + $"gave up after {MaxTruncatedRounds} rounds.");
     }
 
     /// <summary>The collection's current sync token and ctag, without listing its members.</summary>
@@ -99,8 +99,7 @@ public static class CalDavCalendarSync
     {
         ArgumentNullException.ThrowIfNull(client);
         DavResult result = await client.PropfindAsync(collectionUrl, depth: 0, s_stateQuery, cancellationToken).ConfigureAwait(false);
-        EnsureMultiStatus(result, "reading the list's state");
-        IReadOnlyList<DavResponse> responses = result.ParseMultiStatus().Responses;
+        IReadOnlyList<DavResponse> responses = result.ReadMultiStatus("reading the list's state").Responses;
         DavResponse? response = responses.Count > 0 ? responses[0] : null;
         return new CalDavCollectionState(
             NonEmpty(response?[DavNames.SyncToken]?.Value),
@@ -113,8 +112,7 @@ public static class CalDavCalendarSync
     {
         ArgumentNullException.ThrowIfNull(client);
         DavResult result = await client.ReportAsync(collectionUrl, depth: 1, s_calendarQueryBody, cancellationToken).ConfigureAwait(false);
-        EnsureMultiStatus(result, "listing the tasks");
-        return result.ParseMultiStatus().Responses
+        return result.ReadMultiStatus("listing the tasks").Responses
             .Where(r => !SamePath(r.Url, collectionUrl))
             .Select(r => ETagOf(r) is { } etag ? new CalDavMember(r.Url, etag) : null)
             .OfType<CalDavMember>()
@@ -136,10 +134,9 @@ public static class CalDavCalendarSync
         foreach (Uri[] batch in members.Chunk(MultigetBatchSize))
         {
             DavResult result = await client.ReportAsync(collectionUrl, depth: 1, MultigetBody(batch), cancellationToken).ConfigureAwait(false);
-            EnsureMultiStatus(result, "downloading tasks");
 
             HashSet<string> returned = new(StringComparer.Ordinal);
-            foreach (DavResponse response in result.ParseMultiStatus().Responses)
+            foreach (DavResponse response in result.ReadMultiStatus("downloading tasks").Responses)
             {
                 returned.Add(response.Url.AbsolutePath);
                 string? data = RestoreCrlf(response[DavNames.CalendarData]?.Value);
@@ -196,13 +193,6 @@ public static class CalDavCalendarSync
 
     private static bool SamePath(Uri a, Uri b) =>
         string.Equals(a.AbsolutePath.TrimEnd('/'), b.AbsolutePath.TrimEnd('/'), StringComparison.Ordinal);
-
-    private static void EnsureMultiStatus(DavResult result, string action)
-    {
-        if (result.StatusCode == HttpStatusCode.MultiStatus) return;
-        string hint = result.StatusCode == HttpStatusCode.Unauthorized ? " Check the user name and password." : "";
-        throw result.UnexpectedStatus(action, hint);
-    }
 
     private static string? NonEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

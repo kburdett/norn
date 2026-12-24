@@ -169,7 +169,8 @@ public static class CalDavAccounts
                 }, cancellationToken).ConfigureAwait(false);
                 try
                 {
-                    PullReport pull = await CalDavPuller.PullAsync(client, store, current, UrlOf(client, list), clock, states?.GetValueOrDefault(list.Href), cancellationToken).ConfigureAwait(false);
+                    PullReport pull = await CalDavPuller.PullAsync(client, store, current, UrlOf(client, list), clock,
+                        states?.GetValueOrDefault(list.Href), cancellationToken).ConfigureAwait(false);
                     reports[list.Id] = reports[list.Id] with { Pull = pull };
                 }
                 // Missing from the home's listing, and not at its own address either.
@@ -214,7 +215,8 @@ public static class CalDavAccounts
             {
                 return await ListAndRememberAsync(client, store, account, home, cancellationToken).ConfigureAwait(false);
             }
-            catch (CalDavException ex) when (ex.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed or HttpStatusCode.Gone)
+            catch (CalDavException ex) when (ex.StatusCode is
+                HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed or HttpStatusCode.Gone)
             {
                 // Not there any more: look the account up again.
             }

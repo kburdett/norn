@@ -62,7 +62,9 @@ public sealed partial class MainViewModel
 
     private void LoadAgentActivity()
     {
-        List<AgentActivityRowViewModel> rows = _store.GetAgentActivity().Select(e => new AgentActivityRowViewModel(e, _clock, CultureInfo.CurrentCulture)).ToList();
+        List<AgentActivityRowViewModel> rows = _store.GetAgentActivity()
+            .Select(e => new AgentActivityRowViewModel(e, _clock, CultureInfo.CurrentCulture))
+            .ToList();
         AgentActivity.Clear();
         foreach (AgentActivityRowViewModel row in rows) AgentActivity.Add(row);
     }

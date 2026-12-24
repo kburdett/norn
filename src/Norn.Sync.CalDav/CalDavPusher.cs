@@ -40,11 +40,13 @@ public static class CalDavPusher
         clock ??= TimeProvider.System;
 
         int pushed = 0, conflicts = 0, failed = 0, merged = 0, keptAside = 0;
-        IReadOnlyList<OutboxEntry> pending = await store.RunAsync(s => s.GetPendingChanges(calendar.Id, clock.GetUtcNow()), cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<OutboxEntry> pending = await store.RunAsync(
+            s => s.GetPendingChanges(calendar.Id, clock.GetUtcNow()), cancellationToken).ConfigureAwait(false);
         foreach (long id in pending.Select(e => e.Id))
         {
             // As it is now: it may have been edited, or undone, while the ones before it were sent.
-            if (await store.RunAsync(s => s.GetPendingChange(calendar.Id, id, clock.GetUtcNow()), cancellationToken).ConfigureAwait(false) is not { } entry) continue;
+            OutboxEntry? current = await store.RunAsync(s => s.GetPendingChange(calendar.Id, id, clock.GetUtcNow()), cancellationToken).ConfigureAwait(false);
+            if (current is not { } entry) continue;
 
             Outcome outcome;
             try
@@ -100,7 +102,7 @@ public static class CalDavPusher
     {
         Uri url = new(calendarUrl, entry.Href);
         DavResult result = await client.PutAsync(url, entry.RawIcs, ifMatch, cancellationToken).ConfigureAwait(false);
-        if (IsSuccess(result.StatusCode))
+        if (result.IsSuccess)
         {
             await CompleteUploadAsync(client, store, calendarUrl, entry, url, result, cancellationToken).ConfigureAwait(false);
             return Outcome.Pushed;
@@ -125,7 +127,11 @@ public static class CalDavPusher
                 return retried.Kind != OutcomeKind.Pushed ? retried
                     : merge.Conflicts.Count > 0 ? Outcome.MergedKeptAside : Outcome.Merged;
             }
-            if (merged) return Outcome.Failed("The task changed on the server again while its edit was being merged; it will be merged again on the next sync.");
+            if (merged)
+            {
+                return Outcome.Failed("The task changed on the server again while its edit was being merged; "
+                    + "it will be merged again on the next sync.");
+            }
 
             string why = ifMatch is null
                 ? "a task already exists at this address on the server"
@@ -140,7 +146,7 @@ public static class CalDavPusher
     {
         Uri url = new(calendarUrl, entry.Href);
         DavResult result = await client.DeleteAsync(url, delete.BaseETag, cancellationToken).ConfigureAwait(false);
-        if (IsSuccess(result.StatusCode) || result.StatusCode == HttpStatusCode.NotFound)
+        if (result.IsSuccess || result.StatusCode == HttpStatusCode.NotFound)
         {
             await store.RunAsync(s => s.CompleteDelete(entry), CancellationToken.None).ConfigureAwait(false); // 404: already gone, which is what we wanted.
             return Outcome.Pushed;
@@ -168,8 +174,11 @@ public static class CalDavPusher
             DavResult put = await client.PutAsync(target, entry.RawIcs, move.ReplaceETag, cancellationToken).ConfigureAwait(false);
             if (IsTooBig(put)) return Outcome.Failed(TooBig);
             if (put.StatusCode == HttpStatusCode.PreconditionFailed)
-                return await ConflictAsync(client, store, calendarUrl, entry, target, "a task already exists at the new address", cancellationToken).ConfigureAwait(false);
-            if (!IsSuccess(put.StatusCode)) return Outcome.Failed(Describe(put, "uploading to the new list"));
+            {
+                return await ConflictAsync(client, store, calendarUrl, entry, target,
+                    "a task already exists at the new address", cancellationToken).ConfigureAwait(false);
+            }
+            if (!put.IsSuccess) return Outcome.Failed(Describe(put, "uploading to the new list"));
             if (!await store.RunAsync(s => s.CompleteMoveUpload(entry, put.ETag ?? ""), CancellationToken.None).ConfigureAwait(false))
                 return await RemoveUndoneCopyAsync(client, calendarUrl, target, put.ETag, cancellationToken).ConfigureAwait(false);
         }
@@ -179,7 +188,7 @@ public static class CalDavPusher
         DavResult delete = await client.DeleteAsync(source, move.BaseETag, cancellationToken).ConfigureAwait(false);
         bool sourceGone = delete.StatusCode == HttpStatusCode.PreconditionFailed
             && (await CurrentVersionAsync(client, calendarUrl, source, cancellationToken).ConfigureAwait(false)).CalendarData is null;
-        if (IsSuccess(delete.StatusCode) || delete.StatusCode == HttpStatusCode.NotFound || sourceGone)
+        if (delete.IsSuccess || delete.StatusCode == HttpStatusCode.NotFound || sourceGone)
         {
             (string? etag, string? serverIcs) = await CurrentVersionAsync(client, calendarUrl, target, cancellationToken).ConfigureAwait(false);
             await CompletePushAsync(store, entry, etag, serverIcs).ConfigureAwait(false);
@@ -229,7 +238,7 @@ public static class CalDavPusher
         if (etag is null) return Outcome.Superseded; // already gone
         DavResult result = await client.DeleteAsync(copy, etag, cancellationToken).ConfigureAwait(false);
         // 412: another app has changed the copy since, so it isn't Norn's to delete.
-        return IsSuccess(result.StatusCode) || result.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.PreconditionFailed
+        return result.IsSuccess || result.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.PreconditionFailed
             ? Outcome.Superseded
             : Outcome.Failed(Describe(result, "removing the copy of a move that was undone"));
     }
@@ -257,11 +266,10 @@ public static class CalDavPusher
     private static async Task<(string? ETag, string? CalendarData)> CurrentVersionAsync(
         CalDavClient client, Uri calendarUrl, Uri url, CancellationToken cancellationToken)
     {
-        (IReadOnlyList<CalDavObject> found, IReadOnlyList<Uri> _) = await CalDavCalendarSync.MultigetAsync(client, calendarUrl, [url], cancellationToken).ConfigureAwait(false);
+        (IReadOnlyList<CalDavObject> found, IReadOnlyList<Uri> _) =
+            await CalDavCalendarSync.MultigetAsync(client, calendarUrl, [url], cancellationToken).ConfigureAwait(false);
         return found.Count > 0 ? (found[0].ETag, found[0].CalendarData) : (null, null);
     }
-
-    private static bool IsSuccess(HttpStatusCode status) => (int)status is >= 200 and < 300;
 
     private const string TooBig = "The task is too big for the server. Shorten its notes or remove attachments.";
 
@@ -271,10 +279,10 @@ public static class CalDavPusher
     /// </summary>
     private static bool IsTooBig(DavResult result) =>
         result.StatusCode == HttpStatusCode.RequestEntityTooLarge
-        || (!IsSuccess(result.StatusCode) && DavXml.IsErrorCondition(result.Body, DavNames.MaxResourceSize));
+        || (!result.IsSuccess && DavXml.IsErrorCondition(result.Body, DavNames.MaxResourceSize));
 
     private static string Describe(DavResult result, string action) =>
-        $"The server returned {(int)result.StatusCode} {result.StatusCode} while {action}"
+        result.Describe(action)
         + (result.StatusCode == HttpStatusCode.Forbidden ? " (is the list read-only?)" : "") + ".";
 
     private enum OutcomeKind

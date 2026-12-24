@@ -27,7 +27,8 @@ public class ItemTimesTests
 
     /// <summary>A line of the task itself (a VTIMEZONE has DTSTART lines too).</summary>
     private static string? Line(string ics, string name) =>
-        ics.Split("\r\n").SkipWhile(l => l != "BEGIN:VTODO").FirstOrDefault(l => l.StartsWith(name + ":", StringComparison.Ordinal) || l.StartsWith(name + ";", StringComparison.Ordinal));
+        ics.Split("\r\n").SkipWhile(l => l != "BEGIN:VTODO")
+            .FirstOrDefault(l => l.StartsWith(name + ":", StringComparison.Ordinal) || l.StartsWith(name + ";", StringComparison.Ordinal));
 
     private static TaskFields Fields(string ics) => IcsItemParser.Parse(ics).Task!;
 
@@ -59,7 +60,8 @@ public class ItemTimesTests
         string[] zone =
         [
             "BEGIN:VTIMEZONE", "TZID:Custom",
-            "BEGIN:STANDARD", "DTSTART:20250101T000000", "RRULE:FREQ=SECONDLY;BYMONTH=2;BYMONTHDAY=30", "TZOFFSETFROM:+0200", "TZOFFSETTO:+0100", "END:STANDARD",
+            "BEGIN:STANDARD", "DTSTART:20250101T000000", "RRULE:FREQ=SECONDLY;BYMONTH=2;BYMONTHDAY=30",
+            "TZOFFSETFROM:+0200", "TZOFFSETTO:+0100", "END:STANDARD",
             "END:VTIMEZONE",
         ];
         Assert.Null(Fields(Task(zone, "DUE;TZID=Custom:20260701T090000")).Due!.Utc);
@@ -71,7 +73,8 @@ public class ItemTimesTests
         string[] zone =
         [
             "BEGIN:VTIMEZONE", "TZID:Custom",
-            "BEGIN:DAYLIGHT", "DTSTART:20250330T020000", "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU;UNTIL=20260329T010000Z", "TZOFFSETFROM:+0100", "TZOFFSETTO:+0200", "END:DAYLIGHT",
+            "BEGIN:DAYLIGHT", "DTSTART:20250330T020000", "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU;UNTIL=20260329T010000Z",
+            "TZOFFSETFROM:+0100", "TZOFFSETTO:+0200", "END:DAYLIGHT",
             "BEGIN:STANDARD", "DTSTART:20241027T030000", "RDATE:20251026T030000,20261025T030000", "TZOFFSETFROM:+0200", "TZOFFSETTO:+0100", "END:STANDARD",
             "END:VTIMEZONE",
         ];

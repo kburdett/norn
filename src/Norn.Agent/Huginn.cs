@@ -33,7 +33,8 @@ public sealed class Huginn : IAsyncDisposable
 
     private const string ConfirmedTools =
         "These tools read and change the user's tasks. Every change is listed in Norn's agent activity, where the user can see and undo it. "
-        + "Deleting tasks, and adding or changing several at once, needs the user's permission: Norn asks them in its window and the tool waits for the answer. "
+        + "Deleting tasks, and adding or changing several at once, needs the user's permission: "
+        + "Norn asks them in its window and the tool waits for the answer. "
         + "If they don't allow it, nothing changes; don't ask again unless they say so. Make the changes the user asked for, and say what you changed. ";
 
     private const string Conventions =
@@ -151,7 +152,8 @@ public sealed class Huginn : IAsyncDisposable
     }
 
     /// <summary>One start-to-stop span, owning everything a stop tears down. Listens once and stops once.</summary>
-    [SuppressMessage("Reliability", "CA1001:Types that own disposable fields should be disposable", Justification = "StopAsync disposes them, and every run is stopped.")]
+    [SuppressMessage("Reliability", "CA1001:Types that own disposable fields should be disposable",
+        Justification = "StopAsync disposes them, and every run is stopped.")]
     private sealed class Run(Huginn owner, HuginnStore store, McpServerOptions options)
     {
         private readonly ILogger _logger = owner._logger;

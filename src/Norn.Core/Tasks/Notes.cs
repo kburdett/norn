@@ -160,7 +160,8 @@ public static partial class Notes
                     break;
                 case AutolinkInline auto:
                     Uri? autoLink = SafeLink(auto.IsEmail ? "mailto:" + auto.Url : auto.Url);
-                    inlines.Add(new NoteInline(auto.Url, style, autoLink, autoLink is null ? NoteLinkKind.None : auto.IsEmail ? NoteLinkKind.Email : NoteLinkKind.Web));
+                    inlines.Add(new NoteInline(auto.Url, style, autoLink,
+                        autoLink is null ? NoteLinkKind.None : auto.IsEmail ? NoteLinkKind.Email : NoteLinkKind.Web));
                     break;
                 case LinkInline { IsImage: true } image:
                     inlines.Add(new NoteInline($"[{TextOf(image)}]", style)); // no images: notes stay text
@@ -261,7 +262,9 @@ public static partial class Notes
         {
             string digits = new(match.Value.Where(char.IsDigit).ToArray());
             string plus = match.Value.TrimStart().StartsWith('+') ? "+" : "";
-            return digits.Length is >= 7 and <= 15 ? (match.Value, new Uri("tel:" + plus + digits), NoteLinkKind.Phone) : (match.Value, null, NoteLinkKind.None);
+            return digits.Length is >= 7 and <= 15
+                ? (match.Value, new Uri("tel:" + plus + digits), NoteLinkKind.Phone)
+                : (match.Value, null, NoteLinkKind.None);
         }
         string address = match.Value.TrimEnd('.', ',');
         return (address, MapLinks.Search(address, maps), NoteLinkKind.Address);
@@ -278,7 +281,8 @@ public static partial class Notes
         | (?<phone>(?<![\w+])(?:\+\d{1,3}[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}(?!\w)
             | (?<![\w+])\+\d[\d\s().-]{6,}\d(?!\w))
         | (?<address>\b\d{1,6}\s+(?:[A-Z0-9][\w.'-]*\s+){1,5}
-            (?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Court|Ct|Way|Place|Pl|Parkway|Pkwy|Circle|Cir|Highway|Hwy|Terrace|Ter|Square|Sq|Trail|Trl)\b\.?
+            (?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Court|Ct|Way|Place|Pl
+                |Parkway|Pkwy|Circle|Cir|Highway|Hwy|Terrace|Ter|Square|Sq|Trail|Trl)\b\.?
             (?:\s+(?:N|S|E|W|NE|NW|SE|SW)\b)?
             (?:,?\s+(?:Apt|Suite|Ste|Unit|\#)\.?\s*[\w-]+)?
             (?:,\s*[A-Z][\w.'-]*(?:\s+[A-Z][\w.'-]*){0,3})?

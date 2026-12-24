@@ -286,7 +286,7 @@ static int PrintTasks(string dbPath, bool showUids)
             if (t.ParentUid is not null) details.Add("subtask");
             if (t.Categories.Length > 0) details.Add("#" + t.Categories.Replace("\n", " #", StringComparison.Ordinal));
             if (showUids) details.Add($"uid {t.Uid}");
-            Console.WriteLine($" {marker}[{done}] {t.Summary ?? "(no title)"}{(details.Count > 0 ? "  (" + string.Join(", ", details) + ")" : "")}");
+            Console.WriteLine($" {marker}[{done}] {TaskTitle.Of(t.Summary)}{(details.Count > 0 ? "  (" + string.Join(", ", details) + ")" : "")}");
         }
     }
     if (tasks.Count == 0) Console.WriteLine("No tasks stored.");

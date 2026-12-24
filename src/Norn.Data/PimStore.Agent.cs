@@ -151,10 +151,14 @@ public sealed partial class PimStore
         switch (entry.Undo)
         {
             case AgentUndo.RestoreEdits:
-                RestoreEdits(items.Where(i => i.RawBefore is not null).Select(i => new ItemSnapshot(i.ItemId, i.CalendarBefore ?? i.CalendarAfter, i.Uid, i.RawBefore!)), now);
+                RestoreEdits(
+                    items.Where(i => i.RawBefore is not null)
+                        .Select(i => new ItemSnapshot(i.ItemId, i.CalendarBefore ?? i.CalendarAfter, i.Uid, i.RawBefore!)),
+                    now);
                 break;
             case AgentUndo.MoveBack:
-                UndoMove(items.Where(i => i.CalendarBefore is not null).Select(i => new ItemSnapshot(i.ItemId, i.CalendarBefore!.Value, i.Uid, i.RawBefore ?? i.RawAfter)));
+                UndoMove(items.Where(i => i.CalendarBefore is not null)
+                    .Select(i => new ItemSnapshot(i.ItemId, i.CalendarBefore!.Value, i.Uid, i.RawBefore ?? i.RawAfter)));
                 break;
             case AgentUndo.DeleteCreated:
                 UndoAgentCreate(items);
@@ -230,12 +234,14 @@ public sealed partial class PimStore
         {
             StoredCalendar target = GetCalendarById(targetId);
             if (target.IsReadOnly) return $"“{target.DisplayName ?? target.Href}” is read-only.";
-            if (target.AccountId != source.AccountId) return $"{Title(item.RawIcs)} is in another account; tasks can only move between lists of the same account.";
+            if (target.AccountId != source.AccountId)
+                return $"{Title(item.RawIcs)} is in another account; tasks can only move between lists of the same account.";
         }
         foreach (StoredItem each in affected)
         {
             if (each.LocalState == LocalStates.Deleted) return $"{Title(each.RawIcs)} has been deleted.";
-            if (each.LocalState == LocalStates.Conflict) return $"{Title(each.RawIcs)} has a conflict with the server's version; the user needs to resolve it in Norn first.";
+            if (each.LocalState == LocalStates.Conflict)
+                return $"{Title(each.RawIcs)} has a conflict with the server's version; the user needs to resolve it in Norn first.";
             if (change != AgentChange.Edit && PendingOperation(each.Id) == "move")
                 return $"{Title(each.RawIcs)} has a move waiting to be sent to the server; try again after Norn syncs.";
         }

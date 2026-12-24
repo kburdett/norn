@@ -22,7 +22,8 @@ public class RemindersTests
     public void ReadsTasksOrgsReminderBeforeTheDueTime()
     {
         // Round 1, task I: what Tasks.org writes for "30 minutes before due".
-        TaskAlarm alarm = Assert.Single(Alarms(Task("DUE:20261209T140000Z", Alarm("TRIGGER;RELATED=END:-PT30M", "ACTION:DISPLAY", "DESCRIPTION:Default Tasks.org description"))));
+        TaskAlarm alarm = Assert.Single(
+            Alarms(Task("DUE:20261209T140000Z", Alarm("TRIGGER;RELATED=END:-PT30M", "ACTION:DISPLAY", "DESCRIPTION:Default Tasks.org description"))));
         Assert.Equal(new TaskAlarm("END", -1800, null, "DISPLAY"), alarm);
     }
 

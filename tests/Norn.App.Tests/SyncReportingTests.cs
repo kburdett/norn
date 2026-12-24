@@ -153,7 +153,9 @@ public sealed class SyncReportingTests : AppTestBase
             await SyncAsync(main, new SyncSummary([], []));
             Assert.Same(before, main.Detail); // nothing changed: what's being typed isn't disturbed
 
-            Store.ApplyPull(Inbox.Id, [new ItemFromServer($"{Inbox.Href}Report.ics", "\"2\"", TestIcs.Todo("Report", "Report v2"))], [], new CollectionSyncState("t2", null));
+            Store.ApplyPull(Inbox.Id,
+                [new ItemFromServer($"{Inbox.Href}Report.ics", "\"2\"", TestIcs.Todo("Report", "Report v2"))],
+                [], new CollectionSyncState("t2", null));
             await SyncAsync(main, new SyncSummary([], []));
             await UntilAsync(() => main.Detail?.Title == "Report v2", "the pane shows the new title");
         });
@@ -172,7 +174,9 @@ public sealed class SyncReportingTests : AppTestBase
             main.IsTypingInDetail = () => typing;
             main.ListsChanged += (_, _) => RefreshAsync(main).Forget(); // as the window does
 
-            Store.ApplyPull(Inbox.Id, [new ItemFromServer($"{Inbox.Href}Report.ics", "\"2\"", TestIcs.Todo("Report", "Report v2", "PRIORITY:1"))], [], new CollectionSyncState("t2", null));
+            Store.ApplyPull(Inbox.Id,
+                [new ItemFromServer($"{Inbox.Href}Report.ics", "\"2\"", TestIcs.Todo("Report", "Report v2", "PRIORITY:1"))],
+                [], new CollectionSyncState("t2", null));
             main.OnAgentChanged();
             await UntilAsync(() => Titles(main).Contains("Report v2"), "the list shows the new title");
             await main.LoadAsync();

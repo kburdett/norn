@@ -3,7 +3,7 @@ using Norn.App.Services;
 
 namespace Norn.App;
 
-/// <summary>Where the app keeps its data (design: "%LOCALAPPDATA%\Norn").</summary>
+/// <summary>Where the app keeps its data (design: "Settings and diagnostics").</summary>
 internal static class AppPaths
 {
     private static readonly string s_root = Path.Combine(
@@ -49,7 +49,8 @@ internal static class AppPaths
 
     /// <summary><c>NORN_SYNC_INTERVAL_SECONDS</c>, if set (at least 10 seconds).</summary>
     public static TimeSpan? IntervalOverride =>
-        int.TryParse(Environment.GetEnvironmentVariable("NORN_SYNC_INTERVAL_SECONDS"), NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) && seconds >= 10
+        int.TryParse(Environment.GetEnvironmentVariable("NORN_SYNC_INTERVAL_SECONDS"), NumberStyles.None, CultureInfo.InvariantCulture, out int seconds)
+        && seconds >= 10
             ? TimeSpan.FromSeconds(seconds)
             : null;
 

@@ -54,7 +54,8 @@ public sealed partial class MainWindow
                 return Task.CompletedTask;
             }));
         }
-        menu.Items.Add(Edit(row.IsCompleted ? "Mark as not done" : "Complete", "\uE73E", "Space", () => ViewModel.ToggleCompletedAsync(row, fromList: !inPane)));
+        menu.Items.Add(Edit(row.IsCompleted ? "Mark as not done" : "Complete", "\uE73E", "Space",
+            () => ViewModel.ToggleCompletedAsync(row, fromList: !inPane)));
         if (row is { IsRecurring: true, IsCompleted: false })
             menu.Items.Add(Edit("Complete forever", "\uE8D8", "", () => ViewModel.CompleteForeverAsync(row, fromList: !inPane)));
 

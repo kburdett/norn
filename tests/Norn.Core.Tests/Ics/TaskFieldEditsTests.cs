@@ -46,7 +46,8 @@ public class TaskFieldEditsTests
         Assert.Null(Fields(top).ParentUid);
         Assert.Equal(["RELATED-TO;RELTYPE=CHILD:b", "RELATED-TO;RELTYPE=SIBLING:a"], Links(top));
 
-        static IEnumerable<string> Links(string ics) => ics.Split("\r\n").Where(l => l.StartsWith("RELATED-TO", StringComparison.Ordinal)).Order(StringComparer.Ordinal);
+        static IEnumerable<string> Links(string ics) =>
+            ics.Split("\r\n").Where(l => l.StartsWith("RELATED-TO", StringComparison.Ordinal)).Order(StringComparer.Ordinal);
     }
 
     [Fact]

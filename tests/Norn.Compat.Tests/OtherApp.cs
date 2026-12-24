@@ -26,7 +26,11 @@ internal sealed class OtherApp : IDisposable
 
         // Basic goes with every request. .NET would first send each without, and servers limit those.
         if (server.UsesDigest) handler.Credentials = new NetworkCredential(server.UserName, CompatServer.Password);
-        else _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{server.UserName}:{CompatServer.Password}")));
+        else
+        {
+            string login = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{server.UserName}:{CompatServer.Password}"));
+            _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", login);
+        }
     }
 
     public void Dispose() => _http.Dispose();

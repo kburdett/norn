@@ -158,7 +158,8 @@ public sealed partial class DetailPane : UserControl
         {
             SubtaskList.UpdateLayout(); // the new row has no checkbox until it's laid out
             int index = ViewModel.PaneSubtasks.ToList().FindIndex(t => t.ItemId == row.ItemId);
-            if (index >= 0 && SubtaskList.ContainerFromIndex(index) is { } container && VisualTree.FindCheckBox(container) is { } box) box.Focus(FocusState.Programmatic);
+            if (index >= 0 && SubtaskList.ContainerFromIndex(index) is { } container && VisualTree.FindCheckBox(container) is { } box)
+                box.Focus(FocusState.Programmatic);
         });
     }
 
@@ -260,7 +261,10 @@ public sealed partial class DetailPane : UserControl
     {
         ReminderRows.Children.Clear();
         if (detail.Reminders.Count == 0)
-            ReminderRows.Children.Add(new TextBlock { Text = "No reminders yet.", Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
+        {
+            Brush secondary = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+            ReminderRows.Children.Add(new TextBlock { Text = "No reminders yet.", Foreground = secondary });
+        }
         foreach (TaskAlarm reminder in detail.Reminders)
         {
             string text = detail.DescribeReminder(reminder);
@@ -483,7 +487,9 @@ public sealed partial class DetailPane : UserControl
     private void OnDateFlyoutOpening(object sender, object e)
     {
         if (ViewModel.Detail is not { } detail) return;
-        (CalendarView calendar, DateTimeOffset? date) = ReferenceEquals(sender, StartFlyout) ? (StartCalendar, detail.StartDate) : (DueCalendar, detail.DueDate);
+        (CalendarView calendar, DateTimeOffset? date) = ReferenceEquals(sender, StartFlyout)
+            ? (StartCalendar, detail.StartDate)
+            : (DueCalendar, detail.DueDate);
         _syncingCalendar = true;
         try
         {

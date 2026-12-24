@@ -33,7 +33,12 @@ internal static class Uninstaller
 
         // Only Norn's own files, then the folder if that leaves it empty: NORN_DB can point anywhere.
         string folder = Path.GetDirectoryName(database)!;
-        foreach (string file in new[] { database, database + "-wal", database + "-shm", Path.Combine(folder, AppPaths.SettingsName), Path.Combine(folder, AppPaths.RemindersName) })
+        string[] files =
+        [
+            database, database + "-wal", database + "-shm",
+            Path.Combine(folder, AppPaths.SettingsName), Path.Combine(folder, AppPaths.RemindersName),
+        ];
+        foreach (string file in files)
             TryDelete(() => File.Delete(file));
         TryDelete(() => Directory.Delete(Path.Combine(folder, AppPaths.LogsName), recursive: true));
         TryDelete(() =>

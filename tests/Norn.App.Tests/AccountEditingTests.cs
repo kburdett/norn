@@ -31,7 +31,8 @@ public sealed class AccountEditingTests : AppTestBase
         foreach (string user in new[] { "norn", "alex" })
         {
             _server
-                .MultiStatus($"{Origin}/dav/principals/{user}/", Body(Response($"/dav/principals/{user}/", $"<c:calendar-home-set><d:href>/dav/calendars/{user}/</d:href></c:calendar-home-set>")))
+                .MultiStatus($"{Origin}/dav/principals/{user}/",
+                    Body(Response($"/dav/principals/{user}/", $"<c:calendar-home-set><d:href>/dav/calendars/{user}/</d:href></c:calendar-home-set>")))
                 .MultiStatus($"{Origin}/dav/calendars/{user}/", Body(
                     List($"/dav/calendars/{user}/home/", "Home", "VTODO"),
                     List($"/dav/calendars/{user}/errands/", "Errands", "VTODO"),
@@ -67,7 +68,8 @@ public sealed class AccountEditingTests : AppTestBase
         };
 
     private static string List(string href, string name, string component) => Response(href,
-        $"""<d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>{name}</d:displayname><c:supported-calendar-component-set><c:comp name="{component}"/></c:supported-calendar-component-set>""");
+        $"<d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>{name}</d:displayname>"
+        + $"""<c:supported-calendar-component-set><c:comp name="{component}"/></c:supported-calendar-component-set>""");
 
     private static string Response(string href, string prop) =>
         $"<d:response><d:href>{href}</d:href><d:propstat><d:prop>{prop}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>";
@@ -75,7 +77,8 @@ public sealed class AccountEditingTests : AppTestBase
     private static string Body(params string[] responses) =>
         $"""<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">{string.Concat(responses)}</d:multistatus>""";
 
-    private static HttpResponseMessage MultiStatus(string body) => new(HttpStatusCode.MultiStatus) { Content = new StringContent(body, Encoding.UTF8, "application/xml") };
+    private static HttpResponseMessage MultiStatus(string body) =>
+        new(HttpStatusCode.MultiStatus) { Content = new StringContent(body, Encoding.UTF8, "application/xml") };
 
     private static HttpResponseMessage Answer(string href, string prop) => MultiStatus(Body(Response(href, prop)));
 
@@ -151,7 +154,8 @@ public sealed class AccountEditingTests : AppTestBase
     [Fact]
     public async Task ADifferentAccountsUserNameIsRefused()
     {
-        InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() => _accounts.UpdateAccountAsync(AccountId, "Home", "alex", Password));
+        InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _accounts.UpdateAccountAsync(AccountId, "Home", "alex", Password));
         Assert.StartsWith("alex is a different account on this server.", refused.Message, StringComparison.Ordinal);
         AssertUnchanged();
     }
@@ -189,7 +193,8 @@ public sealed class AccountEditingTests : AppTestBase
     [Fact]
     public async Task AnAccountThatCantSignInIsntAdded()
     {
-        await Assert.ThrowsAsync<CalDavException>(() => _accounts.AddAccountAsync(new Uri($"{Origin}/"), "alex", "wrong", TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<CalDavException>(
+            () => _accounts.AddAccountAsync(new Uri($"{Origin}/"), "alex", "wrong", TestContext.Current.CancellationToken));
         Assert.Single(Store.GetAccounts());
         AssertUnchanged();
     }
