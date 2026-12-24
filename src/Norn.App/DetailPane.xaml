@@ -132,12 +132,19 @@
                   <TimePicker MinWidth="0" HorizontalAlignment="Stretch" SelectedTime="{x:Bind ViewModel.Detail.DueTime, Mode=OneWay}"
                               SelectedTimeChanged="OnDueTimeChanged" AutomationProperties.Name="Due time"
                               IsEnabled="{x:Bind ViewModel.Detail.HasDueDate, Mode=OneWay, FallbackValue=False}" />
-                  <StackPanel Orientation="Horizontal" Spacing="16">
+                  <Grid ColumnSpacing="4">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
                     <HyperlinkButton Content="No time" Command="{x:Bind ViewModel.Detail.ClearDueTimeCommand, Mode=OneWay}" AutomationProperties.Name="No due time"
                                      IsEnabled="{x:Bind ViewModel.Detail.HasDueTime, Mode=OneWay, FallbackValue=False}" />
-                    <HyperlinkButton Content="No due date" Command="{x:Bind ViewModel.Detail.ClearDueCommand, Mode=OneWay}"
+                    <HyperlinkButton Grid.Column="1" Content="No due date" Command="{x:Bind ViewModel.Detail.ClearDueCommand, Mode=OneWay}"
                                      IsEnabled="{x:Bind ViewModel.Detail.HasDueDate, Mode=OneWay, FallbackValue=False}" />
-                  </StackPanel>
+                    <!-- Only closes: each choice is saved as it's made. -->
+                    <Button Grid.Column="2" Content="OK" MinWidth="72" Style="{StaticResource AccentButtonStyle}" Click="OnDueDoneClick" />
+                  </Grid>
                 </StackPanel>
               </Flyout>
             </DropDownButton.Flyout>
@@ -331,12 +338,19 @@
                   <TimePicker MinWidth="0" HorizontalAlignment="Stretch" SelectedTime="{x:Bind ViewModel.Detail.StartTime, Mode=OneWay}"
                               SelectedTimeChanged="OnStartTimeChanged" AutomationProperties.Name="Start time"
                               IsEnabled="{x:Bind ViewModel.Detail.HasStartDate, Mode=OneWay, FallbackValue=False}" />
-                  <StackPanel Orientation="Horizontal" Spacing="16">
+                  <Grid ColumnSpacing="4">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
                     <HyperlinkButton Content="No time" Command="{x:Bind ViewModel.Detail.ClearStartTimeCommand, Mode=OneWay}" AutomationProperties.Name="No start time"
                                      IsEnabled="{x:Bind ViewModel.Detail.HasStartTime, Mode=OneWay, FallbackValue=False}" />
-                    <HyperlinkButton Content="No start date" Command="{x:Bind ViewModel.Detail.ClearStartCommand, Mode=OneWay}"
+                    <HyperlinkButton Grid.Column="1" Content="No start date" Command="{x:Bind ViewModel.Detail.ClearStartCommand, Mode=OneWay}"
                                      IsEnabled="{x:Bind ViewModel.Detail.HasStartDate, Mode=OneWay, FallbackValue=False}" />
-                  </StackPanel>
+                    <!-- Only closes: each choice is saved as it's made. -->
+                    <Button Grid.Column="2" Content="OK" MinWidth="72" Style="{StaticResource AccentButtonStyle}" Click="OnStartDoneClick" />
+                  </Grid>
                 </StackPanel>
               </Flyout>
             </DropDownButton.Flyout>

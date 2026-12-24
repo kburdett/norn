@@ -514,6 +514,10 @@ public sealed partial class DetailPane : UserControl
         }
     }
 
+    private void OnDueDoneClick(object sender, RoutedEventArgs e) => DueFlyout.Hide();
+
+    private void OnStartDoneClick(object sender, RoutedEventArgs e) => StartFlyout.Hide();
+
     // Only an added date counts: picking a day also reports the old one as removed, which isn't
     // a request to clear it ("No … date" does that).
     private async void OnDueCalendarChanged(CalendarView sender, CalendarViewSelectedDatesChangedEventArgs args)
