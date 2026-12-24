@@ -81,21 +81,13 @@ public sealed partial class Sidebar : UserControl
 
     private void OnPaneOpenedOrClosed(NavigationView sender, object args)
     {
-        // Narrow sidebar: just the two icons, one above the other.
+        // The narrow sidebar is 48 px: a fixed 40 px button with just the icon, centered, fits at any
+        // display scale (sizing it by padding left no room to spare, and clipped at some scales).
         bool open = Navigation.IsPaneOpen;
-        Grid.SetColumn(SyncButton, open ? 1 : 0); // right-justified beside Settings, or below it
-        Grid.SetRow(SyncButton, open ? 0 : 1);
-        SyncButton.HorizontalAlignment = open ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-
-        // The narrow sidebar is 48 px: fixed 40 px buttons with the icon centered fit at any display
-        // scale (sizing them by padding left no room to spare, and clipped at some scales).
         PaneFooterPanel.Margin = new Thickness(4, 4, 4, 8);
-        foreach (Button button in new[] { SettingsButton, SyncButton })
-        {
-            button.Padding = open ? new Thickness(12, 8, 12, 8) : new Thickness(0, 8, 0, 8);
-            button.Width = open ? double.NaN : 40;
-            button.HorizontalContentAlignment = open && ReferenceEquals(button, SettingsButton) ? HorizontalAlignment.Left : HorizontalAlignment.Center;
-        }
+        SettingsButton.Padding = open ? new Thickness(12, 8, 12, 8) : new Thickness(0, 8, 0, 8);
+        SettingsButton.Width = open ? double.NaN : 40;
+        SettingsButton.HorizontalContentAlignment = open ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         SettingsButton.HorizontalAlignment = open ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
         SettingsText.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         ArrangeEntries();

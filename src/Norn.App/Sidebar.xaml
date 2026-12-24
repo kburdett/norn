@@ -10,21 +10,12 @@
                   IsSettingsVisible="False" OpenPaneLength="260" Loaded="OnNavigationLoaded"
                   PaneOpened="OnPaneOpenedOrClosed" PaneClosed="OnPaneOpenedOrClosed"
                   SelectionChanged="OnNavigationSelectionChanged" ItemInvoked="OnNavigationItemInvoked">
-    <!-- Settings, with Sync to its right (just the buttons, stacked, when the sidebar is narrow).
-         Settings is a button here rather than NavigationView's own item, which can't share its
-         row; it shows the same selected look (highlight and accent bar) while the page is open. -->
+    <!-- Settings is a button here rather than NavigationView's own item, which can't have the line
+         above it; it shows the same selected look (highlight and accent bar) while the page is open. -->
     <NavigationView.PaneFooter>
       <!-- The line keeps the footer from reading as one more list, above all when the lists scroll. -->
-      <Grid x:Name="PaneFooterPanel" Margin="4,4,4,8" Padding="0,8,0,0" ColumnSpacing="4" RowSpacing="4"
+      <Grid x:Name="PaneFooterPanel" Margin="4,4,4,8" Padding="0,8,0,0"
             BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="*" />
-          <ColumnDefinition Width="Auto" />
-        </Grid.ColumnDefinitions>
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto" />
-          <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
         <Button x:Name="SettingsButton" Click="OnSettingsClick" Background="Transparent" BorderThickness="0"
                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,8"
                 ToolTipService.ToolTip="Settings" AutomationProperties.Name="Settings">
@@ -36,12 +27,6 @@
         <Rectangle x:Name="SettingsIndicator" Width="3" Height="16" RadiusX="1.5" RadiusY="1.5" Margin="0,0,0,0"
                    HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False"
                    Fill="{ThemeResource AccentFillColorDefaultBrush}" Visibility="Collapsed" />
-        <Button x:Name="SyncButton" Grid.Column="1" HorizontalAlignment="Right" Command="{x:Bind ViewModel.SyncCommand}" Background="Transparent" BorderThickness="0"
-                Padding="12,8" IsEnabled="{x:Bind local:Bind.Not(ViewModel.IsSyncing), Mode=OneWay}"
-                Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasAccounts), Mode=OneWay}"
-                ToolTipService.ToolTip="Sync now (push local changes, then pull)" AutomationProperties.Name="Sync now">
-          <SymbolIcon Symbol="Sync" />
-        </Button>
       </Grid>
     </NavigationView.PaneFooter>
   </NavigationView>
