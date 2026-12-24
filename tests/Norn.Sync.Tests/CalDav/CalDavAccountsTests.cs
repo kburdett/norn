@@ -140,7 +140,8 @@ public sealed class CalDavAccountsTests : IDisposable
         _store.UpsertCollection(account.Id, "/remote.php/dav/calendars/norn/tasks/", "Old name", null, true, false, false);
         using CalDavClient client = new(new Uri(Server), new CalDavCredentials("norn", "pw"), Nextcloud());
 
-        await CalDavAccounts.SyncAsync(client, new StoreWriter(_store), account, new SyncOptions(Push: false, Pull: false, Rediscover: true), cancellationToken: Token);
+        await CalDavAccounts.SyncAsync(client, new StoreWriter(_store), account,
+            new SyncOptions(Push: false, Pull: false, Rediscover: true), cancellationToken: Token);
 
         Assert.Equal(["Personal", "Tasks"], _store.GetCalendars(account.Id).Select(c => c.DisplayName).Order());
     }
@@ -154,7 +155,8 @@ public sealed class CalDavAccountsTests : IDisposable
         FakeDavServer server = Nextcloud();
         using CalDavClient client = new(new Uri(Server), new CalDavCredentials("norn", "pw"), server);
 
-        await CalDavAccounts.SyncAsync(client, new StoreWriter(_store), account, new SyncOptions(Push: false, Pull: false, Rediscover: true), cancellationToken: Token);
+        await CalDavAccounts.SyncAsync(client, new StoreWriter(_store), account,
+            new SyncOptions(Push: false, Pull: false, Rediscover: true), cancellationToken: Token);
 
         Assert.Equal(["Personal", "Tasks"], _store.GetCalendars(account.Id).Select(l => l.DisplayName).Order());
         Assert.Equal(new Uri($"{Server}/remote.php/dav/calendars/norn/"), _store.GetCalendarHomeUrl(account.Id));

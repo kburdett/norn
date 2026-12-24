@@ -120,7 +120,8 @@ public static class TaskMerge
     private static string DescribeDate(IcsDateValue value, TimeZoneInfo zone) => TaskMoment.Parse(value.Value, value.Utc, zone) switch
     {
         null => value.Value,
-        { LocalTime: { } time } => time.ToString(time.Second == 0 ? "yyyy-MM-dd HH:mm" : "yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture),
+        { LocalTime: { } time } =>
+            time.ToString(time.Second == 0 ? "yyyy-MM-dd HH:mm" : "yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture),
         TaskMoment moment => moment.Day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
     };
 
@@ -138,7 +139,9 @@ public static class TaskMerge
         Dictionary<string, List<string>> serverFields = Fields(server);
         List<MergeConflict> conflicts = new();
 
-        foreach (string field in localFields.Keys.Union(serverFields.Keys, StringComparer.Ordinal).Union(baseFields.Keys, StringComparer.Ordinal).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal))
+        IEnumerable<string> names = localFields.Keys.Concat(serverFields.Keys).Concat(baseFields.Keys)
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal);
+        foreach (string field in names)
         {
             string b = Text(baseFields, field);
             string l = Text(localFields, field);

@@ -19,6 +19,9 @@ charset = utf-8
 
 # C# files
 [*.cs]
+# For editors that show it. Neither dotnet format nor an analyzer checks it, so CI does (ci.yml).
+max_line_length = 160
+
 # New line preferences
 csharp_new_line_before_open_brace = all
 csharp_new_line_before_else = true

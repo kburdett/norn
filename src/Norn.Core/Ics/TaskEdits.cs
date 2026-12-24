@@ -218,7 +218,8 @@ public static class TaskEdits
         Alarm alarm = new() { Action = "DISPLAY", Description = string.IsNullOrWhiteSpace(summary) ? "Reminder" : summary };
         if (reminder.AbsoluteUtc is { } absolute)
         {
-            DateTimeOffset at = DateTimeOffset.Parse(absolute, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal);
+            DateTimeOffset at = DateTimeOffset.Parse(
+                absolute, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal);
             Trigger fixedTime = new() { DateTime = TodoRevision.Utc(at) };
             fixedTime.Parameters.Set("VALUE", "DATE-TIME");
             alarm.Trigger = fixedTime;
@@ -414,16 +415,7 @@ public static class TaskEdits
         Edit(rawIcs, now, MarkOpen);
 
     /// <summary>
-    /// A recurring task that's marked completed while its rule still has occurrences left: what
-    /// Thunderbird and some other clients do when you tick off a repeating task (corpus round 1,
-    /// task K). Tasks.org would have advanced it instead. Thunderbird's <c>X-MOZ-GENERATION</c>
-    /// often comes with it, but isn't required.
-    /// </summary>
-    public static bool IsSeriesCompletedEarly(string rawIcs) =>
-        IcsItemParser.Parse(rawIcs).Task?.SeriesCompletedEarly == true;
-
-    /// <summary>
-    /// Repairs a series completed early (<see cref="IsSeriesCompletedEarly"/>): the completion
+    /// Repairs a series completed early (<see cref="TaskFields.SeriesCompletedEarly"/>): the completion
     /// counts as one, so the task reopens at its next occurrence, as if completed in Tasks.org.
     /// The completion day is the day it was marked completed, in <paramref name="zone"/>, when the task says.
     /// </summary>

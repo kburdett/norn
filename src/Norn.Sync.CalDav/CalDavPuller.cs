@@ -52,7 +52,8 @@ public static class CalDavPuller
             await store.RunAsync(s => s.LogSync(calendar.Id, started, "ok",
                 $"{report.Method}: listed {report.Listed}, downloaded {report.Downloaded}, "
                 + $"added {report.Applied.Added}, updated {report.Applied.Updated}, deleted {report.Applied.Deleted}, "
-                + $"kept local changes {report.Applied.SkippedLocalChanges}, parse errors {report.Applied.ParseErrors}"), cancellationToken).ConfigureAwait(false);
+                + $"kept local changes {report.Applied.SkippedLocalChanges}, "
+                + $"parse errors {report.Applied.ParseErrors}"), cancellationToken).ConfigureAwait(false);
             return report;
         }
         catch (CalDavException ex)
@@ -79,7 +80,8 @@ public static class CalDavPuller
         IReadOnlyDictionary<string, ItemState> known = await store.RunAsync(s => s.GetItemStates(calendar.Id), cancellationToken).ConfigureAwait(false);
         if (state.SyncToken is not null)
         {
-            CalDavChanges changes = await CalDavCalendarSync.SyncCollectionAsync(client, calendarUrl, calendar.SyncToken, cancellationToken).ConfigureAwait(false);
+            CalDavChanges changes = await CalDavCalendarSync.SyncCollectionAsync(
+                client, calendarUrl, calendar.SyncToken, cancellationToken).ConfigureAwait(false);
 
             // "Nothing since your token", though the list's token isn't that one: the server is
             // behind Norn, having been restored from a backup. SabreDAV and Stalwart say so until
@@ -137,7 +139,8 @@ public static class CalDavPuller
             .Select(m => m.Url)
             .ToList();
 
-        (IReadOnlyList<CalDavObject> found, IReadOnlyList<Uri> missing) = await CalDavCalendarSync.MultigetAsync(client, calendarUrl, toFetch, cancellationToken).ConfigureAwait(false);
+        (IReadOnlyList<CalDavObject> found, IReadOnlyList<Uri> missing) =
+            await CalDavCalendarSync.MultigetAsync(client, calendarUrl, toFetch, cancellationToken).ConfigureAwait(false);
         deleted.AddRange(missing.Select(u => u.AbsolutePath));
 
         // Made (so parsed) before the store's turn, which edits wait for.

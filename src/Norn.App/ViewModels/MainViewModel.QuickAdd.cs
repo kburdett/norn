@@ -77,7 +77,8 @@ public sealed partial class MainViewModel
         QuickAddText = "";
         try
         {
-            if (await EditAsync(0, "Couldn't add the task", async _ => uid = await Accounts.AddTaskAsync(list.Id, fields, LocalTimes.IanaId(_clock.LocalTimeZone)), fromList: false)
+            string zone = LocalTimes.IanaId(_clock.LocalTimeZone);
+            if (await EditAsync(0, "Couldn't add the task", async _ => uid = await Accounts.AddTaskAsync(list.Id, fields, zone), fromList: false)
                 && uid is { } added) Record($"Added “{fields.Title}” to {list.Name}", null, () => Accounts.DeleteByUidAsync(added));
         }
         finally

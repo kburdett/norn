@@ -87,6 +87,19 @@ public sealed class CalDavClientErrorTests
     }
 
     [Fact]
+    public async Task ARefusedLoginDuringASyncSaysWhatToCheck()
+    {
+        FakeDavServer server = new FakeDavServer().Status("PROPFIND", ListUrl, HttpStatusCode.Unauthorized);
+        using CalDavClient client = new(new Uri(Server), new CalDavCredentials("norn", "a-secret"), server);
+
+        CalDavException ex = await Assert.ThrowsAsync<CalDavException>(
+            () => CalDavCalendarSync.GetStateAsync(client, new Uri(ListUrl), TestContext.Current.CancellationToken));
+
+        Assert.StartsWith($"Login failed at {Server}. Check the user name and password.", ex.Message, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.Unauthorized, ex.StatusCode); // so the app offers to edit the account
+    }
+
+    [Fact]
     public async Task AUserNameInTheServersAddressIsLeftOutToo()
     {
         string url = ListUrl.Replace("https://", "https://norn@", StringComparison.Ordinal);

@@ -38,6 +38,8 @@ internal sealed record TaskFile(string Name, IReadOnlyDictionary<string, string>
             }
             i = end;
         }
-        return tasks.ToDictionary(t => t.Key, t => string.Join("\r\n", ["BEGIN:VCALENDAR", .. header, .. timeZones, .. t.Value, "END:VCALENDAR", ""]), StringComparer.Ordinal);
+        return tasks.ToDictionary(
+            t => t.Key, t => string.Join("\r\n", ["BEGIN:VCALENDAR", .. header, .. timeZones, .. t.Value, "END:VCALENDAR", ""]),
+            StringComparer.Ordinal);
     }
 }

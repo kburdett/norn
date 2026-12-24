@@ -65,7 +65,8 @@ public sealed class EditPlanTests : IAsyncLifetime
     {
         string arguments = $$"""{"uid":"{{uid}}","parentUid":"{{parent}}"}""";
         Assert.Contains(expected, await _session.ErrorAsync("update_task", arguments), StringComparison.Ordinal);
-        Assert.Contains(expected, await _session.ErrorAsync("update_tasks", arguments.Replace($"\"uid\":\"{uid}\"", $"\"uids\":[\"{uid}\",\"mom\"]", StringComparison.Ordinal)), StringComparison.Ordinal);
+        string several = arguments.Replace($"\"uid\":\"{uid}\"", $"\"uids\":[\"{uid}\",\"mom\"]", StringComparison.Ordinal);
+        Assert.Contains(expected, await _session.ErrorAsync("update_tasks", several), StringComparison.Ordinal);
         Assert.Empty(_confirmer.Requests);
         Assert.Empty(Store.GetOutbox());
     }
@@ -74,7 +75,9 @@ public sealed class EditPlanTests : IAsyncLifetime
     public async Task PutsSeveralTasksUnderOneAfterAsking()
     {
         string done = await DoneAsync("update_tasks", """{"uids":["milk","review"],"parentUid":"mom","priority":"high"}""");
-        Assert.Equal("Test Agent wants to change these tasks:\n• Move under “Call Mom”\n• Priority high\nYou can undo it in Agent activity.", _confirmer.Requests.Single().Message);
+        Assert.Equal(
+            "Test Agent wants to change these tasks:\n• Move under “Call Mom”\n• Priority high\nYou can undo it in Agent activity.",
+            _confirmer.Requests.Single().Message);
         Assert.Equal("Changed the priority and parent of 2 tasks: “Buy milk” and “Weekly review”", done);
         Assert.Equal(["mom", "mom"], [await ParentAsync("milk"), await ParentAsync("review")]);
 
@@ -152,10 +155,12 @@ public sealed class EditPlanTests : IAsyncLifetime
     [Fact]
     public async Task AddsTasksWithReminders()
     {
-        string uid = (await _session.ResultAsync("create_task", """{"title":"Call the bank","start":"2026-12-28T09:00","reminders":["0m"]}""")).GetProperty("task").GetProperty("uid").GetString()!;
+        string uid = (await _session.ResultAsync("create_task", """{"title":"Call the bank","start":"2026-12-28T09:00","reminders":["0m"]}"""))
+            .GetProperty("task").GetProperty("uid").GetString()!;
         Assert.Equal(["At start time"], await RemindersAsync(uid));
 
-        List<string> uids = HuginnSession.Uids(await _session.ResultAsync("create_tasks", """{"tasks":[{"title":"Renew the lease","due":"2027-01-15","reminders":["1w","1d"]}]}"""));
+        List<string> uids = HuginnSession.Uids(
+            await _session.ResultAsync("create_tasks", """{"tasks":[{"title":"Renew the lease","due":"2027-01-15","reminders":["1w","1d"]}]}"""));
         Assert.EndsWith(" · 2 reminders", _confirmer.Requests.Single().Tasks.Single(), StringComparison.Ordinal);
         Assert.Equal(["1 week before due", "1 day before due"], await RemindersAsync(uids[0]));
     }

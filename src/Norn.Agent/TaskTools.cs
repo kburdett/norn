@@ -21,7 +21,8 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
     public IEnumerable<McpServerTool> Tools()
     {
         JsonSerializerOptions json = HuginnJson.Options;
-        yield return McpServerTool.Create(ListTaskLists, new() { Name = "list_task_lists", Title = "List task lists", ReadOnly = true, SerializerOptions = json });
+        yield return McpServerTool.Create(ListTaskLists,
+            new() { Name = "list_task_lists", Title = "List task lists", ReadOnly = true, SerializerOptions = json });
         yield return McpServerTool.Create(SearchTasks, new() { Name = "search_tasks", Title = "Find tasks", ReadOnly = true, SerializerOptions = json });
         yield return McpServerTool.Create(GetTask, new() { Name = "get_task", Title = "Get a task", ReadOnly = true, SerializerOptions = json });
     }
@@ -29,22 +30,28 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
     public IEnumerable<McpServerResource> Resources()
     {
         JsonSerializerOptions json = HuginnJson.Options;
-        yield return McpServerResource.Create(ListsResource, new() { UriTemplate = "norn://lists", Name = "lists", Title = "Task lists", MimeType = "application/json", SerializerOptions = json });
-        yield return McpServerResource.Create(TodayResource, new() { UriTemplate = "norn://today", Name = "today", Title = "Today", MimeType = "application/json", SerializerOptions = json });
-        yield return McpServerResource.Create(OverdueResource, new() { UriTemplate = "norn://overdue", Name = "overdue", Title = "Overdue", MimeType = "application/json", SerializerOptions = json });
-        yield return McpServerResource.Create(TaskResource, new() { UriTemplate = "norn://tasks/{uid}", Name = "task", Title = "A task", MimeType = "application/json", SerializerOptions = json });
+        yield return McpServerResource.Create(ListsResource,
+            new() { UriTemplate = "norn://lists", Name = "lists", Title = "Task lists", MimeType = "application/json", SerializerOptions = json });
+        yield return McpServerResource.Create(TodayResource,
+            new() { UriTemplate = "norn://today", Name = "today", Title = "Today", MimeType = "application/json", SerializerOptions = json });
+        yield return McpServerResource.Create(OverdueResource,
+            new() { UriTemplate = "norn://overdue", Name = "overdue", Title = "Overdue", MimeType = "application/json", SerializerOptions = json });
+        yield return McpServerResource.Create(TaskResource,
+            new() { UriTemplate = "norn://tasks/{uid}", Name = "task", Title = "A task", MimeType = "application/json", SerializerOptions = json });
     }
 
     [Description("Lists the user's task lists, by account, with how many open tasks each has.")]
     private TaskListInfo[] ListTaskLists() => store.Read("list_task_lists", Lists);
 
-    [Description("Finds tasks. With no arguments, returns open tasks from every list, earliest due first. The filters combine. Each result's uid can be passed to get_task.")]
+    [Description("Finds tasks. With no arguments, returns open tasks from every list, earliest due first. "
+        + "The filters combine. Each result's uid can be passed to get_task.")]
     private TaskResults SearchTasks(
         [Description("Words to find in the title, notes or categories. Every word must match, as a word or the start of one. Best matches come first.")]
         string? query = null,
         [Description("Only this list: its name or id, from list_task_lists.")]
         string? list = null,
-        [Description("Only open tasks in this view: today (due today or earlier), upcoming (due in the next 7 days, from tomorrow), overdue, started (start date reached, or none) or all.")]
+        [Description("Only open tasks in this view: today (due today or earlier), upcoming (due in the next 7 days, from tomorrow), "
+            + "overdue, started (start date reached, or none) or all.")]
         string? view = null,
         [Description("Only tasks with this category.")]
         string? category = null,
@@ -126,16 +133,16 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
         if (task.ParentUid is { } parentUid && s.FindItemsByUid(parentUid) is [StoredItem parentItem, ..]
             && s.GetTaskDetail(parentItem.Id)?.Task is { } parentTask)
         {
-            parent = new TaskLink(parentUid, Title(parentTask.Summary), StatusName(parentTask.Status));
+            parent = new TaskLink(parentUid, TaskTitle.Of(parentTask.Summary), StatusName(parentTask.Status));
         }
         List<TaskLink> subtasks = s.GetTasks(detail.CalendarId)
             .Where(t => t.ParentUid == uid && t.Uid is not null)
-            .Select(t => new TaskLink(t.Uid!, Title(t.Summary), StatusName(t.Status)))
+            .Select(t => new TaskLink(t.Uid!, TaskTitle.Of(t.Summary), StatusName(t.Status)))
             .ToList();
 
         return new TaskDetails(
             uid,
-            Title(task.Summary),
+            TaskTitle.Of(task.Summary),
             detail.ListName,
             detail.CalendarId,
             Moment(due),
@@ -143,7 +150,8 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
             PriorityName(task.Priority),
             StatusName(task.Status),
             open && due is not null && due.IsOverdue(now),
-            string.IsNullOrEmpty(task.RecurrenceRule) ? null : RecurrenceText.Describe(task.RecurrenceRule, CultureInfo.CurrentCulture, zone, task.RepeatsFromCompletion),
+            string.IsNullOrEmpty(task.RecurrenceRule) ? null
+                : RecurrenceText.Describe(task.RecurrenceRule, CultureInfo.CurrentCulture, zone, task.RepeatsFromCompletion),
             task.Categories,
             string.IsNullOrEmpty(task.Description) ? null : task.Description,
             [.. task.Alarms.Select(a => Reminder(a, zone))],
@@ -162,7 +170,7 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
         TaskMoment? due = t.DueAt(zone);
         return new TaskSummary(
             t.Uid!,
-            Title(t.Summary),
+            TaskTitle.Of(t.Summary),
             t.ListName,
             Moment(due),
             Moment(t.StartAt(zone)),
@@ -201,7 +209,8 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
         return named.Count switch
         {
             1 => named[0].Id,
-            0 => throw new McpException($"There's no list called \"{text}\". The lists are: {string.Join(", ", lists.Select(l => l.Name).Distinct(StringComparer.Ordinal))}."),
+            0 => throw new McpException($"There's no list called \"{text}\". The lists are: "
+                + $"{string.Join(", ", lists.Select(l => l.Name).Distinct(StringComparer.Ordinal))}."),
             _ => throw new McpException($"Several lists are called \"{text}\": "
                 + string.Join("; ", named.Select(l => $"id {l.Id.ToString(CultureInfo.InvariantCulture)} in {l.AccountName}"))
                 + ". Pass the id instead."),
@@ -217,8 +226,6 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
     }
 
     internal static string[] SplitCategories(string categories) => categories.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-
-    internal static string Title(string? summary) => string.IsNullOrWhiteSpace(summary) ? "(no title)" : summary;
 
     internal static string? Moment(TaskMoment? moment) => moment switch
     {

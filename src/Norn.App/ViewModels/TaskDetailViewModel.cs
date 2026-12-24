@@ -250,7 +250,8 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         {
             HasConflictCopy = true;
             ConflictCopyText = string.Join("\n", copy.Fields.Select(field =>
-                $"{field}: yours “{TaskMerge.DescribeField(copy.LocalIcs, field, Zone, culture)}” · server “{TaskMerge.DescribeField(currentIcs, field, Zone, culture)}”"));
+                $"{field}: yours “{TaskMerge.DescribeField(copy.LocalIcs, field, Zone, culture)}” "
+                    + $"· server “{TaskMerge.DescribeField(currentIcs, field, Zone, culture)}”"));
         }
 
         if (blocked is null) return;
@@ -306,7 +307,8 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     public Task SaveRepeatAsync(RepeatEditorViewModel editor)
     {
         ArgumentNullException.ThrowIfNull(editor);
-        if (editor.Rule is not { } rule || (rule.ToRuleText() == _repeat?.ToRuleText() && editor.AfterCompletion == _afterCompletion)) return Task.CompletedTask;
+        if (editor.Rule is not { } rule) return Task.CompletedTask;
+        if (rule.ToRuleText() == _repeat?.ToRuleText() && editor.AfterCompletion == _afterCompletion) return Task.CompletedTask;
         return SetRepeatAsync(rule, editor.AfterCompletion);
     }
 

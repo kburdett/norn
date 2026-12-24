@@ -116,7 +116,8 @@ public sealed class WriteToolsTests : IAsyncLifetime
     [Fact]
     public async Task LeavesOutCharactersATaskCantHold()
     {
-        string uid = (await _session.ResultAsync("create_task", """{"title":"Book\u0007 dentist","notes":"One\u007f\nTwo","categories":["He\u0000alth","\u0001"]}"""))
+        string uid = (await _session.ResultAsync("create_task",
+                """{"title":"Book\u0007 dentist","notes":"One\u007f\nTwo","categories":["He\u0000alth","\u0001"]}"""))
             .GetProperty("task").GetProperty("uid").GetString()!;
         JsonElement task = await GetAsync(uid);
         Assert.Equal("Book dentist", task.GetProperty("title").GetString());
@@ -190,9 +191,11 @@ public sealed class WriteToolsTests : IAsyncLifetime
         Assert.Contains("needs a due date", await _session.ErrorAsync("create_task", """{"title":"X","repeat":"FREQ=DAILY"}"""), StringComparison.Ordinal);
         Assert.Contains("can't use the repeat rule \"every day\"",
             await _session.ErrorAsync("create_task", """{"title":"X","due":"2026-12-20","repeat":"every day"}"""), StringComparison.Ordinal);
-        Assert.Contains("is read-only", await _session.ErrorAsync("create_task", $$"""{"title":"X","list":"{{_session.HomePersonalId}}"}"""), StringComparison.Ordinal);
+        Assert.Contains("is read-only",
+            await _session.ErrorAsync("create_task", $$"""{"title":"X","list":"{{_session.HomePersonalId}}"}"""), StringComparison.Ordinal);
         // A move is checked first (the other account's list is read-only).
-        Assert.Contains("“Personal” is read-only", await _session.ErrorAsync("move_task", $$"""{"uid":"milk","list":"{{_session.HomePersonalId}}"}"""), StringComparison.Ordinal);
+        Assert.Contains("“Personal” is read-only",
+            await _session.ErrorAsync("move_task", $$"""{"uid":"milk","list":"{{_session.HomePersonalId}}"}"""), StringComparison.Ordinal);
         Assert.Contains("Nothing to change", await _session.ErrorAsync("update_task", """{"uid":"milk"}"""), StringComparison.Ordinal);
         Assert.Contains("no task with uid \"nope\"", await _session.ErrorAsync("update_task", """{"uid":"nope","title":"Y"}"""), StringComparison.Ordinal);
 
@@ -318,7 +321,8 @@ public sealed class WriteToolsTests : IAsyncLifetime
         long activity = Latest().Id;
         Store.RecordLocalCreate(_session.PersonalId, "sub", TestIcs.Todo("sub", "Pack", $"RELATED-TO:{uid}"));
 
-        Assert.Contains("has subtasks now", Assert.Throws<StoreRefusalException>(() => Store.UndoAgentActivity(activity, s_later)).Message, StringComparison.Ordinal);
+        Assert.Contains("has subtasks now",
+            Assert.Throws<StoreRefusalException>(() => Store.UndoAgentActivity(activity, s_later)).Message, StringComparison.Ordinal);
         Assert.Single(Store.FindItemsByUid(uid));
     }
 }

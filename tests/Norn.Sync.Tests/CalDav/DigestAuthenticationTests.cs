@@ -63,7 +63,9 @@ public sealed partial class DigestAuthenticationTests
             int count = Convert.ToInt32(sent["nc"], 16);
             if (sent["nonce"] != $"n{_nonce}" || count > UsesPerNonce) return false;
             Assert.Equal(++_lastCount, count); // a repeated count is a replay
-            return sent["response"] == Hash($"{Hash($"{User}:BaikalDAV:{Password}")}:{sent["nonce"]}:{sent["nc"]}:{sent["cnonce"]}:auth:{Hash($"{request.Method}:{sent["uri"]}")}");
+            string login = Hash($"{User}:BaikalDAV:{Password}");
+            string target = Hash($"{request.Method}:{sent["uri"]}");
+            return sent["response"] == Hash($"{login}:{sent["nonce"]}:{sent["nc"]}:{sent["cnonce"]}:auth:{target}");
         }
 
         [GeneratedRegex("""(?<name>\w+)=(?<value>"(\\.|[^"\\])*"|[^,\s]+)""", RegexOptions.ExplicitCapture, 1000)]

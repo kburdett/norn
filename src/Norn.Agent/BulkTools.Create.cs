@@ -61,11 +61,16 @@ internal sealed partial class BulkTools
     /// <param name="Depth">How many of the call's tasks it's under.</param>
     private sealed record Planned(WriteTools.NewTask Task, string Uid, string? ParentUid, int Depth);
 
-    [Description("Adds several tasks at once, such as a project broken down into subtasks. Norn shows the user the whole plan and asks them to allow it first, and waits up to 2 minutes for an answer; all the tasks are added, or none. For one task, use create_task. The change is listed in Norn's agent activity, where the user can undo it as a whole.")]
+    [Description("Adds several tasks at once, such as a project broken down into subtasks. "
+        + "Norn shows the user the whole plan and asks them to allow it first, "
+        + "and waits up to 2 minutes for an answer; all the tasks are added, or none. "
+        + "For one task, use create_task. "
+        + "The change is listed in Norn's agent activity, where the user can undo it as a whole.")]
     private async Task<BulkResult> CreateTasks(
         McpServer server,
         [Description("The tasks, up to 100, in the order to show them, each parent before its subtasks.")] TaskToAdd[] tasks,
-        [Description("The list to add them to: a name or id from list_task_lists. If left out, the first list the user can change, or the parent's list.")] string? list = null,
+        [Description("The list to add them to: a name or id from list_task_lists. "
+            + "If left out, the first list the user can change, or the parent's list.")] string? list = null,
         [Description("Adds them under this existing task: its uid, from search_tasks. Leave out to add them at the top of the list.")] string? parentUid = null,
         CancellationToken cancellationToken = default)
     {
@@ -82,7 +87,8 @@ internal sealed partial class BulkTools
             return await writer.WriteAsync(s =>
             {
                 if (WriteTools.ResolveDestination(s, list, parentUid) != to)
-                    throw new McpException("The list or the parent task changed while the user was deciding, so nothing was added. Look at them again before asking.");
+                    throw new McpException("The list or the parent task changed while the user was deciding, so nothing was added. "
+                        + "Look at them again before asking.");
                 DateTimeOffset now = clock.GetLocalNow();
                 string zone = LocalTimes.IanaId(clock.LocalTimeZone);
                 IReadOnlyList<StoredItem> added = s.RecordLocalCreates(to.ListId,
@@ -100,7 +106,11 @@ internal sealed partial class BulkTools
     private static List<Planned> ParsePlan(TaskToAdd[]? tasks, TimeZoneInfo zone)
     {
         if (tasks is null || tasks.Length == 0) throw new McpException("tasks is required: one or more tasks to add.");
-        if (tasks.Length > MaxTasks) throw new McpException($"At most {MaxTasks} tasks at a time; this call has {tasks.Length}. Add the rest in another call, with parentUid.");
+        if (tasks.Length > MaxTasks)
+        {
+            throw new McpException($"At most {MaxTasks} tasks at a time; this call has {tasks.Length}. "
+                + "Add the rest in another call, with parentUid.");
+        }
 
         List<Planned> plan = new();
         Dictionary<string, Planned> byKey = new(StringComparer.Ordinal);
@@ -118,7 +128,8 @@ internal sealed partial class BulkTools
             WriteTools.NewTask parsed;
             try
             {
-                parsed = WriteTools.ParseNewTask(task.Title, task.Due, task.Start, task.Priority, task.Notes, task.Categories, task.Repeat, task.Reminders, zone);
+                parsed = WriteTools.ParseNewTask(task.Title, task.Due, task.Start, task.Priority, task.Notes,
+                    task.Categories, task.Repeat, task.Reminders, zone);
             }
             catch (McpException e)
             {
@@ -127,7 +138,8 @@ internal sealed partial class BulkTools
 
             Planned? parent = null;
             if (!string.IsNullOrWhiteSpace(task.ParentKey) && !byKey.TryGetValue(task.ParentKey.Trim(), out parent))
-                throw new McpException($"{which} has the parentKey \"{task.ParentKey}\", but no task before it has that key. Put each parent before its subtasks. Nothing was added.");
+                throw new McpException($"{which} has the parentKey \"{task.ParentKey}\", but no task before it has that key. "
+                    + "Put each parent before its subtasks. Nothing was added.");
             Planned planned = new(parsed, Guid.NewGuid().ToString("D"), parent?.Uid, parent is null ? 0 : parent.Depth + 1);
             if (!string.IsNullOrWhiteSpace(task.Key) && !byKey.TryAdd(task.Key.Trim(), planned))
                 throw new McpException($"{which} has the key \"{task.Key}\", which an earlier task has too. Nothing was added.");

@@ -10,7 +10,9 @@ public sealed partial class TaskRowViewModel : TaskListRow
     /// <param name="zone">The user's time zone, which <paramref name="now"/> is in.</param>
     /// <param name="showList">Show which list the task is in (views that mix lists).</param>
     /// <param name="parentTitle">The task it's a subtask of, in views that don't show it under that one.</param>
-    public TaskRowViewModel(StoredTask task, int depth, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture, bool showList = false, string? parentTitle = null)
+    public TaskRowViewModel(
+        StoredTask task, int depth, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture,
+        bool showList = false, string? parentTitle = null)
     {
         ArgumentNullException.ThrowIfNull(task);
         ListName = showList ? task.ListName : "";
@@ -18,7 +20,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
         HasListName = showList;
         ParentTitle = parentTitle ?? "";
         HasParent = ParentTitle.Length > 0;
-        Title = task.ParseError is not null ? $"Couldn't read this task: {task.ParseError}" : task.Summary ?? "(no title)";
+        Title = task.ParseError is not null ? $"Couldn't read this task: {task.ParseError}" : TaskTitle.Of(task.Summary);
         IsCompleted = !task.IsOpen;
         Depth = depth;
 

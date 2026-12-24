@@ -109,7 +109,7 @@ Each task is stored twice: the raw iCalendar text exactly as the server sent it 
 | `sync_log` | Recent syncs, for diagnostics |
 
 - `local_state` is `clean`, `new`, `dirty`, `deleted` or `conflict` (`LocalStates`).
-- **Migrations** (`Migrations.cs`) are forward-only and numbered by `PRAGMA user_version`. Never edit one that has shipped.
+- **Migrations** (`Migrations.cs`, run by `Migrator.cs`) are forward-only and numbered by `PRAGMA user_version`. Never edit one that has shipped.
 - **Line endings:** XML turns CRLF into LF in transit, so a pull puts the CRs back, as RFC 5545 requires.
 - **Subtasks** use `RELATED-TO` with the parent's UID, as Tasks.org does.
 - **Full-text search** uses FTS5 over title, description and categories, kept current by triggers. Writes to `tasks` must be upserts: `INSERT OR REPLACE` doesn't fire the delete trigger and leaves stale entries.

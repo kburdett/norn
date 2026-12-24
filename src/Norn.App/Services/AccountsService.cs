@@ -80,7 +80,8 @@ public sealed partial class AccountsService : IAsyncDisposable
     public Task<SyncSummary> AddAccountAsync(Uri serverUrl, string userName, string password, CancellationToken cancellationToken = default) =>
         RunForAccountsAsync(async () =>
         {
-            StoredAccount account = await CalDavAccounts.AddAsync(_writer, _credentials, serverUrl, userName, password, Handler(userName), cancellationToken).ConfigureAwait(false);
+            StoredAccount account = await CalDavAccounts.AddAsync(
+                _writer, _credentials, serverUrl, userName, password, Handler(userName), cancellationToken).ConfigureAwait(false);
             _log.AccountAdded(account.Id, serverUrl.Host);
             return await SyncCoreAsync(new[] { account }, new SyncOptions(), cancellationToken).ConfigureAwait(false);
         });
@@ -96,7 +97,10 @@ public sealed partial class AccountsService : IAsyncDisposable
             Rediscover: trigger is SyncTrigger.Startup or SyncTrigger.Manual,
             RetryFailedNow: trigger == SyncTrigger.Manual);
         return RunForAccountsAsync(async () =>
-            await SyncCoreAsync(await _writer.RunAsync(s => s.GetAccounts(), cancellationToken).ConfigureAwait(false), options, cancellationToken).ConfigureAwait(false));
+            {
+                IReadOnlyList<StoredAccount> accounts = await _writer.RunAsync(s => s.GetAccounts(), cancellationToken).ConfigureAwait(false);
+                return await SyncCoreAsync(accounts, options, cancellationToken).ConfigureAwait(false);
+            });
     }
 
     /// <summary>Adds a task from quick add to a list (saved locally; the next sync uploads it).</summary>
@@ -300,7 +304,8 @@ public sealed partial class AccountsService : IAsyncDisposable
             : account.CredentialReference is { } reference ? _credentials.GetPassword(reference, account.UserName) : null;
         if (secret is null) throw new CalDavException("No password is saved for this account. Enter it to test the connection.");
 
-        CalDavDiscoveryResult discovery = await CalDavAccounts.TestAsync(account.ServerUrl, userName.Trim(), secret, Handler(userName.Trim())).ConfigureAwait(false);
+        CalDavDiscoveryResult discovery = await CalDavAccounts.TestAsync(account.ServerUrl, userName.Trim(),
+            secret, Handler(userName.Trim())).ConfigureAwait(false);
         Uri? known = await _writer.RunAsync(s => s.GetPrincipalUrl(accountId)).ConfigureAwait(false);
         bool same = known is null || string.Equals(known.AbsolutePath.TrimEnd('/'), discovery.PrincipalUrl.AbsolutePath.TrimEnd('/'), StringComparison.Ordinal);
         return new ConnectionCheck(discovery.Calendars.Count(c => c.SupportsTasks), same);

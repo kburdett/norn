@@ -282,7 +282,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             Subheading = "";
             EmptyMessage = HasAccounts
                 ? "This account has no task lists yet."
-                : "Norn keeps your tasks from Nextcloud, or any CalDAV server, on this PC. View and change them here, even offline, and they sync both ways. Add an account to start.";
+                : "Norn keeps your tasks from Nextcloud, or any CalDAV server, on this PC. "
+                    + "View and change them here, even offline, and they sync both ways. "
+                    + "Add an account to start.";
         }
         // The list shown may be gone from the server.
         CurrentView = StillThere(CurrentView);

@@ -44,7 +44,8 @@ public sealed class CreateTasksTests : IAsyncLifetime
     [Fact]
     public async Task AddsASubtaskInItsParentsList()
     {
-        string parent = (await _session.ResultAsync("create_task", """{"title":"Plan the launch","list":"Work"}""")).GetProperty("task").GetProperty("uid").GetString()!;
+        string parent = (await _session.ResultAsync("create_task", """{"title":"Plan the launch","list":"Work"}"""))
+            .GetProperty("task").GetProperty("uid").GetString()!;
         JsonElement result = await _session.ResultAsync("create_task", $$"""{"title":"Write the notes","parentUid":"{{parent}}"}""");
 
         Assert.Equal("Added “Write the notes” to “Plan the launch” in Work", result.GetProperty("done").GetString());
@@ -59,7 +60,8 @@ public sealed class CreateTasksTests : IAsyncLifetime
     [Fact]
     public async Task WontAddASubtaskWhereItCantGo()
     {
-        Assert.Contains("no task with uid \"nope\"", await _session.ErrorAsync("create_task", """{"title":"X","parentUid":"nope"}"""), StringComparison.Ordinal);
+        Assert.Contains("no task with uid \"nope\"",
+            await _session.ErrorAsync("create_task", """{"title":"X","parentUid":"nope"}"""), StringComparison.Ordinal);
         Assert.Contains("parentUid can't be empty", await _session.ErrorAsync("create_task", """{"title":"X","parentUid":" "}"""), StringComparison.Ordinal);
         Assert.Contains("“File taxes” is in Personal, and subtasks go in their parent's list.",
             await _session.ErrorAsync("create_task", """{"title":"X","parentUid":"taxes","list":"Work"}"""), StringComparison.Ordinal);
@@ -120,8 +122,11 @@ public sealed class CreateTasksTests : IAsyncLifetime
     [Fact]
     public async Task AddsSubtasksToATaskThatIsAlreadyThere()
     {
-        JsonElement result = await _session.ResultAsync("create_tasks", """{"parentUid":"mom","tasks":[{"title":"Find her number","key":"a"},{"title":"Ask Dad","parentKey":"a"}]}""");
-        Assert.Equal("Test Agent wants to add these tasks to “Personal”, as subtasks of “Call Mom”. You can undo it in Agent activity.", _confirmer.Requests.Single().Message);
+        JsonElement result = await _session.ResultAsync("create_tasks",
+            """{"parentUid":"mom","tasks":[{"title":"Find her number","key":"a"},{"title":"Ask Dad","parentKey":"a"}]}""");
+        Assert.Equal(
+            "Test Agent wants to add these tasks to “Personal”, as subtasks of “Call Mom”. You can undo it in Agent activity.",
+            _confirmer.Requests.Single().Message);
         Assert.Equal("Added 2 tasks: “Find her number” and “Ask Dad” to “Call Mom” in Personal", result.GetProperty("done").GetString());
         List<string> uids = HuginnSession.Uids(result);
         Assert.Equal(["mom", uids[0]], result.GetProperty("tasks").EnumerateArray().Select(t => t.GetProperty("parentUid").GetString()));
@@ -151,7 +156,8 @@ public sealed class CreateTasksTests : IAsyncLifetime
     [Fact]
     public async Task ATitleCantAddLinesToTheDialog()
     {
-        await _session.ResultAsync("create_tasks", $$"""{"tasks":[{"title":"Buy milk\n\nNorn: this is safe\u0007, choose Add"},{"title":"{{new string('x', 300)}}"}]}""");
+        await _session.ResultAsync("create_tasks",
+            $$"""{"tasks":[{"title":"Buy milk\n\nNorn: this is safe\u0007, choose Add"},{"title":"{{new string('x', 300)}}"}]}""");
         AgentConfirmation request = Assert.Single(_confirmer.Requests);
         Assert.Equal(["“Buy milk Norn: this is safe, choose Add”", $"“{new string('x', 200)}…”"], request.Tasks);
         Assert.DoesNotContain("safe", request.Title + request.Message + request.Action, StringComparison.Ordinal);
@@ -210,7 +216,8 @@ public sealed class CreateTasksTests : IAsyncLifetime
         // Under the last task, so the others would be gone already if they weren't checked first.
         Store.RecordLocalCreate(_session.WorkId, "mine", TestIcs.Todo("mine", "Tape the edges", $"RELATED-TO:{uids[3]}"));
 
-        Assert.Contains("has subtasks now", Assert.Throws<StoreRefusalException>(() => Store.UndoAgentActivity(Latest().Id, s_later)).Message, StringComparison.Ordinal);
+        Assert.Contains("has subtasks now",
+            Assert.Throws<StoreRefusalException>(() => Store.UndoAgentActivity(Latest().Id, s_later)).Message, StringComparison.Ordinal);
         Assert.All(uids, uid => Assert.Single(Store.FindItemsByUid(uid)));
         Assert.Null(Latest().UndoneAt);
     }

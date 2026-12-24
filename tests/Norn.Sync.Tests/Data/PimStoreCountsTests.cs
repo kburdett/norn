@@ -47,7 +47,7 @@ public sealed class PimStoreCountsTests : PimStoreTestBase
     {
         Pull(Item("parent"), Item("child", "parent"), Item("grandchild", "child"));
         long parent = Id("parent");
-        Store.SetLocalState(List.Id, "/cal/tasks/child.ics", state);
+        SetLocalState("child", state);
 
         Assert.Equal(1, Counts()[parent]);
     }

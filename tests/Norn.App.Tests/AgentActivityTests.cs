@@ -132,7 +132,8 @@ public sealed class AgentActivityTests : AppTestBase
     {
         Clock.SetLocalTimeZone(TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris"));
         Clock.SetUtcNow(new DateTimeOffset(2027, 1, 2 + daysLater, 0, 30, 0, TimeSpan.Zero));
-        AgentActivity entry = new(1, DateTimeOffset.Parse(at, CultureInfo.InvariantCulture), "Claude Code", "update_task", "{}", "Renamed it", AgentUndo.RestoreEdits, null, Seen: false);
+        AgentActivity entry = new(1, DateTimeOffset.Parse(at, CultureInfo.InvariantCulture),
+            "Claude Code", "update_task", "{}", "Renamed it", AgentUndo.RestoreEdits, null, Seen: false);
 
         AgentActivityRowViewModel row = new(entry, Clock, CultureInfo.GetCultureInfo("en-US"));
 

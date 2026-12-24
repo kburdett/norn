@@ -51,6 +51,13 @@ public abstract class PimStoreTestBase : IDisposable
 
     protected StoredItem Get(string uid) => Store.FindItemsByUid(uid).Single();
 
+    /// <summary>Puts a task of "Tasks" in a state directly, without the change that leads to it.</summary>
+    protected void SetLocalState(string uid, string state)
+    {
+        Execute($"UPDATE items SET local_state = '{state}' WHERE collection_id = {List.Id} AND uid = '{uid}'");
+        Assert.Equal(state, Store.GetItemStates(List.Id)[$"/cal/tasks/{uid}.ics"].LocalState);
+    }
+
     /// <summary>Runs SQL on the database behind the store's back.</summary>
     protected void Execute(string sql)
     {

@@ -121,7 +121,9 @@ public abstract class AppTestBase : IAsyncLifetime
     {
         ArgumentNullException.ThrowIfNull(list);
         string uid = title.Replace(' ', '-');
-        Store.ApplyPull(list.Id, [new ItemFromServer($"{list.Href}{uid}.ics", "\"1\"", TestIcs.Todo(uid, title, extra))], [], new CollectionSyncState("t1", null));
+        Store.ApplyPull(list.Id,
+            [new ItemFromServer($"{list.Href}{uid}.ics", "\"1\"", TestIcs.Todo(uid, title, extra))],
+            [], new CollectionSyncState("t1", null));
         return Store.FindItemsByUid(uid).Single().Id;
     }
 

@@ -17,10 +17,7 @@ namespace Norn.Core.Ics;
 /// </param>
 /// <param name="TzId">The TZID, if the value had one.</param>
 /// <param name="Utc">The UTC instant (<c>...Z</c>); null for dates, floating times, or a TZID that's neither known nor defined in the item.</param>
-public sealed record IcsDateValue(string Value, string? TzId, string? Utc)
-{
-    public bool IsDateOnly => Value.Length == 10;
-}
+public sealed record IcsDateValue(string Value, string? TzId, string? Utc);
 
 /// <summary>The VTODO fields Norn stores in columns for querying and display.</summary>
 public sealed record TaskFields(
@@ -45,7 +42,8 @@ public sealed record TaskFields(
 
     /// <summary>
     /// A repeating task marked completed while its rule still has dates left: what another app
-    /// (usually Thunderbird) leaves when it ends the whole series.
+    /// (usually Thunderbird) leaves when it ends the whole series. Tasks.org would have moved it on
+    /// to its next date instead. Thunderbird often adds <c>X-MOZ-GENERATION</c>, but it isn't required.
     /// </summary>
     public bool SeriesCompletedEarly { get; init; }
 

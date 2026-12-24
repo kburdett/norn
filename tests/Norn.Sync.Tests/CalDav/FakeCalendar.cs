@@ -180,7 +180,8 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
             return request.Method.Method switch
             {
                 "PROPFIND" => Record(prefix + "PROPFIND", State(collection)),
-                "REPORT" when body.Contains("sync-collection", StringComparison.Ordinal) => Record(prefix + "sync-collection", SyncCollection(collection, body)),
+                "REPORT" when body.Contains("sync-collection", StringComparison.Ordinal) =>
+                    Record(prefix + "sync-collection", SyncCollection(collection, body)),
                 "REPORT" when body.Contains("calendar-query", StringComparison.Ordinal) => Record(prefix + "calendar-query", CalendarQuery(collection)),
                 "REPORT" when body.Contains("calendar-multiget", StringComparison.Ordinal) => Multiget(prefix, body),
                 _ => new HttpResponseMessage(HttpStatusCode.MethodNotAllowed),
@@ -204,7 +205,9 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
         {
             return new HttpResponseMessage(HttpStatusCode.PreconditionFailed)
             {
-                Content = new StringContent($"""<D:error xmlns:D="DAV:" xmlns:A="urn:ietf:params:xml:ns:caldav"><A:max-resource-size>{MaxBytes}</A:max-resource-size></D:error>""", Encoding.UTF8, "application/xml"),
+                Content = new StringContent(
+                    $"""<D:error xmlns:D="DAV:" xmlns:A="urn:ietf:params:xml:ns:caldav"><A:max-resource-size>{MaxBytes}</A:max-resource-size></D:error>""",
+                    Encoding.UTF8, "application/xml"),
             };
         }
 
@@ -273,7 +276,9 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
         {
             return new HttpResponseMessage(HttpStatusCode.Forbidden)
             {
-                Content = new StringContent("""<?xml version="1.0"?><d:error xmlns:d="DAV:"><d:valid-sync-token/></d:error>""", Encoding.UTF8, "application/xml"),
+                Content = new StringContent(
+                    """<?xml version="1.0"?><d:error xmlns:d="DAV:"><d:valid-sync-token/></d:error>""",
+                    Encoding.UTF8, "application/xml"),
             };
         }
 
@@ -294,7 +299,9 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
             ? Response(e.Href, new XElement(s_d + "prop", new XElement(s_d + "getetag", item.ETag)))
             : new XElement(s_d + "response", new XElement(s_d + "href", e.Href), new XElement(s_d + "status", "HTTP/1.1 404 Not Found"))).ToList();
         if (truncated)
-            responses.Add(new XElement(s_d + "response", new XElement(s_d + "href", collection), new XElement(s_d + "status", "HTTP/1.1 507 Insufficient Storage")));
+            responses.Add(new XElement(s_d + "response",
+                new XElement(s_d + "href", collection),
+                new XElement(s_d + "status", "HTTP/1.1 507 Insufficient Storage")));
         return MultiStatus([.. responses, new XElement(s_d + "sync-token", Token(newVersion))]);
     }
 

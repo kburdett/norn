@@ -178,7 +178,7 @@ public sealed partial class ReminderService : IDisposable, IAsyncDisposable
         string? due = DueText.Describe(source.Due, source.DueUtc, local, zone, culture)?.Text;
         string? start = due is null ? DueText.Describe(source.Start, source.StartUtc, local, zone, culture)?.Text : null;
         string? when = due is not null ? $"Due {due}" : start is not null ? $"Starts {start}" : null;
-        return new ReminderNotice(source.Uid, source.Summary ?? "(no title)", when is null ? source.ListName : $"{when} · {source.ListName}");
+        return new ReminderNotice(source.Uid, TaskTitle.Of(source.Summary), when is null ? source.ListName : $"{when} · {source.ListName}");
     }
 
     /// <summary>A snoozed reminder's notification, if its task is still open (it may have no reminder left to schedule).</summary>

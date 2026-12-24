@@ -30,7 +30,8 @@ public sealed class BulkToolsTests : IAsyncLifetime
     public async Task OffersConfirmedToolsAndSaysTheyAsk()
     {
         IList<McpClientTool> tools = await _session.Client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Subset(tools.Select(t => t.Name).ToHashSet(), new HashSet<string> { "create_tasks", "delete_tasks", "complete_tasks", "move_tasks", "update_tasks" });
+        Assert.Subset(tools.Select(t => t.Name).ToHashSet(),
+            new HashSet<string> { "create_tasks", "delete_tasks", "complete_tasks", "move_tasks", "update_tasks" });
         Assert.True(tools.Single(t => t.Name == "delete_tasks").ProtocolTool.Annotations?.DestructiveHint);
         Assert.Contains("permission", _session.Client.ServerInstructions, StringComparison.Ordinal);
         Assert.DoesNotContain('\n', _session.Client.ServerInstructions!);
@@ -183,7 +184,8 @@ public sealed class BulkToolsTests : IAsyncLifetime
         OutboxEntry pending = Store.GetPendingChanges(_session.PersonalId, s_later).Single(e => e.ItemId == receipts.Id);
         Store.MarkConflict(pending, "\"server\"", null, "Changed on the server");
 
-        Assert.Contains("has a conflict with the server's version", await _session.ErrorAsync("delete_tasks", """{"uids":["taxes"]}"""), StringComparison.Ordinal);
+        Assert.Contains("has a conflict with the server's version",
+            await _session.ErrorAsync("delete_tasks", """{"uids":["taxes"]}"""), StringComparison.Ordinal);
         Assert.Empty(_confirmer.Requests);
         Assert.True(Exists("taxes"));
         Assert.True(Exists("receipts"));
@@ -199,8 +201,10 @@ public sealed class BulkToolsTests : IAsyncLifetime
             await _session.ErrorAsync("move_tasks", $$"""{"uids":["milk","mom"],"list":"{{_session.HomePersonalId}}"}"""), StringComparison.Ordinal);
 
         Store.MoveTask(Store.FindItemsByUid("mom").Single().Id, _session.WorkId);
-        Assert.Contains("“Call Mom” has a move waiting to be sent to the server", await _session.ErrorAsync("delete_tasks", """{"uids":["milk","mom"]}"""), StringComparison.Ordinal);
-        Assert.Contains("“Call Mom” has a move waiting to be sent to the server", await _session.ErrorAsync("move_tasks", $$"""{"uids":["mom"],"list":"{{_session.PersonalId}}"}"""), StringComparison.Ordinal);
+        Assert.Contains("“Call Mom” has a move waiting to be sent to the server",
+            await _session.ErrorAsync("delete_tasks", """{"uids":["milk","mom"]}"""), StringComparison.Ordinal);
+        Assert.Contains("“Call Mom” has a move waiting to be sent to the server",
+            await _session.ErrorAsync("move_tasks", $$"""{"uids":["mom"],"list":"{{_session.PersonalId}}"}"""), StringComparison.Ordinal);
 
         Assert.Empty(_confirmer.Requests);
         Assert.True(Exists("milk"));

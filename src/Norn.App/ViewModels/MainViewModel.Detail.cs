@@ -68,7 +68,11 @@ public sealed partial class MainViewModel
         IReadOnlyList<ItemSnapshot> before = _store.Snapshot(itemId, withSubtasks: false);
         string title = Detail?.ItemId == itemId ? Detail.Title : "a task";
         // Changed elsewhere, and not shown yet because of the typing: saving this doesn't make that seen.
-        if (_savingFields == 0 && Detail is { } typedIn && typedIn.ItemId == itemId && before is [var shown] && shown.RawIcs != typedIn.SourceIcs) _detailIsStale = true;
+        if (_savingFields == 0 && Detail is { } typedIn && typedIn.ItemId == itemId
+            && before is [var shown] && shown.RawIcs != typedIn.SourceIcs)
+        {
+            _detailIsStale = true;
+        }
         _savingFields++;
         bool saved;
         try

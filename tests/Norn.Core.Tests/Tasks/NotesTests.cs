@@ -76,7 +76,8 @@ public class NotesTests
     [Fact]
     public void MarkdownBlocksAndStyles()
     {
-        IReadOnlyList<NoteBlock> blocks = Notes.Parse("# Plan\nSome **bold** and *italic* and `code` and ~~gone~~.\n\n- one\n- [x] done\n1. first\n\n> quoted\n\n```\nraw *text*\n```");
+        IReadOnlyList<NoteBlock> blocks = Notes.Parse(
+            "# Plan\nSome **bold** and *italic* and `code` and ~~gone~~.\n\n- one\n- [x] done\n1. first\n\n> quoted\n\n```\nraw *text*\n```");
 
         Assert.Equal(NoteBlockKind.Heading, blocks[0].Kind);
         Assert.Equal(1, blocks[0].Level);

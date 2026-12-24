@@ -17,7 +17,7 @@ public sealed partial class MainViewModel
         StoredItem? item = _store.FindItemsByUid(uid).FirstOrDefault(i => i.LocalState != LocalStates.Deleted);
         return item is null || _store.GetTaskDetail(item.Id) is not { } detail
             ? null
-            : (item.Id, item.CalendarId, detail.Task?.Summary ?? "(no title)");
+            : (item.Id, item.CalendarId, TaskTitle.Of(detail.Task?.Summary));
     }
 
     /// <summary>"Complete" on a reminder: like ticking the task (a repeating one moves on), with undo.</summary>
@@ -72,7 +72,7 @@ public sealed partial class MainViewModel
         CompletionOutcome outcome = CompletionOutcome.Completed;
         if (await EditAsync(row.ItemId, "Couldn't complete the task", async id => outcome = await Accounts.CompleteTaskAsync(id), fromList))
         {
-            // Where a repeating task went goes in the history and the notice, not a toast (design: "toasts only for major events").
+            // Where a repeating task went goes in the history and the notice, not a toast (design: "Notices").
             string? next = outcome == CompletionOutcome.Advanced && _shown.Tasks.FirstOrDefault(t => t.ItemId == row.ItemId) is { } moved
                 ? DueText.Describe(moved.Due, moved.DueUtc, _clock.GetLocalNow(), _clock.LocalTimeZone, CultureInfo.CurrentCulture)?.Text
                 : null;

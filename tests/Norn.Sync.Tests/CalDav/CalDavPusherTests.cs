@@ -58,7 +58,8 @@ public sealed class CalDavPusherTests : IDisposable
 
     private string? LocalSummary(string uid) => _store.GetTasks().SingleOrDefault(t => t.Uid == uid)?.Summary;
 
-    private List<string> Writes => _server.Requests.Where(r => r.StartsWith("PUT", StringComparison.Ordinal) || r.StartsWith("DELETE", StringComparison.Ordinal)).ToList();
+    private List<string> Writes => _server.Requests
+        .Where(r => r.StartsWith("PUT", StringComparison.Ordinal) || r.StartsWith("DELETE", StringComparison.Ordinal)).ToList();
 
     [Fact]
     public async Task CreatesANewTaskOnlyIfNothingIsThere()
@@ -618,7 +619,8 @@ public sealed class CalDavPusherTests : IDisposable
         long id = Item("a").Id;
         Assert.Equal(("move", false), (_store.GetConflict(id)!.Operation, _store.GetConflict(id)!.AddressTaken));
         Assert.Contains("SUMMARY:Changed on the phone", _server.Data("a"), StringComparison.Ordinal);
-        Assert.Contains("can only be finished", Assert.Throws<StoreRefusalException>(() => _store.ResolveConflict(id, keepMine: false)).Message, StringComparison.Ordinal);
+        Assert.Contains("can only be finished",
+            Assert.Throws<StoreRefusalException>(() => _store.ResolveConflict(id, keepMine: false)).Message, StringComparison.Ordinal);
 
         _store.ResolveConflict(id, keepMine: true); // "Finish the move"
         _server.Requests.Clear();

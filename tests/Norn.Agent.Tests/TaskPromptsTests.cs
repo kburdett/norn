@@ -62,7 +62,9 @@ public sealed class TaskPromptsTests
     {
         await using HuginnSession session = await HuginnSession.StartAsync(writable: true, new FakeConfirmer());
         string text = await PromptAsync(session, "break_down_project", """{"project":"Repaint the kitchen by March"}""");
-        Assert.StartsWith("Help me break down a project into tasks. Today is Saturday, 2026-12-19. The project: Repaint the kitchen by March\n", text, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "Help me break down a project into tasks. Today is Saturday, 2026-12-19. The project: Repaint the kitchen by March\n",
+            text, StringComparison.Ordinal);
         Assert.Contains("Ask me which of my lists", text, StringComparison.Ordinal);
         Assert.Contains("Once I agree, add the whole plan with one create_tasks call.", text, StringComparison.Ordinal);
         Assert.Contains("Don't change anything until I've agreed.", text, StringComparison.Ordinal);
@@ -75,7 +77,8 @@ public sealed class TaskPromptsTests
         await using HuginnSession session = await HuginnSession.StartAsync(writable: true);
         string text = await PromptAsync(session, "break_down_project", """{"project":"Release 2.0","list":"work"}""");
         Assert.Contains("It goes in my “Work” list", text, StringComparison.Ordinal);
-        Assert.Contains("add the project's task with create_task, then its subtasks, with parentUid", text, StringComparison.Ordinal); // no create_tasks without a confirmer
+        // no create_tasks without a confirmer
+        Assert.Contains("add the project's task with create_task, then its subtasks, with parentUid", text, StringComparison.Ordinal);
         Assert.DoesNotContain("create_tasks", text, StringComparison.Ordinal);
         Assert.Equal(["ship"], HuginnSession.Uids(Section(text, "Open tasks in “Work”")));
     }

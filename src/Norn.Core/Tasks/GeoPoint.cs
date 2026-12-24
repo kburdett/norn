@@ -124,7 +124,8 @@ public static partial class GeoInput
     private static partial Regex GooglePin();
 
     /// <summary>?q=, ?query=, ?ll=, ?sll=, ?destination=, ?cp= (Bing uses ~ between them).</summary>
-    [GeneratedRegex(@"[?&](?:q|query|ll|sll|destination|daddr|cp)=(?<lat>" + Number + @")(?:,|%2C|~)\s*(?<lon>" + Number + ")", RegexOptions.IgnoreCase, RegexTimeoutMs)]
+    [GeneratedRegex(@"[?&](?:q|query|ll|sll|destination|daddr|cp)=(?<lat>" + Number + @")(?:,|%2C|~)\s*(?<lon>" + Number + ")",
+        RegexOptions.IgnoreCase, RegexTimeoutMs)]
     private static partial Regex QueryPair();
 
     [GeneratedRegex(@"^geo:(?<lat>" + Number + "),(?<lon>" + Number + ")", RegexOptions.IgnoreCase, RegexTimeoutMs)]

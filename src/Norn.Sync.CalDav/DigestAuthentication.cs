@@ -47,7 +47,9 @@ internal sealed partial class DigestAuthentication
     {
         Dictionary<string, string> values = new(StringComparer.OrdinalIgnoreCase);
         foreach (Match match in Parameter().Matches(challenge))
-            values[match.Groups["name"].Value] = match.Groups["quoted"] is { Success: true } quoted ? Escaped().Replace(quoted.Value, "${character}") : match.Groups["token"].Value;
+            values[match.Groups["name"].Value] = match.Groups["quoted"] is { Success: true } quoted
+                ? Escaped().Replace(quoted.Value, "${character}")
+                : match.Groups["token"].Value;
 
         if (!values.TryGetValue("realm", out string? realm) || !values.TryGetValue("nonce", out string? nonce)) return null;
         string? algorithm = values.GetValueOrDefault("algorithm");
@@ -73,14 +75,17 @@ internal sealed partial class DigestAuthentication
         string response = Hash(_hasQop ? $"{user}:{_nonce}:{count}:{clientNonce}:auth:{request}" : $"{user}:{_nonce}:{request}");
 
         StringBuilder header = new();
-        header.Append(CultureInfo.InvariantCulture, $"username={Quote(_credentials.UserName)}, realm={Quote(_realm)}, nonce={Quote(_nonce)}, uri={Quote(uri)}, response=\"{response}\"");
+        header.Append(CultureInfo.InvariantCulture,
+            $"username={Quote(_credentials.UserName)}, realm={Quote(_realm)}, nonce={Quote(_nonce)}, "
+            + $"uri={Quote(uri)}, response=\"{response}\"");
         if (_algorithm is not null) header.Append(CultureInfo.InvariantCulture, $", algorithm={_algorithm}");
         if (_opaque is not null) header.Append(CultureInfo.InvariantCulture, $", opaque={Quote(_opaque)}");
         if (_hasQop) header.Append(CultureInfo.InvariantCulture, $", qop=auth, nc={count}, cnonce=\"{clientNonce}\"");
         return new AuthenticationHeaderValue(Scheme, header.ToString());
     }
 
-    [SuppressMessage("Security", "CA5351:Do Not Use Broken Cryptographic Algorithms", Justification = "The server chooses; MD5 is all Baikal offers. HTTPS is what protects the sign-in.")]
+    [SuppressMessage("Security", "CA5351:Do Not Use Broken Cryptographic Algorithms",
+        Justification = "The server chooses; MD5 is all Baikal offers. HTTPS is what protects the sign-in.")]
     private string Hash(string text)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(text);

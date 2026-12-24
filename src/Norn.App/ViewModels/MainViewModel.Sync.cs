@@ -106,12 +106,14 @@ public sealed partial class MainViewModel
         if (summary is { Conflicts: > 0 })
         {
             ShowStatus(NoticeSeverity.Warning, "Conflicts need a decision",
-                $"{Phrases.Count(summary.Conflicts, "task")} couldn't be merged with the server's version (for example, deleted there). Open each one to choose.");
+                $"{Phrases.Count(summary.Conflicts, "task")} couldn't be merged with the server's version (for example, deleted there). "
+                    + "Open each one to choose.");
         }
         if (summary is { KeptAside: > 0 })
         {
             ShowStatus(NoticeSeverity.Warning, "Changed here and on the server",
-                $"{Phrases.Count(summary.KeptAside, "task")} had the same field changed on both sides. The server's values are used; yours are kept on the task, to use instead.");
+                $"{Phrases.Count(summary.KeptAside, "task")} had the same field changed on both sides. "
+                    + "The server's values are used; yours are kept on the task, to use instead.");
         }
     }
 

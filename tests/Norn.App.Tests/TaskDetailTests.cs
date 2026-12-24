@@ -291,12 +291,15 @@ public sealed class TaskDetailTests : AppTestBase
     [InlineData("move", false, true, "Already in this list on the server", "Finish the move", "", false)]
     [InlineData("move", false, false, "Changed in its old list", "Finish the move", "", false)]
     [InlineData("update", false, false, "Changed here and on the server", "Keep mine", "Use the server's", true)]
-    public void AConflictSaysWhatHappenedAndWhatCanBeDone(string operation, bool isGone, bool addressTaken, string title, string mine, string server, bool canUseServer)
+    public void AConflictSaysWhatHappenedAndWhatCanBeDone(
+        string operation, bool isGone, bool addressTaken, string title, string mine, string server, bool canUseServer)
     {
         string ics = TestIcs.Todo("report", "Report");
         TaskDetailViewModel pane = Pane(new TaskDetail(1, IcsItemParser.Parse(ics).Task, "Inbox", IsReadOnly: false, LocalStates.Conflict, null));
 
-        pane.SetConflicts(null, new ConflictVersions(ics, isGone ? null : ics) { Operation = operation, AddressTaken = addressTaken }, ics, CultureInfo.InvariantCulture);
+        pane.SetConflicts(null,
+            new ConflictVersions(ics, isGone ? null : ics) { Operation = operation, AddressTaken = addressTaken },
+            ics, CultureInfo.InvariantCulture);
 
         Assert.True(pane.HasBlockedConflict);
         Assert.NotEmpty(pane.BlockedMessage);

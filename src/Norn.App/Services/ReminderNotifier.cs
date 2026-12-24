@@ -188,7 +188,8 @@ public sealed partial class ReminderNotifier : IReminderNotifier, IDisposable
     {
         if (!args.Arguments.TryGetValue(ActionArgument, out string? action)) return null;
         args.Arguments.TryGetValue(UidArgument, out string? uid);
-        int minutes = args.UserInput.TryGetValue(SnoozeInput, out string? chosen) && int.TryParse(chosen, NumberStyles.None, CultureInfo.InvariantCulture, out int m)
+        int minutes = args.UserInput.TryGetValue(SnoozeInput, out string? chosen)
+            && int.TryParse(chosen, NumberStyles.None, CultureInfo.InvariantCulture, out int m)
             ? m
             : DefaultSnoozeMinutes;
         return new ReminderAction(action, uid, minutes);

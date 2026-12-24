@@ -9,7 +9,8 @@ namespace Norn.Core.Tasks;
 public static class RecurrenceText
 {
     /// <summary>The rule parts <see cref="Describe"/> can put in words.</summary>
-    private static readonly HashSet<string> s_known = new(["FREQ", "INTERVAL", "BYDAY", "BYMONTHDAY", "BYMONTH", "COUNT", "UNTIL", "WKST"], StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> s_known = new(
+        ["FREQ", "INTERVAL", "BYDAY", "BYMONTHDAY", "BYMONTH", "COUNT", "UNTIL", "WKST"], StringComparer.OrdinalIgnoreCase);
 
     /// <summary>RFC 5545's weekdays, indexed by <see cref="DayOfWeek"/>.</summary>
     internal static string[] DayCodes { get; } = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
@@ -64,7 +65,8 @@ public static class RecurrenceText
 
         if (parts.TryGetValue("BYMONTHDAY", out string? monthDays))
         {
-            List<string?> described = monthDays.Split(',').Select(d => int.TryParse(d, CultureInfo.InvariantCulture, out int md) && md != 0 && Math.Abs(md) <= 31
+            List<string?> described = monthDays.Split(',')
+                .Select(d => int.TryParse(d, CultureInfo.InvariantCulture, out int md) && md != 0 && Math.Abs(md) <= 31
                 ? (md == -1 ? "last day" : md < 0 ? $"{Ordinal(-md)} to last day" : Ordinal(md)) : null).ToList();
             if (described.Contains(null)) return rrule;
             text += " on the " + string.Join(", ", described);
