@@ -84,7 +84,7 @@
         </InfoBar>
 
         <HyperlinkButton Content="{x:Bind ViewModel.PaneParentText, Mode=OneWay}" Click="OnPaneParentClick" Padding="0,2" Margin="0,-8,0,0"
-                         ToolTipService.ToolTip="Open the task this is part of"
+                         ToolTipService.ToolTip="Open parent task"
                          Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasPaneParent), Mode=OneWay}" />
 
         <!-- One compact row each, the most used first. A date is a button showing its value; it
