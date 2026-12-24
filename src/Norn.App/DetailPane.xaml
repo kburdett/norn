@@ -101,6 +101,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
           </Grid.RowDefinitions>
 
           <!-- The list: choosing another moves the task (and its subtasks) within the account. -->
@@ -160,9 +161,39 @@
             </DropDownButton.Flyout>
           </DropDownButton>
 
+          <TextBlock Grid.Row="2" Text="Start" VerticalAlignment="Center" />
+          <DropDownButton x:Name="StartButton" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                          Content="{x:Bind ViewModel.Detail.StartText, Mode=OneWay}"
+                          AutomationProperties.Name="{x:Bind local:Bind.Prefix('Start date: ', ViewModel.Detail.StartText), Mode=OneWay}"
+                          IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
+            <DropDownButton.Flyout>
+              <Flyout x:Name="StartFlyout" Placement="BottomEdgeAlignedLeft" Opening="OnDateFlyoutOpening">
+                <StackPanel Spacing="8">
+                  <CalendarView x:Name="StartCalendar" SelectionMode="Single" SelectedDatesChanged="OnStartCalendarChanged" />
+                  <TimePicker MinWidth="0" HorizontalAlignment="Stretch" SelectedTime="{x:Bind ViewModel.Detail.StartTime, Mode=OneWay}"
+                              SelectedTimeChanged="OnStartTimeChanged" AutomationProperties.Name="Start time"
+                              IsEnabled="{x:Bind ViewModel.Detail.HasStartDate, Mode=OneWay, FallbackValue=False}" />
+                  <Grid ColumnSpacing="4">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <HyperlinkButton Content="No time" Command="{x:Bind ViewModel.Detail.ClearStartTimeCommand, Mode=OneWay}" AutomationProperties.Name="No start time"
+                                     IsEnabled="{x:Bind ViewModel.Detail.HasStartTime, Mode=OneWay, FallbackValue=False}" />
+                    <HyperlinkButton Grid.Column="1" Content="No start date" Command="{x:Bind ViewModel.Detail.ClearStartCommand, Mode=OneWay}"
+                                     IsEnabled="{x:Bind ViewModel.Detail.HasStartDate, Mode=OneWay, FallbackValue=False}" />
+                    <!-- Only closes: each choice is saved as it's made. -->
+                    <Button Grid.Column="2" Content="OK" MinWidth="72" Style="{StaticResource AccentButtonStyle}" Click="OnStartDoneClick" />
+                  </Grid>
+                </StackPanel>
+              </Flyout>
+            </DropDownButton.Flyout>
+          </DropDownButton>
+
           <!-- Repeat (design: "Repeat"): the rule in words; its editor is made on opening. -->
-          <TextBlock Grid.Row="2" Text="Repeat" VerticalAlignment="Center" />
-          <DropDownButton x:Name="RepeatButton" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+          <TextBlock Grid.Row="3" Text="Repeat" VerticalAlignment="Center" />
+          <DropDownButton x:Name="RepeatButton" Grid.Row="3" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                           AutomationProperties.Name="{x:Bind local:Bind.Prefix('Repeat: ', ViewModel.Detail.RepeatLabel), Mode=OneWay}"
                           IsEnabled="{x:Bind ViewModel.Detail.CanEditRepeat, Mode=OneWay, FallbackValue=False}">
             <TextBlock Text="{x:Bind ViewModel.Detail.RepeatLabel, Mode=OneWay}" TextWrapping="Wrap" />
@@ -173,8 +204,8 @@
 
           <!-- Reminders (design: "Reminders"): the list, each with a remove button, then quick
                choices relative to the due (or start) date and a set time. Built on opening. -->
-          <TextBlock Grid.Row="3" Text="Reminders" VerticalAlignment="Center" />
-          <DropDownButton x:Name="RemindersButton" Grid.Row="3" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+          <TextBlock Grid.Row="4" Text="Reminders" VerticalAlignment="Center" />
+          <DropDownButton x:Name="RemindersButton" Grid.Row="4" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                           AutomationProperties.Name="{x:Bind local:Bind.Prefix('Reminders: ', ViewModel.Detail.RemindersText), Mode=OneWay}"
                           IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
             <TextBlock Text="{x:Bind ViewModel.Detail.RemindersText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
@@ -205,8 +236,8 @@
           </DropDownButton>
 
           <!-- Priority: (1) none (2) low (3) medium (4) high, named, in their colors. -->
-          <TextBlock Grid.Row="4" Text="Priority" VerticalAlignment="Center" />
-          <ContentControl Grid.Row="4" Grid.Column="1" IsTabStop="False"
+          <TextBlock Grid.Row="5" Text="Priority" VerticalAlignment="Center" />
+          <ContentControl Grid.Row="5" Grid.Column="1" IsTabStop="False"
                           IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
           <StackPanel Orientation="Horizontal" Spacing="4">
             <RadioButton GroupName="Priority" Content="None" Tag="1" Style="{StaticResource PriorityRadioStyle}" BorderBrush="{ThemeResource PriorityNoneBrush}"
@@ -225,8 +256,8 @@
           </ContentControl>
 
           <!-- Categories: one line; the flyout checks off categories already in use, or adds new ones. -->
-          <TextBlock Grid.Row="5" Text="Categories" VerticalAlignment="Center" />
-          <DropDownButton x:Name="CategoriesButton" Grid.Row="5" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+          <TextBlock Grid.Row="6" Text="Categories" VerticalAlignment="Center" />
+          <DropDownButton x:Name="CategoriesButton" Grid.Row="6" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                           AutomationProperties.Name="{x:Bind local:Bind.Prefix('Categories: ', ViewModel.Detail.CategoriesText), Mode=OneWay}"
                           IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
             <TextBlock Text="{x:Bind ViewModel.Detail.CategoriesText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
@@ -326,50 +357,16 @@
         </StackPanel>
 
         <!-- Used less often. -->
-        <Grid ColumnSpacing="12" RowSpacing="8">
+        <Grid ColumnSpacing="12">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" MinWidth="72" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-          </Grid.RowDefinitions>
-
-          <TextBlock Text="Start" VerticalAlignment="Center" />
-          <DropDownButton x:Name="StartButton" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                          Content="{x:Bind ViewModel.Detail.StartText, Mode=OneWay}"
-                          AutomationProperties.Name="{x:Bind local:Bind.Prefix('Start date: ', ViewModel.Detail.StartText), Mode=OneWay}"
-                          IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
-            <DropDownButton.Flyout>
-              <Flyout x:Name="StartFlyout" Placement="BottomEdgeAlignedLeft" Opening="OnDateFlyoutOpening">
-                <StackPanel Spacing="8">
-                  <CalendarView x:Name="StartCalendar" SelectionMode="Single" SelectedDatesChanged="OnStartCalendarChanged" />
-                  <TimePicker MinWidth="0" HorizontalAlignment="Stretch" SelectedTime="{x:Bind ViewModel.Detail.StartTime, Mode=OneWay}"
-                              SelectedTimeChanged="OnStartTimeChanged" AutomationProperties.Name="Start time"
-                              IsEnabled="{x:Bind ViewModel.Detail.HasStartDate, Mode=OneWay, FallbackValue=False}" />
-                  <Grid ColumnSpacing="4">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="Auto" />
-                      <ColumnDefinition Width="*" />
-                      <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <HyperlinkButton Content="No time" Command="{x:Bind ViewModel.Detail.ClearStartTimeCommand, Mode=OneWay}" AutomationProperties.Name="No start time"
-                                     IsEnabled="{x:Bind ViewModel.Detail.HasStartTime, Mode=OneWay, FallbackValue=False}" />
-                    <HyperlinkButton Grid.Column="1" Content="No start date" Command="{x:Bind ViewModel.Detail.ClearStartCommand, Mode=OneWay}"
-                                     IsEnabled="{x:Bind ViewModel.Detail.HasStartDate, Mode=OneWay, FallbackValue=False}" />
-                    <!-- Only closes: each choice is saved as it's made. -->
-                    <Button Grid.Column="2" Content="OK" MinWidth="72" Style="{StaticResource AccentButtonStyle}" Click="OnStartDoneClick" />
-                  </Grid>
-                </StackPanel>
-              </Flyout>
-            </DropDownButton.Flyout>
-          </DropDownButton>
 
           <!-- Location (design: "Location"): coordinates, set by pasting coordinates or a map
                link (read offline). The map button opens it in Google Maps. -->
-          <TextBlock Grid.Row="1" Text="Location" VerticalAlignment="Center" />
-          <Grid Grid.Row="1" Grid.Column="1">
+          <TextBlock Text="Location" VerticalAlignment="Center" />
+          <Grid Grid.Column="1">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
