@@ -173,7 +173,8 @@
           </Grid>
         </Border>
 
-        <StackPanel Grid.Row="3" Grid.ColumnSpan="2" Margin="0,24,0,0" Spacing="16"
+        <!-- Above the task list, which fills the same space and would take the clicks meant for the buttons here. -->
+        <StackPanel Grid.Row="3" Grid.ColumnSpan="2" Canvas.ZIndex="1" Margin="0,24,0,0" Spacing="16"
                     Visibility="{x:Bind local:Bind.VisibleIfText(ViewModel.EmptyMessage), Mode=OneWay}">
           <TextBlock Text="{x:Bind ViewModel.EmptyMessage, Mode=OneWay}"
                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" MaxWidth="560" HorizontalAlignment="Left" />
