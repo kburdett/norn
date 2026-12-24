@@ -213,7 +213,6 @@
               <Flyout x:Name="RemindersFlyout" Placement="BottomEdgeAlignedLeft" Opening="OnRemindersOpening">
                 <StackPanel Width="300" Spacing="8">
                   <StackPanel x:Name="ReminderRows" Spacing="2" />
-                  <TextBlock Text="Add" Style="{StaticResource BodyStrongTextBlockStyle}" />
                   <StackPanel x:Name="ReminderPresets" />
                   <TextBlock x:Name="ReminderNoDate" Text="Set a due date to add reminders before it." TextWrapping="Wrap"
                              Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
