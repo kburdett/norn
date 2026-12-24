@@ -5,8 +5,8 @@
     xmlns:vm="using:Norn.App.ViewModels"
     xmlns:local="using:Norn.App">
 
-  <!-- Status bar (VS Code style): sync state and when it last finished on the left; unsynced
-       changes on the right. Clicking the sync item syncs now, or after a failure shows why. The
+  <!-- Status bar (VS Code style): sync state on the left: when it last finished, or how
+       many changes wait for the next one (on the right instead while it says something else). Clicking the sync item syncs now, or after a failure shows why. The
        buttons fill the bar: 32 high under its 1 px line. -->
   <Grid Height="33" Padding="8,0" ColumnSpacing="4" BorderThickness="0,1,0,0"
         Background="{ThemeResource LayerOnMicaBaseAltFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"

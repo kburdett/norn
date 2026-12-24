@@ -49,11 +49,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _onStarted = (_, _) => OnUi(() =>
         {
             IsSyncing = true;
+            _isSynced = false;
             SyncStatusText = "Syncing…";
         });
         _onCompleted = (_, run) => OnUi(() => OnSyncCompletedAsync(run).Forget());
         _onWaitingForNetwork = (_, _) => OnUi(() =>
         {
+            _isSynced = false;
             SyncStatusText = "Offline · will sync when you're back online";
             SyncStatusGlyph = ""; // NetworkOffline
         });
@@ -328,6 +330,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     public async Task RebuildAccountAsync(long accountId, string name)
     {
         IsSyncing = true;
+        _isSynced = false;
         SyncStatusText = "Rebuilding from the server…";
         try
         {

@@ -75,8 +75,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
         {
             LocalStates.Conflict => "Conflict: open to choose a version",
             _ when task.HasConflictCopy => "Changed on the server too: open to compare",
-            LocalStates.Clean => "",
-            _ => "Not synced yet",
+            _ => "", // changes not sent yet are counted in the status bar
         };
         HasSyncNote = SyncNote.Length > 0;
         _spoken = string.Join(", ", new[]

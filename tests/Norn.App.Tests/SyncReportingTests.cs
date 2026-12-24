@@ -136,9 +136,21 @@ public sealed class SyncReportingTests : AppTestBase
 
         main.QuickAddText = "New";
         await main.QuickAddAsync();
-        Assert.Equal("1 change not synced", main.PendingChangesText);
+        Assert.Equal(("1 change not synced", ""), (main.SyncStatusText, main.PendingChangesText)); // once, not twice
+        Assert.StartsWith("Synced at", main.SyncStatusTip, StringComparison.Ordinal);
+        await main.ShowAsync(new TaskView.List(Inbox.Id));
+        Assert.DoesNotContain("synced", Row(main, "New").ToString(), StringComparison.OrdinalIgnoreCase);
         Clock.Advance(TimeSpan.FromSeconds(3));
         await UntilAsync(() => Volatile.Read(ref syncs) == 2, "the edit's sync");
+    });
+
+    [Fact]
+    public Task AfterAFailureTheChangesWaitingAreCountedBesideIt() => WithSyncAsync(async main =>
+    {
+        await SyncAsync(main, Failed("Home: no route to host"));
+        main.QuickAddText = "New";
+        await main.QuickAddAsync();
+        Assert.Equal(("Sync didn't finish", "1 change not synced"), (main.SyncStatusText, main.PendingChangesText));
     });
 
     [Fact]
