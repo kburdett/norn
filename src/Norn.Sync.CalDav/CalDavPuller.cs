@@ -1,3 +1,4 @@
+using System.Globalization;
 using Norn.Data;
 
 namespace Norn.Sync.CalDav;
@@ -22,7 +23,33 @@ public enum PullMethod
 }
 
 /// <summary>The outcome of pulling one collection.</summary>
-public sealed record PullReport(PullMethod Method, int Listed, int Downloaded, PullApplied Applied);
+public sealed record PullReport(PullMethod Method, int Listed, int Downloaded, PullApplied Applied)
+{
+    /// <summary>
+    /// The sync in words, for the history: "1 sent, 2 updated (Incremental)". Only what happened is
+    /// counted, or the rare sync that did something would be lost among rows of zeros.
+    /// </summary>
+    /// <param name="sent">What was pushed just before; null if nothing was.</param>
+    internal string Describe(PushReport? sent)
+    {
+        List<string> parts = [];
+        Add(sent?.Pushed, "sent");
+        Add(sent?.Merged, "merged");
+        Add(sent?.Conflicts, "in conflict");
+        Add(sent?.Failed, "not sent");
+        Add(Applied.Added, "added");
+        Add(Applied.Updated, "updated");
+        Add(Applied.Deleted, "deleted");
+        Add(Applied.SkippedLocalChanges, "kept as changed here");
+        Add(Applied.ParseErrors, "unreadable");
+        return $"{(parts.Count == 0 ? "No changes" : string.Join(", ", parts))} ({Method})";
+
+        void Add(int? count, string what)
+        {
+            if (count > 0) parts.Add(string.Create(CultureInfo.InvariantCulture, $"{count} {what}"));
+        }
+    }
+}
 
 /// <summary>
 /// Pulls one CalDAV collection into the local store (design: "Muninn: sync engine", Pull):
@@ -35,10 +62,11 @@ public static class CalDavPuller
     /// The collection's state as the calendar home listed it, if it did: saves asking the
     /// collection itself. It may be older than a change made since; the next pull finds that.
     /// </param>
+    /// <param name="sent">What this sync pushed to the collection first, for the history.</param>
     /// <exception cref="CalDavException">The pull failed; the message says why.</exception>
     public static async Task<PullReport> PullAsync(
         CalDavClient client, StoreWriter store, StoredCalendar calendar, Uri calendarUrl,
-        TimeProvider? clock = null, CalDavCollectionState? fromHome = null, CancellationToken cancellationToken = default)
+        TimeProvider? clock = null, CalDavCollectionState? fromHome = null, PushReport? sent = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(store);
@@ -49,11 +77,7 @@ public static class CalDavPuller
         try
         {
             PullReport report = await PullCoreAsync(client, store, calendar, calendarUrl, fromHome, cancellationToken).ConfigureAwait(false);
-            await store.RunAsync(s => s.LogSync(calendar.Id, started, "ok",
-                $"{report.Method}: listed {report.Listed}, downloaded {report.Downloaded}, "
-                + $"added {report.Applied.Added}, updated {report.Applied.Updated}, deleted {report.Applied.Deleted}, "
-                + $"kept local changes {report.Applied.SkippedLocalChanges}, "
-                + $"parse errors {report.Applied.ParseErrors}"), cancellationToken).ConfigureAwait(false);
+            await store.RunAsync(s => s.LogSync(calendar.Id, started, "ok", report.Describe(sent)), cancellationToken).ConfigureAwait(false);
             return report;
         }
         catch (CalDavException ex)

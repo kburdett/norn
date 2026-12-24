@@ -120,8 +120,25 @@ public sealed class SyncRequestTests : IAsyncDisposable
         await Sync(s_interval);
 
         Assert.Equal(logged + 2, _store.GetSyncLog().Count);
-        Assert.All(_store.GetSyncLog(2), e => Assert.StartsWith("TokenUnchanged", e.Detail, StringComparison.Ordinal));
+        Assert.All(_store.GetSyncLog(2), e => Assert.Equal("No changes (TokenUnchanged)", e.Detail));
         Assert.Equal(before, List(FakeCalendar.OtherPath).SyncToken);
+    }
+
+    [Fact]
+    public async Task TheHistoryCountsWhatWasSentAndReceived()
+    {
+        string History() => _store.GetSyncLog().First(e => e.ListName == List().DisplayName).Detail!;
+        await Sync(s_startup);
+        Assert.Equal("1 added (FullSync)", History());
+
+        _store.RecordLocalCreate(List().Id, "new", TaskEdits.NewTask("new", "New", _clock.GetUtcNow()));
+        await Sync(s_interval);
+        Assert.Equal("1 sent (Incremental)", History());
+
+        _store.RecordLocalCreate(List().Id, "newer", TaskEdits.NewTask("newer", "Newer", _clock.GetUtcNow()));
+        _server.Put("a", "A edited");
+        await Sync(s_interval);
+        Assert.Equal("1 sent, 1 updated (Incremental)", History());
     }
 
     [Fact]
