@@ -402,24 +402,14 @@ public sealed partial class MainWindow : Window
 
     private void OnQuickAddClick(object sender, RoutedEventArgs e) => ShowQuickAdd();
 
-    /// <summary>
-    /// Opens quick add across the window, just under the title bar: placed against the window,
-    /// not the button, so it can use the full width.
-    /// </summary>
-    private void ShowQuickAdd()
-    {
-        if (Content is not FrameworkElement root) return;
-        QuickAddFlyout.ShowAt(root, new FlyoutShowOptions
-        {
-            Position = new Windows.Foundation.Point(16, AppTitleBar.ActualHeight),
-            Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft,
-        });
-    }
+    /// <summary>Opens quick add under its button, their right edges in line, wherever it was asked for.</summary>
+    private void ShowQuickAdd() =>
+        QuickAddFlyout.ShowAt(QuickAddButton, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight });
 
-    /// <summary>The window's width less a 16 px margin each side and the flyout's own padding and border (~34 px).</summary>
+    /// <summary>560 px wide with the flyout's own padding and border (~34 px), or what a small window has room for.</summary>
     private void OnQuickAddOpening(object sender, object e)
     {
-        if (Content is FrameworkElement root) QuickAddPanel.Width = Math.Max(320, root.ActualWidth - 32 - 34);
+        if (Content is FrameworkElement root) QuickAddPanel.Width = Math.Clamp(root.ActualWidth - 32 - 34, 320, 526);
         if (_settings.QuickAddHelpOpen && QuickAddHelp.Visibility != Visibility.Visible)
         {
             BuildQuickAddHelp();
