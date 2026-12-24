@@ -255,6 +255,7 @@ A small window never changes the saved layout. A fully covered list is hidden, s
 | Ctrl+1 to 9 | Go to a sidebar entry |
 | Ctrl+Z | Undo |
 | Space / Enter / Delete | Complete / open / delete the selected task |
+| Left / Right | Hide / show the selected task's subtasks |
 | Shift+F10 | Task menu |
 | Esc | Close the pane or search |
 
@@ -296,6 +297,12 @@ The editor (`RepeatRule`, `RepeatEditor`) covers daily to yearly rules, weekdays
 ### Location
 
 Stored as GEO. Tasks.org syncs only the coordinates of a location reminder; its place name, radius and arrive/leave setting stay on the phone. Coordinates can be pasted plainly or as a Google, Apple, OpenStreetMap or Bing link, and are read offline. Short links are refused, since expanding one would mean a request to Google.
+
+### Subtasks in lists
+
+A list shows subtasks under their parent. A parent can be collapsed: it keeps its own details and says how many tasks it hides, which still count in the list's totals. Collapsing over the pane's task opens the parent there instead. Collapsed tasks are remembered in the settings by UID, on this computer only.
+
+Smart lists, categories and search don't nest: each subtask is there for its own date or match, and names its parent. So nothing is collapsed there, and a hidden subtask can't be missed when it's due.
 
 ### Completed tasks
 

@@ -270,7 +270,8 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// The list's keys (design: "Keyboard"): Space completes or unchecks the selected task, Delete
-    /// deletes it (after asking), and Enter opens it, then goes to its title in the detail pane.
+    /// deletes it (after asking), Enter opens it, then goes to its title in the detail pane, and
+    /// Left and Right hide and show its subtasks.
     /// </summary>
     private async void OnTaskListKeyDown(object sender, KeyRoutedEventArgs e)
     {
@@ -296,6 +297,10 @@ public sealed partial class MainWindow : Window
         if (item is not TaskRowViewModel row) return;
         switch (e.Key)
         {
+            case VirtualKey.Left or VirtualKey.Right when row.HasSubtasks:
+                e.Handled = true;
+                await SetCollapsedAsync(row, e.Key == VirtualKey.Left, FocusState.Keyboard);
+                break;
             case VirtualKey.Space when row.CanToggle:
                 e.Handled = true;
                 if (e.KeyStatus.WasKeyDown) break; // held down: once is enough
@@ -311,6 +316,32 @@ public sealed partial class MainWindow : Window
                 DetailPane.FocusTitle(FocusState.Keyboard);
                 break;
         }
+    }
+
+    // ---- Collapsing ----
+
+    private async void OnCollapseClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: TaskRowViewModel row } button)
+            await SetCollapsedAsync(row, !row.IsCollapsed, button.FocusState);
+    }
+
+    /// <summary>Hides or shows a task's subtasks, keeping the focus on its row, which is rebuilt.</summary>
+    private async Task SetCollapsedAsync(TaskRowViewModel row, bool collapsed, FocusState focus)
+    {
+        await ViewModel.SetCollapsedAsync(row, collapsed);
+        // A selected subtask that's hidden now: its parent is selected instead.
+        if (!ViewModel.HasDetail && _selectedKey is { } key && ViewModel.Tasks.All(t => t.Key != key))
+        {
+            _selectedKey = row.Key;
+            ReselectDetailRow();
+        }
+        DispatcherQueue.Run(DispatcherQueuePriority.Low, () =>
+        {
+            TaskListRow? shown = ViewModel.Tasks.FirstOrDefault(t => t.Key == row.Key);
+            if (shown is not null && TaskList.ContainerFromItem(shown) is Control container)
+                container.Focus(focus == FocusState.Unfocused ? FocusState.Programmatic : focus);
+        });
     }
 
     // ---- Completed section ----

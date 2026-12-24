@@ -300,4 +300,83 @@ public sealed class MainViewModelTests : AppTestBase
         Assert.NotNull(problem);
         Assert.Equal(15, defaults.SyncIntervalMinutes);
     }
+
+    /// <summary>"Trip", due, with the subtasks "Pack" (itself with "Socks") and "Book"; and "Other".</summary>
+    private (long Trip, long Pack, long Socks) AddTrip()
+    {
+        long trip = AddTask(Inbox, "Trip", "DUE;VALUE=DATE:20261203");
+        long pack = AddTask(Inbox, "Pack", "RELATED-TO:Trip");
+        long socks = AddTask(Inbox, "Socks", "RELATED-TO:Pack", "DUE;VALUE=DATE:20261202");
+        AddTask(Inbox, "Other");
+        return (trip, pack, socks);
+    }
+
+    [Fact]
+    public Task CollapsingATaskHidesItsSubtasksAndIsRemembered()
+    {
+        AddTrip();
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Inbox.Id));
+            string heading = main.Subheading;
+            Assert.Equal((2, false, "Hide 2 subtasks", ""), Look(main, "Trip"));
+            Assert.False(Row(main, "Other").HasSubtasks);
+
+            await main.SetCollapsedAsync(Row(main, "Trip"), true);
+            Assert.Equal(["Other", "Trip"], Titles(main).Order());
+            Assert.Equal((2, true, "Show 2 subtasks", "2"), Look(main, "Trip"));
+            Assert.True(Row(main, "Trip").HasDue); // its own details stay
+            Assert.EndsWith("2 subtasks hidden", Row(main, "Trip").ToString(), StringComparison.Ordinal);
+            Assert.Equal(heading, main.Subheading); // hidden tasks still count
+            Assert.Equal(["Trip"], Settings.CollapsedTasks);
+
+            await main.ShowAsync(new TaskView.Smart(SmartList.Today)); // these don't nest, so nothing is hidden
+            Assert.Equal(["Socks"], Titles(main));
+            Assert.False(Row(main, "Socks").HasSubtasks);
+            await main.ShowAsync(new TaskView.List(Inbox.Id));
+            Assert.True(Row(main, "Trip").IsCollapsed);
+
+            await main.SetCollapsedAsync(Row(main, "Trip"), false);
+            Assert.Equal(4, Titles(main).Count());
+            Assert.Empty(Settings.CollapsedTasks);
+        });
+
+        static (int, bool, string, string) Look(MainViewModel main, string title)
+        {
+            TaskRowViewModel row = Row(main, title);
+            return (row.Subtasks, row.IsCollapsed, row.CollapseTip, row.HiddenCount);
+        }
+    }
+
+    [Fact]
+    public Task CollapsingOverThePanesTaskOpensItsParent()
+    {
+        (long trip, long pack, long socks) = AddTrip();
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Inbox.Id));
+            main.OpenDetail(socks);
+            await main.SetCollapsedAsync(Row(main, "Pack"), true);
+            Assert.Equal(pack, main.Detail?.ItemId);
+
+            main.OpenDetail(socks); // from the pane's subtasks: it stays open, though it isn't in the list
+            await main.LoadAsync();
+            await main.SetCollapsedAsync(Row(main, "Trip"), true);
+            Assert.Equal(socks, main.Detail?.ItemId);
+            Assert.NotEqual(trip, main.Detail?.ItemId);
+        });
+    }
+
+    [Fact]
+    public Task TasksThatAreGoneAreForgotten()
+    {
+        AddTrip();
+        Settings.CollapsedTasks.Add("deleted long ago");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Inbox.Id));
+            await main.SetCollapsedAsync(Row(main, "Pack"), true);
+            Assert.Equal(["Pack"], Settings.CollapsedTasks);
+        });
+    }
 }
