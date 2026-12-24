@@ -451,12 +451,7 @@ public sealed partial class DetailPane : UserControl
                     paragraph.Inlines.Add(new LineBreak());
                     continue;
                 }
-                Run run = new() { Text = inline.Text };
-                if (inline.Style.HasFlag(NoteStyle.Bold)) run.FontWeight = FontWeights.SemiBold;
-                if (inline.Style.HasFlag(NoteStyle.Italic)) run.FontStyle = FontStyle.Italic;
-                if (inline.Style.HasFlag(NoteStyle.Strikethrough)) run.TextDecorations = TextDecorations.Strikethrough;
-                if (inline.Style.HasFlag(NoteStyle.Code)) run.FontFamily = mono;
-
+                Run run = TitleText.StyledRun(inline);
                 if (inline.Link is { } uri)
                 {
                     // Only http(s), mailto and tel get here (Notes.SafeLink); Windows opens each in its app.

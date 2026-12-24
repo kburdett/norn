@@ -286,6 +286,7 @@ Each field saves when it's committed, and only if it changed. The edit is applie
 - **Times** are shown in the computer's zone and saved in the zone the property already had.
 - **Priority** is written as PRIORITY absent, 9, 5 or 1. Only a change of level is saved, so another app's `PRIORITY:2` isn't rewritten.
 - **Notes** are stored as typed and shown as Markdown. They're untrusted: only `http`, `https`, `mailto` and `tel` links work, and HTML is shown as text.
+- **Titles** in lists show inline Markdown (bold, italic, code, strikethrough) as styles, and links as plain words. The pane's title box has the text as typed.
 - **Moving** a task works within one account, and takes its subtasks along.
 
 ### Repeat

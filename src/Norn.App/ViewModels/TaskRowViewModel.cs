@@ -18,7 +18,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
         ListName = showList ? task.ListName : "";
         ListColor = task.ListColor ?? "";
         HasListName = showList;
-        ParentTitle = parentTitle ?? "";
+        ParentTitle = TaskTitle.Plain(parentTitle ?? "");
         HasParent = ParentTitle.Length > 0;
         Title = task.ParseError is not null ? $"Couldn't read this task: {task.ParseError}" : TaskTitle.Of(task.Summary);
         IsCompleted = !task.IsOpen;
@@ -63,7 +63,8 @@ public sealed partial class TaskRowViewModel : TaskListRow
         // The checkbox works unless the task can't be edited: a read-only list, a conflict
         // waiting to be resolved, or text Norn couldn't read.
         CanToggle = !task.IsReadOnly && task.ParseError is null && task.LocalState != LocalStates.Conflict;
-        CheckBoxName = (IsCompleted ? "Uncheck " : "Complete ") + Title;
+        string plainTitle = TaskTitle.Plain(Title);
+        CheckBoxName = (IsCompleted ? "Uncheck " : "Complete ") + plainTitle;
         CheckBoxTip = task.IsReadOnly ? "This list is read-only"
             : task.ParseError is not null ? "Norn couldn't read this task, so it can't change it"
             : !CanToggle ? "Can't be changed until the conflict is resolved"
@@ -80,7 +81,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
         HasSyncNote = SyncNote.Length > 0;
         _spoken = string.Join(", ", new[]
         {
-            Title,
+            plainTitle,
             IsCompleted ? "completed" : "",
             HasPriority ? PriorityName : "",
             due is null ? "" : IsOverdue ? $"overdue, due {DueText}" : $"due {DueText}",
@@ -111,6 +112,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
 
     public override bool LooksLike(TaskListRow other) => other is TaskRowViewModel row && row._look == _look;
 
+    /// <summary>As typed, with any Markdown (see <see cref="TaskTitle.Runs"/>).</summary>
     public string Title { get; }
 
     /// <summary>The stored item, for edits.</summary>

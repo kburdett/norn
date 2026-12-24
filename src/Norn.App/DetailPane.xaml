@@ -306,7 +306,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                       </Grid.ColumnDefinitions>
-                      <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" Opacity="{x:Bind TitleOpacity}" />
+                      <TextBlock local:TitleText.Title="{x:Bind Title}" TextTrimming="CharacterEllipsis" Opacity="{x:Bind TitleOpacity}" />
                       <TextBlock Grid.Column="1" Text="{x:Bind DueText}" Foreground="{x:Bind local:Bind.CriticalIf(IsOverdue)}" VerticalAlignment="Center"
                                  Style="{StaticResource CaptionTextBlockStyle}" />
                     </Grid>

@@ -1,7 +1,9 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Markdig;
+using Markdig.Extensions.EmphasisExtras;
 using Markdig.Extensions.TaskLists;
+using Markdig.Parsers;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 
@@ -67,6 +69,27 @@ public static partial class Notes
         .UseEmphasisExtras()
         .UseSoftlineBreakAsHardlineBreak()
         .Build();
+
+    // A title is one line of text, so nothing at its start makes it a list, a heading or a quote
+    // ("1. Call Bob"), and of the extras only ~~strikethrough~~ is common enough to be meant.
+    private static readonly MarkdownPipeline s_titlePipeline = TitlePipeline();
+
+    private static MarkdownPipeline TitlePipeline()
+    {
+        MarkdownPipelineBuilder builder = new MarkdownPipelineBuilder().UseEmphasisExtras(EmphasisExtraOptions.Strikethrough);
+        builder.BlockParsers.Clear();
+        builder.BlockParsers.Add(new ParagraphBlockParser());
+        return builder.Build();
+    }
+
+    /// <summary>A title's styled text, with a link as just its words: see <see cref="TaskTitle.Runs"/>.</summary>
+    internal static IReadOnlyList<NoteInline> ParseTitle(string title)
+    {
+        List<NoteInline> runs = [];
+        foreach (ParagraphBlock block in Markdown.Parse(title, s_titlePipeline).OfType<ParagraphBlock>())
+            AddInlines(runs, block.Inline!, NoteStyle.None, MapProvider.Google);
+        return runs.Select(r => r with { Link = null, LinkKind = NoteLinkKind.None }).ToList();
+    }
 
     /// <param name="maps">Where street addresses open.</param>
     public static IReadOnlyList<NoteBlock> Parse(string? text, MapProvider maps = MapProvider.Google)

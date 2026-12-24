@@ -246,7 +246,7 @@
 
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2" Padding="0,6">
                   <!-- Only the title is dimmed (completed, not started): the caption would be too faint to read. -->
-                  <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" Opacity="{x:Bind TitleOpacity}" />
+                  <TextBlock local:TitleText.Title="{x:Bind Title}" TextTrimming="CharacterEllipsis" Opacity="{x:Bind TitleOpacity}" />
                   <StackPanel Orientation="Horizontal" Spacing="12" Visibility="{x:Bind HasDetails}">
                     <FontIcon Glyph="{x:Bind PriorityGlyph}" FontSize="12" Visibility="{x:Bind HasPriority}"
                               Foreground="{x:Bind local:Bind.PriorityColor(PriorityLevel)}" ToolTipService.ToolTip="{x:Bind PriorityName}" />

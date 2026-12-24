@@ -55,6 +55,18 @@ public sealed class MainViewModelTests : AppTestBase
         });
     }
 
+    [Fact]
+    public Task ARowsMarkdownIsntReadOut()
+    {
+        AddTask(Inbox, "Fix `Add`");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Inbox.Id));
+            TaskRowViewModel row = Row(main, "Fix `Add`");
+            Assert.Equal(("Fix Add", "Complete Fix Add"), (row.ToString(), row.CheckBoxName));
+        });
+    }
+
     [Theory]
     [InlineData("errands", "E")]
     [InlineData(" Home", "H")]
