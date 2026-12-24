@@ -232,7 +232,7 @@ Minimal, keyboard-first, and stock WinUI controls wherever possible.
 - **Targets are finger-sized for everyone,** with no touch mode: 40 × 40 for an icon button (`IconButtonStyle`), or 32 high if it's at least 120 wide. The area that reacts can be larger than what's drawn, as with the task checkbox. The status bar is the exception, at 32 high. Anything behind a hover, right-click or shortcut also has a visible way in.
 - **Smart lists** cover every account: **Today** (due today or earlier), **Upcoming** (the next 7 days), **Overdue**, **Started** (start date reached, or none; agents know it as `current`) and **All**. A task whose start is in the future hasn't started, even if it equals the due date.
 - **Lists refresh in place.** Only rows that changed are touched, so scroll position and focus survive a sync.
-- **Color is never the only cue.** Priority also shows as `!`, `!!` or `!!!`, and list colors are adjusted to stay readable (`ListColor.ReadableOn`).
+- **Color is never the only cue.** Priority also shows as an arrow up, a dash or an arrow down, and list colors are adjusted to stay readable (`ListColor.ReadableOn`).
 
 ### Window sizes
 

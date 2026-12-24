@@ -71,6 +71,15 @@ internal static class Bind
         _ => "PriorityNoneCheckBoxStyle",
     });
 
+    /// <summary>The same color, for the arrow in the task's caption.</summary>
+    public static Brush PriorityColor(int level) => Resource<Brush>(level switch
+    {
+        Priority.High => "PriorityHighBrush",
+        Priority.Medium => "PriorityMediumBrush",
+        Priority.Low => "PriorityLowBrush",
+        _ => "PriorityNoneBrush",
+    });
+
     public static InfoBarSeverity Severity(NoticeSeverity severity) => severity switch
     {
         NoticeSeverity.Success => InfoBarSeverity.Success,

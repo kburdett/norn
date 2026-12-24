@@ -47,7 +47,7 @@ public sealed class MainViewModelTests : AppTestBase
             await main.ShowAsync(new TaskView.List(Inbox.Id));
             TaskRowViewModel late = Row(main, "Late"), done = Row(main, "Late but done"), later = Row(main, "Later");
             Assert.Equal([true, false, false], new[] { late, done, later }.Select(r => r.IsOverdue));
-            Assert.Equal((Priority.High, "!!!"), (late.PriorityLevel, late.PriorityMark));
+            Assert.Equal((Priority.High, "\uE74A"), (late.PriorityLevel, late.PriorityGlyph));
             Assert.True(later.IsNotStarted);
             Assert.Equal([1.0, 0.65, 0.65], new[] { late, done, later }.Select(r => r.TitleOpacity));
             Assert.Contains("overdue", late.ToString(), StringComparison.Ordinal);

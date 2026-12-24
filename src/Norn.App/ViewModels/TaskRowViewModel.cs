@@ -41,14 +41,14 @@ public sealed partial class TaskRowViewModel : TaskListRow
         HasLocation = task.HasLocation;
         HasDetails = HasDue || IsRecurring || HasCategories || HasListName || IsNotStarted || HasLocation || HasParent;
 
-        // The priority level: the checkbox's color, and marks in the caption, for anyone who can't
-        // tell the colors apart.
+        // The priority level: the checkbox's color, and an arrow in the caption, for anyone who
+        // can't tell the colors apart.
         int level = Priority.Level(task.Priority);
-        PriorityMark = level switch
+        PriorityGlyph = level switch
         {
-            Priority.High => "!!!",
-            Priority.Medium => "!!",
-            Priority.Low => "!",
+            Priority.High => "\uE74A", // Up
+            Priority.Medium => "\uE738", // Remove: a dash
+            Priority.Low => "\uE74B", // Down
             _ => "",
         };
         HasPriority = level != Priority.None;
@@ -176,8 +176,8 @@ public sealed partial class TaskRowViewModel : TaskListRow
 
     public bool HasDetails { get; }
 
-    /// <summary>"!!!" high, "!!" medium, "!" low; empty for none.</summary>
-    public string PriorityMark { get; }
+    /// <summary>An arrow up for high, a dash for medium, an arrow down for low; empty for none.</summary>
+    public string PriorityGlyph { get; }
 
     public bool HasPriority { get; }
 
