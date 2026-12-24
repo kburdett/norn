@@ -526,6 +526,20 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     public Task PickStartTimeAsync(TimeSpan? time) =>
         _applying || StartDate is null ? Task.CompletedTask : CommitStartAsync(StartDate, time);
 
+    public DateOnly Tomorrow => Today.AddDays(1);
+
+    /// <summary>Next Monday (see <see cref="Reschedule.NextWeek"/>).</summary>
+    public DateOnly NextWeek => Reschedule.NextWeek(Today);
+
+    /// <summary>The quick choices beside the calendar: like the task menu's, the start date moves along if it has to.</summary>
+    public Task MoveDueToAsync(DateOnly day)
+    {
+        (TaskDate? start, TaskDate due) = Reschedule.To(_start, _due, day, HasRepeat);
+        if (due == _due) return Task.CompletedTask;
+        Problem = "";
+        return SaveDueAsync(due, start);
+    }
+
     private const string NeedsDate = "A repeating task needs a date. Set Repeat to “Don't repeat” first.";
 
     private async Task CommitDueAsync(DateTimeOffset? date, TimeSpan? time)
@@ -547,7 +561,12 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         {
             Problem = "";
         }
-        if (due == _due) start = _start;
+        await SaveDueAsync(due, due == _due ? _start : start);
+    }
+
+    /// <summary>Shows the dates, and saves them if the due date changed.</summary>
+    private async Task SaveDueAsync(TaskDate? due, TaskDate? start)
+    {
         Apply(() =>
         {
             (DueDate, DueTime) = ToPickers(due);

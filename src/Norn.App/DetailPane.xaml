@@ -128,6 +128,16 @@
             <DropDownButton.Flyout>
               <Flyout x:Name="DueFlyout" Placement="BottomEdgeAlignedLeft" Opening="OnDateFlyoutOpening">
                 <StackPanel Spacing="8">
+                  <!-- As in the task's menu. They leave the flyout open, for a time. -->
+                  <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button Content="Tomorrow" HorizontalAlignment="Stretch" Click="OnDueTomorrowClick" AutomationProperties.Name="Due tomorrow" />
+                    <Button x:Name="DueNextWeek" Grid.Column="1" Content="Next week" HorizontalAlignment="Stretch" Click="OnDueNextWeekClick"
+                            AutomationProperties.Name="Due next week" />
+                  </Grid>
                   <CalendarView x:Name="DueCalendar" SelectionMode="Single" SelectedDatesChanged="OnDueCalendarChanged" />
                   <TimePicker MinWidth="0" HorizontalAlignment="Stretch" SelectedTime="{x:Bind ViewModel.Detail.DueTime, Mode=OneWay}"
                               SelectedTimeChanged="OnDueTimeChanged" AutomationProperties.Name="Due time"

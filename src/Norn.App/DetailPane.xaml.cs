@@ -497,9 +497,17 @@ public sealed partial class DetailPane : UserControl
     private void OnDateFlyoutOpening(object sender, object e)
     {
         if (ViewModel.Detail is not { } detail) return;
-        (CalendarView calendar, DateTimeOffset? date) = ReferenceEquals(sender, StartFlyout)
-            ? (StartCalendar, detail.StartDate)
-            : (DueCalendar, detail.DueDate);
+        if (ReferenceEquals(sender, StartFlyout))
+        {
+            ShowInCalendar(StartCalendar, detail.StartDate);
+            return;
+        }
+        ShowInCalendar(DueCalendar, detail.DueDate);
+        ToolTipService.SetToolTip(DueNextWeek, detail.NextWeek.ToString("dddd, MMMM d", CultureInfo.CurrentCulture));
+    }
+
+    private void ShowInCalendar(CalendarView calendar, DateTimeOffset? date)
+    {
         _syncingCalendar = true;
         try
         {
@@ -512,6 +520,23 @@ public sealed partial class DetailPane : UserControl
         {
             _syncingCalendar = false;
         }
+    }
+
+    private async void OnDueTomorrowClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.Detail is { } detail) await MoveDueAsync(detail, detail.Tomorrow);
+    }
+
+    private async void OnDueNextWeekClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.Detail is { } detail) await MoveDueAsync(detail, detail.NextWeek);
+    }
+
+    private async Task MoveDueAsync(TaskDetailViewModel detail, DateOnly day)
+    {
+        Task saving = detail.MoveDueToAsync(day);
+        ShowInCalendar(DueCalendar, detail.DueDate); // set already; saving takes a moment longer
+        await saving;
     }
 
     private void OnDueDoneClick(object sender, RoutedEventArgs e) => DueFlyout.Hide();

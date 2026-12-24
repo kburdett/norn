@@ -276,6 +276,21 @@ public sealed class TaskDetailTests : AppTestBase
     });
 
     [Fact]
+    public Task QuickDatesKeepTheTimeAndMoveTheStartIfTheyMust() =>
+        WithPaneAsync(["DTSTART;VALUE=DATE:20261204", "DUE:20261204T170000Z"], async (main, pane) =>
+        {
+            await pane.MoveDueToAsync(pane.NextWeek);
+            Assert.Equal(("Mon, Dec 7, 5:00 PM", "Fri, Dec 4"), (pane.DueText, pane.StartText));
+            await pane.MoveDueToAsync(pane.NextWeek); // there already
+            Assert.Single(main.History);
+
+            await pane.MoveDueToAsync(pane.Tomorrow);
+            Assert.Equal(("Thu, Dec 3, 5:00 PM", false), (pane.DueText, pane.HasProblem));
+            Assert.StartsWith("2026-12-03T17:00", Stored("Report").Due, StringComparison.Ordinal);
+            Assert.True(string.CompareOrdinal(Stored("Report").Start, "2026-12-03") <= 0);
+        });
+
+    [Fact]
     public Task ARepeatingTaskKeepsADate() => WithPaneAsync([Due, "RRULE:FREQ=DAILY"], async (main, pane) =>
     {
         await pane.ClearDueCommand.ExecuteAsync(null);
