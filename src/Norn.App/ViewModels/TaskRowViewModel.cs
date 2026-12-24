@@ -10,9 +10,11 @@ public sealed partial class TaskRowViewModel : TaskListRow
     /// <param name="zone">The user's time zone, which <paramref name="now"/> is in.</param>
     /// <param name="showList">Show which list the task is in (views that mix lists).</param>
     /// <param name="parentTitle">The task it's a subtask of, in views that don't show it under that one.</param>
+    /// <param name="subtasks">How many tasks are under it, in views that show them there.</param>
+    /// <param name="isCollapsed">Those are hidden.</param>
     public TaskRowViewModel(
         StoredTask task, int depth, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture,
-        bool showList = false, string? parentTitle = null)
+        bool showList = false, string? parentTitle = null, int subtasks = 0, bool isCollapsed = false)
     {
         ArgumentNullException.ThrowIfNull(task);
         ListName = showList ? task.ListName : "";
@@ -23,6 +25,8 @@ public sealed partial class TaskRowViewModel : TaskListRow
         Title = task.ParseError is not null ? $"Couldn't read this task: {task.ParseError}" : TaskTitle.Of(task.Summary);
         IsCompleted = !task.IsOpen;
         Depth = depth;
+        Subtasks = subtasks;
+        IsCollapsed = isCollapsed;
 
         DueDisplay? due = Norn.Core.Tasks.DueText.Describe(task.Due, task.DueUtc, now, zone, culture);
         DueText = due?.Text ?? "";
@@ -65,6 +69,8 @@ public sealed partial class TaskRowViewModel : TaskListRow
         CanToggle = !task.IsReadOnly && task.ParseError is null && task.LocalState != LocalStates.Conflict;
         string plainTitle = TaskTitle.Plain(Title);
         CheckBoxName = (IsCompleted ? "Uncheck " : "Complete ") + plainTitle;
+        CollapseTip = $"{(isCollapsed ? "Show" : "Hide")} {Phrases.Count(subtasks, "subtask")}";
+        CollapseName = $"{CollapseTip} of {plainTitle}";
         CheckBoxTip = task.IsReadOnly ? "This list is read-only"
             : task.ParseError is not null ? "Norn couldn't read this task, so it can't change it"
             : !CanToggle ? "Can't be changed until the conflict is resolved"
@@ -93,16 +99,17 @@ public sealed partial class TaskRowViewModel : TaskListRow
             Categories,
             IsCompletedEarly ? "ended early by another app" : "",
             SyncNote,
+            isCollapsed ? $"{Phrases.Count(subtasks, "subtask")} hidden" : "",
         }.Where(part => part.Length > 0));
         _look = new Look(Title, IsCompleted, depth, DueText, IsOverdue, IsNotStarted, StartText, IsRecurring, Categories,
-            HasLocation, ListName, ParentTitle, ListColor, level, IsCompletedEarly, CanToggle, CheckBoxTip, SyncNote);
+            HasLocation, ListName, ParentTitle, ListColor, level, IsCompletedEarly, CanToggle, CheckBoxTip, SyncNote, subtasks, isCollapsed);
     }
 
     /// <summary>Everything the row shows.</summary>
     private readonly record struct Look(
         string Title, bool IsCompleted, int Depth, string DueText, bool IsOverdue, bool IsNotStarted, string StartText,
         bool IsRecurring, string Categories, bool HasLocation, string ListName, string ParentTitle, string ListColor, int PriorityLevel,
-        bool IsCompletedEarly, bool CanToggle, string CheckBoxTip, string SyncNote);
+        bool IsCompletedEarly, bool CanToggle, string CheckBoxTip, string SyncNote, int Subtasks, bool IsCollapsed);
 
     private readonly Look _look;
 
@@ -158,6 +165,26 @@ public sealed partial class TaskRowViewModel : TaskListRow
 
     /// <summary>How many levels of subtask down it is, where the view shows that.</summary>
     public int Depth { get; }
+
+    /// <summary>How many tasks are under it, at any depth, where the view shows them there; 0 elsewhere.</summary>
+    public int Subtasks { get; }
+
+    public bool HasSubtasks => Subtasks > 0;
+
+    /// <summary>Its subtasks are hidden.</summary>
+    public bool IsCollapsed { get; }
+
+    /// <summary>Chevron: down while the subtasks show, right when they're hidden (as on the completed section).</summary>
+    public string CollapseGlyph => IsCollapsed ? "\uE76C" : "\uE70D";
+
+    /// <summary>How many subtasks are hidden; empty if none are.</summary>
+    public string HiddenCount => IsCollapsed ? Subtasks.ToString(CultureInfo.CurrentCulture) : "";
+
+    /// <summary>"Hide 3 subtasks"</summary>
+    public string CollapseTip { get; }
+
+    /// <summary>The same for screen readers, which say which task: "Hide 3 subtasks of Trip".</summary>
+    public string CollapseName { get; }
 
     public string DueText { get; }
 

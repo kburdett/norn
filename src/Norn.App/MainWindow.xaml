@@ -234,6 +234,7 @@
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="Auto" />
                   <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <!-- Completes (a repeating task moves on to its next date) or unchecks. Space toggles it.
@@ -297,6 +298,17 @@
                             AutomationProperties.Name="{x:Bind EndedOnPurposeName}" />
                   </StackPanel>
                 </StackPanel>
+
+                <!-- Hides or shows the subtasks (design: "Subtasks in lists"); also the left and right arrow keys. -->
+                <Button Grid.Column="2" Style="{StaticResource QuietIconButtonStyle}" Click="OnCollapseClick" Padding="8,0" VerticalAlignment="Center"
+                        Visibility="{x:Bind HasSubtasks}" ToolTipService.ToolTip="{x:Bind CollapseTip}"
+                        AutomationProperties.Name="{x:Bind CollapseName}">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{x:Bind HiddenCount}" Visibility="{x:Bind IsCollapsed}" VerticalAlignment="Center"
+                               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <FontIcon Glyph="{x:Bind CollapseGlyph}" FontSize="12" />
+                  </StackPanel>
+                </Button>
               </Grid>
             </DataTemplate>
               </local:TaskRowTemplateSelector.TaskTemplate>

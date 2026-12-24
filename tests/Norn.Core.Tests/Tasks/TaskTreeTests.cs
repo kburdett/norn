@@ -36,4 +36,18 @@ public class TaskTreeTests
         Assert.Contains("x", result.Select(r => r.TrimStart('-')));
         Assert.Contains("y", result.Select(r => r.TrimStart('-')));
     }
+
+    [Theory]
+    [InlineData("", "p+4 -c1+1 --gc+0 -c2+1 --gd+0 q+0")]
+    [InlineData("c1", "p+4 -c1>1 -c2+1 --gd+0 q+0")]
+    [InlineData("p", "p>4 q+0")]
+    [InlineData("p c1", "p>4 q+0")] // c1 stays collapsed for when p is opened again
+    [InlineData("q gc", "p+4 -c1+1 --gc+0 -c2+1 --gd+0 q+0")] // nothing under them to hide
+    public void ACollapsedTaskHidesEverythingUnderIt(string collapsed, string expected)
+    {
+        T[] items = [new("p"), new("c1", "p"), new("gc", "c1"), new("c2", "p"), new("gd", "c2"), new("q")];
+        string[] hidden = collapsed.Split(' ');
+        IReadOnlyList<TreeRow<T>> rows = TaskTree.Collapse(TaskTree.Flatten(items, t => t.Uid, t => t.Parent), t => hidden.Contains(t.Uid));
+        Assert.Equal(expected, string.Join(' ', rows.Select(r => $"{new string('-', r.Depth)}{r.Item.Uid}{(r.IsCollapsed ? '>' : '+')}{r.Subtasks}")));
+    }
 }

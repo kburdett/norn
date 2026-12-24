@@ -55,6 +55,12 @@ public sealed class AppSettings
     public List<long> ExpandedCompletedLists { get; set; } = [];
 
     /// <summary>
+    /// Tasks whose subtasks are hidden in lists (shown by default), by UID: unlike an item's id, it's
+    /// the same after an account is rebuilt from the server.
+    /// </summary>
+    public List<string> CollapsedTasks { get; set; } = [];
+
+    /// <summary>
     /// The settings saved in <paramref name="file"/>, or defaults if there are none (or it can't be
     /// read). Loaded once, at start, and shared.
     /// </summary>

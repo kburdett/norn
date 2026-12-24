@@ -1,5 +1,10 @@
 namespace Norn.Core.Tasks;
 
+/// <summary>A task in a tree whose parents can be collapsed.</summary>
+/// <param name="Subtasks">How many tasks are under it, at any depth.</param>
+/// <param name="IsCollapsed">They're left out.</param>
+public readonly record struct TreeRow<T>(T Item, int Depth, int Subtasks, bool IsCollapsed);
+
 /// <summary>Orders tasks as a tree: each subtask right after its parent, one level deeper.</summary>
 public static class TaskTree
 {
@@ -54,5 +59,25 @@ public static class TaskTree
         // Anything left is in a cycle with no root; show it rather than lose it.
         for (int i = 0; i < items.Count; i++) Visit(i, 0);
         return result;
+    }
+
+    /// <summary>Leaves out everything under a collapsed task. A task with no subtasks can't be collapsed.</summary>
+    /// <param name="tree">Each subtask after its parent, as <see cref="Flatten"/> returns them.</param>
+    public static IReadOnlyList<TreeRow<T>> Collapse<T>(IReadOnlyList<(T Item, int Depth)> tree, Func<T, bool> isCollapsed)
+    {
+        ArgumentNullException.ThrowIfNull(tree);
+        ArgumentNullException.ThrowIfNull(isCollapsed);
+        List<TreeRow<T>> rows = new(tree.Count);
+        for (int i = 0; i < tree.Count; i++)
+        {
+            (T item, int depth) = tree[i];
+            int end = i + 1;
+            while (end < tree.Count && tree[end].Depth > depth) end++;
+            int subtasks = end - i - 1;
+            bool collapsed = subtasks > 0 && isCollapsed(item);
+            rows.Add(new TreeRow<T>(item, depth, subtasks, collapsed));
+            if (collapsed) i = end - 1;
+        }
+        return rows;
     }
 }

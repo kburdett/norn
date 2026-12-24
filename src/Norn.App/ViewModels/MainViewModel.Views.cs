@@ -42,18 +42,14 @@ public sealed partial class MainViewModel
                 TaskListViewModel? list = Lists.FirstOrDefault(l => l.Id == listId);
                 List<StoredTask> tasks = _shown.Tasks.Where(t => t.CalendarId == listId).ToList();
                 CompletedSplit<StoredTask> split = CompletedSection.Split(tasks, t => t.Uid, t => t.ParentUid, t => !t.NeedsDoing, t => t.CompletedUtc);
-                foreach ((StoredTask task, int depth) in split.Open) rows.Add(new TaskRowViewModel(task, depth, now, _clock.LocalTimeZone, culture));
+                ShowTree(rows, split.Open, now, _clock.LocalTimeZone, culture);
                 if (split.Completed.Count > 0 || split.Deletable.Count > 0)
                 {
                     bool expanded = _settings.ExpandedCompletedLists.Contains(listId);
                     _deletableCompleted = split.Deletable;
                     int removed = split.Deletable.Sum(t => 1 + _shown.SubtaskCounts.GetValueOrDefault(t.ItemId));
                     rows.Add(new CompletedHeaderRow(split.Completed.Count(r => r.Depth == 0), removed, expanded, list is { IsReadOnly: false }));
-                    if (expanded)
-                    {
-                        foreach ((StoredTask task, int depth) in split.Completed)
-                            rows.Add(new TaskRowViewModel(task, depth, now, _clock.LocalTimeZone, culture));
-                    }
+                    if (expanded) ShowTree(rows, split.Completed, now, _clock.LocalTimeZone, culture);
                 }
                 int openCount = tasks.Count(t => t.NeedsDoing);
                 Heading = list?.Name ?? "Tasks";
@@ -126,6 +122,13 @@ public sealed partial class MainViewModel
         else if (CurrentView is TaskView.Search && _viewBeforeSearch is { } previous) await ShowAsync(previous);
     }
 
+    /// <summary>One list's tasks, subtasks under their parents unless those are collapsed.</summary>
+    private void ShowTree(List<TaskListRow> rows, IReadOnlyList<(StoredTask, int)> tree, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture)
+    {
+        foreach (TreeRow<StoredTask> row in TaskTree.Collapse(tree, t => t.Uid is { } uid && _settings.CollapsedTasks.Contains(uid)))
+            rows.Add(new TaskRowViewModel(row.Item, row.Depth, now, zone, culture, subtasks: row.Subtasks, isCollapsed: row.IsCollapsed));
+    }
+
     /// <summary>Tasks from any list, each naming its list and, for a subtask, its parent, which may be far away or not there.</summary>
     /// <returns>How many.</returns>
     private int ShowMixed(List<TaskListRow> rows, IEnumerable<StoredTask> tasks, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture)
@@ -146,6 +149,27 @@ public sealed partial class MainViewModel
             shown += ShowMixed(rows, group, now, zone, culture);
         }
         return shown;
+    }
+
+    // ---- Collapsing (design: "Subtasks in lists") ----
+
+    /// <summary>Hides a task's subtasks in the list, or shows them again; remembered per task.</summary>
+    public async Task SetCollapsedAsync(TaskRowViewModel row, bool collapsed)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        if (!row.HasSubtasks || row.IsCollapsed == collapsed || CurrentView is not { } view || !Equals(_rowsView, view)) return;
+        if (_shown.Tasks.FirstOrDefault(t => t.ItemId == row.ItemId)?.Uid is not { } uid) return;
+
+        // Deleted tasks are forgotten here, so the setting can't only grow.
+        HashSet<string> known = _shown.Tasks.Select(t => t.Uid).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        _settings.CollapsedTasks.RemoveAll(u => u == uid || !known.Contains(u));
+        if (collapsed) _settings.CollapsedTasks.Add(uid);
+        _settings.Save();
+
+        bool paneWasShown = Detail is { } pane && Tasks.Any(t => t.Key == pane.ItemId);
+        await ShowAsync(view);
+        // The pane's task was just hidden: its parent takes its place, as in any tree.
+        if (!_detached && paneWasShown && Detail is { } open && Tasks.All(t => t.Key != open.ItemId)) OpenDetail(row.ItemId);
     }
 
     // ---- Completed section (design: "Completed tasks") ----
