@@ -62,8 +62,7 @@ public sealed partial class MainViewModel
 
     private void LoadAgentActivity()
     {
-        DateTimeOffset now = _clock.GetLocalNow();
-        List<AgentActivityRowViewModel> rows = _store.GetAgentActivity().Select(e => new AgentActivityRowViewModel(e, now, CultureInfo.CurrentCulture)).ToList();
+        List<AgentActivityRowViewModel> rows = _store.GetAgentActivity().Select(e => new AgentActivityRowViewModel(e, _clock, CultureInfo.CurrentCulture)).ToList();
         AgentActivity.Clear();
         foreach (AgentActivityRowViewModel row in rows) AgentActivity.Add(row);
     }

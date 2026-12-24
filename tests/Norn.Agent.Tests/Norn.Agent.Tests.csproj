@@ -16,6 +16,8 @@
     <Using Include="Xunit" />
     <Using Include="Norn.Tests" />
     <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+    <!-- norn-mcp is a Windows program; this part of it runs anywhere. -->
+    <Compile Include="..\..\src\Norn.Mcp\Relay.cs" LinkBase="Norn.Mcp" />
   </ItemGroup>
 
   <ItemGroup>

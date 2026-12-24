@@ -61,38 +61,15 @@ internal static class Program
 
         await using (pipe.ConfigureAwait(false))
         {
-            await RelayAsync(pipe).ConfigureAwait(false);
+            Stream stdin = Console.OpenStandardInput();
+            Stream stdout = Console.OpenStandardOutput();
+            await using (stdin.ConfigureAwait(false))
+            await using (stdout.ConfigureAwait(false))
+            {
+                await Relay.RunAsync(stdin, stdout, pipe, TimeProvider.System).ConfigureAwait(false);
+            }
         }
         return 0;
-    }
-
-    /// <summary>
-    /// Copies stdin to the pipe and the pipe to stdout until either side ends. When the agent
-    /// closes stdin, replies already on their way still get a moment to arrive.
-    /// </summary>
-    private static async Task RelayAsync(NamedPipeClientStream pipe)
-    {
-        Stream stdin = Console.OpenStandardInput();
-        Stream stdout = Console.OpenStandardOutput();
-        await using (stdin.ConfigureAwait(false))
-        await using (stdout.ConfigureAwait(false))
-        {
-            Task up = Task.Run(async () =>
-            {
-                await stdin.CopyToAsync(pipe).ConfigureAwait(false);
-                pipe.WaitForPipeDrain();
-            });
-            Task down = pipe.CopyToAsync(stdout);
-            try
-            {
-                await Task.WhenAny(up, down).ConfigureAwait(false);
-                if (up.IsCompleted) await down.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
-            }
-            catch (Exception e) when (e is TimeoutException or IOException)
-            {
-                // Norn went away (quit, or agent access turned off), or the agent did.
-            }
-        }
     }
 
     private static async Task<NamedPipeClientStream?> TryConnectAsync(string pipeName, TimeSpan timeout)
