@@ -49,7 +49,7 @@ public class TaskEditsTests
     [Fact]
     public void CompleteSetsStatusCompletedTimeAndPercent()
     {
-        TaskFields task = Task(TaskEdits.Complete(Existing(), s_now, TimeZoneInfo.Utc).Ics);
+        TaskFields task = Task(TaskEdits.Complete(Existing(), s_now).Ics);
 
         Assert.Equal(TodoStatus.Completed, task.Status);
         Assert.Equal("2026-11-28T12:30:45Z", task.CompletedUtc);

@@ -33,15 +33,17 @@ public sealed record TaskCompletion(string Ics, CompletionOutcome Outcome);
 /// on each completion, and UNTIL is never changed.</item>
 /// <item>No next occurrence (COUNT is 1, or the next date would pass UNTIL): the series is
 /// completed. STATUS:COMPLETED, COMPLETED and PERCENT-COMPLETE:100; dates and RRULE unchanged.</item>
-/// <item>Repeat after completion (<c>X-NORN-REPEAT-FROM:COMPLETION</c>): the next occurrence is
-/// counted from the completion date, keeping the due date's time of day.</item>
 /// <item>Dates are worked out as the task writes them, in its own zone's wall time. A date the clocks
 /// skip that day (2:30 when they go from 2:00 to 3:00) is kept as written, so the one after it is right too.</item>
 /// </list>
 /// </summary>
 public static class TaskRecurrence
 {
-    /// <summary>Norn's marker for "repeat after completion" (Tasks.org doesn't sync its own).</summary>
+    /// <summary>
+    /// Older versions of Norn marked tasks that repeated from the day they were completed with this.
+    /// No other app read it, so the dates depended on where a task was completed. It's ignored now,
+    /// and goes when the task stops repeating.
+    /// </summary>
     public const string RepeatFromProperty = "X-NORN-REPEAT-FROM";
 
     /// <summary>
@@ -52,11 +54,9 @@ public static class TaskRecurrence
     internal static EvaluationOptions Patience { get; } = new() { MaxUnmatchedIncrementsLimit = 100_000 };
 
     /// <summary>
-    /// The occurrence after the task's current one, or null if the rule has none left. For
-    /// repeat-after-completion tasks, <paramref name="completedOn"/> is where counting starts:
-    /// the day in <paramref name="zone"/>, the user's, which can be another day in the task's own.
+    /// The occurrence after the task's current one, or null if the rule has none left.
     /// </summary>
-    internal static CalDateTime? NextOccurrence(Todo todo, DateOnly? completedOn, TimeZoneInfo zone)
+    internal static CalDateTime? NextOccurrence(Todo todo)
     {
         RecurrenceRule? rule = todo.RecurrenceRule;
         CalDateTime? current = todo.Due ?? todo.DtStart;
@@ -65,8 +65,6 @@ public static class TaskRecurrence
 
         // Re-anchor at the current occurrence (Tasks.org semantics): the rule's COUNT includes it.
         DateTime anchor = current.Value;
-        if (completedOn is { } day && RepeatsFromCompletion(todo))
-            anchor = anchor.AddDays(day.DayNumber - LocalDay(current, todo.Calendar, zone).DayNumber);
 
         // Counted without a zone, so a daylight saving change can't move or repeat a date.
         CalDateTime from = Floating(anchor, current.HasTime);
@@ -93,12 +91,6 @@ public static class TaskRecurrence
         }
     }
 
-    /// <summary>The user's day at <paramref name="value"/>; a date, a floating time or one in an unknown zone is that day anywhere.</summary>
-    private static DateOnly LocalDay(CalDateTime value, Calendar? calendar, TimeZoneInfo zone) =>
-        DateOnly.FromDateTime(value.HasTime && value.TzId is not null && ItemTimes.ToUtc(value, calendar) is { } utc
-            ? TimeZoneInfo.ConvertTimeFromUtc(utc, zone)
-            : value.Value);
-
     /// <summary>
     /// The rule with UNTIL as <paramref name="current"/> writes its dates. A plain date ending a
     /// task that has a time (another app's; RFC 5545 wants the same type) includes that whole day.
@@ -120,7 +112,7 @@ public static class TaskRecurrence
     /// <remarks>Not for a task in a zone Norn doesn't know: ending its series on purpose needs a UTC time for UNTIL.</remarks>
     internal static bool HasOccurrencesLeft(Todo todo) =>
         (todo.Due ?? todo.DtStart) is { } current && ItemTimes.IsKnownZone(current)
-        && NextOccurrence(todo, completedOn: null, TimeZoneInfo.Utc) is not null;
+        && NextOccurrence(todo) is not null;
 
     /// <summary>Moves DUE (or DTSTART) to <paramref name="next"/>, keeping DTSTART's distance from DUE, and counts one off COUNT.</summary>
     internal static void AdvanceTo(Todo todo, CalDateTime next)
@@ -190,16 +182,13 @@ public static class TaskRecurrence
         ArgumentNullException.ThrowIfNull(rule);
         Todo todo = new() { Due = new CalDateTime(current), RecurrenceRule = new RecurrenceRule(rule.ToRuleText()) };
         List<DateOnly> days = [];
-        while (days.Count < most && NextOccurrence(todo, completedOn: null, TimeZoneInfo.Utc) is { } next)
+        while (days.Count < most && NextOccurrence(todo) is { } next)
         {
             days.Add(DateOnly.FromDateTime(next.Value));
             AdvanceTo(todo, next);
         }
         return days;
     }
-
-    internal static bool RepeatsFromCompletion(Todo todo) =>
-        todo.Properties.FirstOrDefault(p => p.Name == RepeatFromProperty)?.Value?.ToString()?.Equals("COMPLETION", StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>An independent copy of the rule (Ical.Net's patterns are mutable).</summary>
     private static RecurrenceRule Copy(RecurrenceRule rule) =>

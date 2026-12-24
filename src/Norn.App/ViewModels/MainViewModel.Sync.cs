@@ -23,18 +23,14 @@ public sealed partial class MainViewModel
         // 15 minutes. Startup and manual syncs may also have found new or renamed lists.
         bool manual = run.Trigger == SyncTrigger.Manual;
         bool reload = manual || run.Trigger == SyncTrigger.Startup || run.Result is not { Changes: 0 };
-        if (!reload)
-        {
-            ShowPendingChanges(_store.GetOutbox().Count);
-            return;
-        }
+        if (!reload) return;
         await LoadAsync();
         if (!_detached) RefreshDetail();
     }
 
     // ---- Status bar ----
 
-    /// <summary>"Synced at 1:06 AM", "Syncing…", "Sync didn't finish · last synced 1:06 AM", "Offline…".</summary>
+    /// <summary>"Synced at 1:06 AM", "2 changes not synced", "Syncing…", "Sync didn't finish · last synced 1:06 AM", "Offline…".</summary>
     [ObservableProperty]
     public partial string SyncStatusText { get; set; } = "";
 
@@ -69,11 +65,14 @@ public sealed partial class MainViewModel
             ? new AccountRowViewModel(account, Lists.Count(l => l.AccountId == accountId), CountPendingChanges(accountId))
             : null;
 
-    /// <summary>"2 changes not synced"; empty when everything is on the server.</summary>
+    /// <summary>"2 changes not synced", beside a sync item that says something else; empty when everything is on the server.</summary>
     [ObservableProperty]
     public partial string PendingChangesText { get; set; } = "";
 
     private DateTimeOffset? _lastSynced;
+
+    /// <summary>The last sync worked and nothing has happened since: the sync item says so, or what's waiting for the next one.</summary>
+    private bool _isSynced;
 
     private void ReportSync(SyncSummary? summary, Exception? error, DateTimeOffset finished)
     {
@@ -88,6 +87,7 @@ public sealed partial class MainViewModel
         }
 
         HasSyncError = SyncErrors.Count > 0;
+        _isSynced = !HasSyncError;
         if (HasSyncError)
         {
             SyncStatusText = "Sync didn't finish" + (_lastSynced is { } last ? $" · last synced {Phrases.Time(last)}" : "");
@@ -97,10 +97,8 @@ public sealed partial class MainViewModel
         else
         {
             _lastSynced = finished;
-            SyncStatusText = $"Synced at {Phrases.Time(finished)}";
-            SyncStatusTip = "Sync now (push local changes, then pull)";
-            SyncStatusGlyph = "";
         }
+        ShowPendingChanges(_store.GetOutbox().Count);
 
         // Conflicts get a toast (warnings stay until closed), not just the status bar.
         if (summary is { Conflicts: > 0 })
@@ -117,5 +115,13 @@ public sealed partial class MainViewModel
         }
     }
 
-    private void ShowPendingChanges(int pending) => PendingChangesText = Phrases.NotSynced(pending);
+    private void ShowPendingChanges(int pending)
+    {
+        PendingChangesText = _isSynced ? "" : Phrases.NotSynced(pending);
+        if (!_isSynced || _lastSynced is not { } last) return;
+        string synced = $"Synced at {Phrases.Time(last)}";
+        SyncStatusText = pending == 0 ? synced : Phrases.NotSynced(pending);
+        SyncStatusTip = pending == 0 ? "Sync now (push local changes, then pull)" : $"{synced}. Sync now";
+        SyncStatusGlyph = pending == 0 ? "\uE73E" : "\uE898"; // CheckMark, Upload
+    }
 }

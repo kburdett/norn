@@ -10,7 +10,7 @@
 
       <!-- Priority colors (levels 1–4: none, low, medium, high), as in Tasks.org, with the text on a
            filled shape. Each set has at least 3:1 contrast on its theme's backgrounds (WCAG, for
-           controls), and 4.5:1 for that text. High contrast uses the user's own colors: the "!" marks
+           controls), and 4.5:1 for that text. High contrast uses the user's own colors: the arrows
            in the list and the names in the detail pane tell the levels apart. -->
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Default">

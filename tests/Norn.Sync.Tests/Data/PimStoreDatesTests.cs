@@ -37,14 +37,6 @@ public sealed class PimStoreDatesTests : PimStoreTestBase
     }
 
     [Fact]
-    public void RepeatAfterCompletionCountsFromTheUsersDay()
-    {
-        Pull(("walk", ["DUE:20261208T020000Z", "RRULE:FREQ=DAILY", TaskRecurrence.RepeatFromProperty + ":COMPLETION"]));
-        Store.CompleteTask(Task("walk").ItemId, Clock.GetLocalNow());
-        Assert.Equal("2026-12-09T02:00:00Z", Task("walk").Due);
-    }
-
-    [Fact]
     public void UpgradingReadsDatesOlderVersionsCouldnt()
     {
         string[] lines = ["DTSTART;TZID=America/New_York:20261208T090000", "DURATION:PT1H"];

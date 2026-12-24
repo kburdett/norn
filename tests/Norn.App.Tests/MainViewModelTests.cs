@@ -38,7 +38,7 @@ public sealed class MainViewModelTests : AppTestBase
     [Fact]
     public Task ARowSaysWhatNeedsAttention()
     {
-        AddTask(Inbox, "Late", "DUE;VALUE=DATE:20261201", "PRIORITY:1");
+        AddTask(Inbox, "Late", "DUE;VALUE=DATE:20261201", "PRIORITY:1", "CATEGORIES:Errands,Home");
         AddTask(Inbox, "Late but done", "DUE;VALUE=DATE:20261201", "STATUS:COMPLETED");
         AddTask(Inbox, "Later", "DUE;VALUE=DATE:20261210", "DTSTART;VALUE=DATE:20261208");
         Settings.ExpandedCompletedLists.Add(Inbox.Id);
@@ -47,10 +47,23 @@ public sealed class MainViewModelTests : AppTestBase
             await main.ShowAsync(new TaskView.List(Inbox.Id));
             TaskRowViewModel late = Row(main, "Late"), done = Row(main, "Late but done"), later = Row(main, "Later");
             Assert.Equal([true, false, false], new[] { late, done, later }.Select(r => r.IsOverdue));
-            Assert.Equal((Priority.High, "!!!"), (late.PriorityLevel, late.PriorityMark));
+            Assert.Equal((Priority.High, "\uE74A"), (late.PriorityLevel, late.PriorityGlyph));
+            Assert.Equal(("Errands, Home", true, false), (late.Categories, late.HasCategories, later.HasCategories));
             Assert.True(later.IsNotStarted);
             Assert.Equal([1.0, 0.65, 0.65], new[] { late, done, later }.Select(r => r.TitleOpacity));
             Assert.Contains("overdue", late.ToString(), StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public Task ARowsMarkdownIsntReadOut()
+    {
+        AddTask(Inbox, "Fix `Add`");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Inbox.Id));
+            TaskRowViewModel row = Row(main, "Fix `Add`");
+            Assert.Equal(("Fix Add", "Complete Fix Add"), (row.ToString(), row.CheckBoxName));
         });
     }
 

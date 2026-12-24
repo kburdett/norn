@@ -8,14 +8,12 @@ namespace Norn.Core.Tasks;
 /// <param name="Title">The words that weren't tokens.</param>
 /// <param name="List">The list named with <c>#List</c> (its name as Norn knows it), or null.</param>
 /// <param name="RecurrenceRule">An RRULE value such as <c>FREQ=WEEKLY;BYDAY=MO</c>, or null.</param>
-/// <param name="RepeatFromCompletion"><c>every!</c>: the next date counts from when it's completed.</param>
 /// <param name="Priority">RFC 5545 PRIORITY (1 high, 5 medium, 9 low), or null for none (also <c>p1</c>).</param>
 public sealed record QuickAddResult(
     string Title,
     TaskDate? Due,
     TaskDate? Start,
     string? RecurrenceRule,
-    bool RepeatFromCompletion,
     string? List,
     IReadOnlyList<string> Categories,
     int? Priority)
@@ -52,7 +50,6 @@ public static class QuickAdd
         List<QuickReminder> reminders = new();
         TaskDate? due = null, start = null;
         string? rule = null, list = null;
-        bool fromCompletion = false;
         int? priority = null;
         bool priorityGiven = false;
         DayOfWeek[]? ruleDays = null;
@@ -70,9 +67,9 @@ public static class QuickAdd
             string word = token.Text;
             string lower = word.ToLowerInvariant();
 
-            if (rule is null && TryRecurrence(tokens, i, out int consumed, out string? parsedRule, out bool bang, out DayOfWeek[]? days))
+            if (rule is null && TryRecurrence(tokens, i, out int consumed, out string? parsedRule, out DayOfWeek[]? days))
             {
-                (rule, fromCompletion, ruleDays) = (parsedRule, bang, days);
+                (rule, ruleDays) = (parsedRule, days);
                 i += consumed;
                 continue;
             }
@@ -137,7 +134,7 @@ public static class QuickAdd
         // no start gets start = due, with the same value type (design: "Quick add syntax").
         if (rule is not null && start is null && due is not null) start = due;
 
-        return new QuickAddResult(string.Join(' ', title), due, start, rule, fromCompletion, list, categories, priority) { Reminders = reminders };
+        return new QuickAddResult(string.Join(' ', title), due, start, rule, list, categories, priority) { Reminders = reminders };
     }
 
     /// <summary>
@@ -178,7 +175,7 @@ public static class QuickAdd
         if (result.Due is { } due) parts.Add("Due " + DateText(due, today, culture));
         if (result.Start is { } start && result.Start != result.Due) parts.Add("Starts " + DateText(start, today, culture));
         if (result.RecurrenceRule is { } rule)
-            parts.Add(RecurrenceText.Describe(rule, culture, afterCompletion: result.RepeatFromCompletion));
+            parts.Add(RecurrenceText.Describe(rule, culture));
         parts.AddRange(result.Categories.Select(c => "%" + c));
         if (result.Priority is { } p) parts.Add(Priority.Describe(Priority.Level(p)));
         string? anchor = result.Due is not null ? "due" : result.Start is not null ? "start" : null;
@@ -408,14 +405,13 @@ public static class QuickAdd
     // ---- Recurrence ----
 
     /// <summary>
-    /// "daily", "weekly", "monthly", "yearly"; or "every"/"every!" followed by "day", "3 days",
+    /// "daily", "weekly", "monthly", "yearly"; or "every" followed by "day", "3 days",
     /// "other week", "mon, wed", "mon and thu", "weekday" or "weekend".
     /// </summary>
-    private static bool TryRecurrence(List<Token> tokens, int index, out int consumed, out string? rule, out bool fromCompletion, out DayOfWeek[]? days)
+    private static bool TryRecurrence(List<Token> tokens, int index, out int consumed, out string? rule, out DayOfWeek[]? days)
     {
         consumed = 0;
         rule = null;
-        fromCompletion = false;
         days = null;
         string? word = Word(tokens, index);
         if (word is null) return false;
@@ -426,8 +422,7 @@ public static class QuickAdd
             (consumed, rule) = (1, "FREQ=" + simple);
             return true;
         }
-        if (word is not ("every" or "every!")) return false;
-        fromCompletion = word == "every!";
+        if (word != "every") return false;
 
         int next = index + 1;
         int interval = 1;

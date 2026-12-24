@@ -42,7 +42,6 @@ public static class TaskEdits
         if (fields.Start is { } start) todo.DtStart = Written(calendar, start, localTimeZone);
         if (fields.Due is { } due) todo.Due = Written(calendar, due, localTimeZone);
         if (fields.RecurrenceRule is { } rule) todo.RecurrenceRule = new RecurrenceRule(rule);
-        if (fields.RepeatFromCompletion) todo.Properties.Add(new CalendarProperty(TaskRecurrence.RepeatFromProperty, "COMPLETION"));
         if (fields.Priority is { } priority) todo.Priority = priority;
         AddCategories(todo, fields.Categories);
         if (parentUid is not null) AddParent(todo, parentUid);
@@ -347,14 +346,14 @@ public static class TaskEdits
     /// skipped ones (EXDATE), unless it stops repeating.
     /// </summary>
     /// <param name="localTimeZone">The user's zone (an IANA ID), in which the rule's last day ends.</param>
-    public static string SetRepeat(string rawIcs, RepeatRule? rule, bool afterCompletion, DateOnly today, string localTimeZone, DateTimeOffset now)
+    public static string SetRepeat(string rawIcs, RepeatRule? rule, DateOnly today, string localTimeZone, DateTimeOffset now)
     {
         ArgumentException.ThrowIfNullOrEmpty(localTimeZone);
         return Edit(rawIcs, now, todo =>
         {
-            RemoveAll(todo, TaskRecurrence.RepeatFromProperty);
             if (rule is null)
             {
+                RemoveAll(todo, TaskRecurrence.RepeatFromProperty);
                 RemoveAll(todo, "RRULE");
                 RemoveAll(todo, "RDATE");
                 RemoveAll(todo, "EXDATE");
@@ -366,27 +365,23 @@ public static class TaskEdits
             RecurrenceRule written = new(rule.ToRuleText());
             if (rule.Until is { } until) written.Until = TaskRecurrence.UntilFor(until, (todo.Due ?? todo.DtStart)!, localTimeZone);
             todo.RecurrenceRule = written; // in place: Ical.Net loses a rule that's removed first
-            if (afterCompletion) todo.Properties.Add(new CalendarProperty(TaskRecurrence.RepeatFromProperty, "COMPLETION"));
         });
     }
 
     /// <summary>
     /// Completes the task. A one-off task is marked completed; a recurring one advances to its
     /// next occurrence, or, on its last, completes the series (<see cref="TaskRecurrence"/>).
-    /// The completion day, for repeat-after-completion, is <paramref name="now"/>'s in <paramref name="zone"/>, the user's.
     /// </summary>
     /// <remarks>
     /// When the outcome is <see cref="CompletionOutcome.Advanced"/>, the task's subtasks reopen
     /// too (Tasks.org does this); the caller applies <see cref="Reopen"/> to each of them.
     /// </remarks>
-    public static TaskCompletion Complete(string rawIcs, DateTimeOffset now, TimeZoneInfo zone)
+    public static TaskCompletion Complete(string rawIcs, DateTimeOffset now)
     {
-        ArgumentNullException.ThrowIfNull(zone);
         CompletionOutcome outcome = CompletionOutcome.Completed;
         string ics = Edit(rawIcs, now, todo =>
         {
-            if (todo.RecurrenceRule is not null
-                && TaskRecurrence.NextOccurrence(todo, DayIn(zone, now), zone) is { } next)
+            if (todo.RecurrenceRule is not null && TaskRecurrence.NextOccurrence(todo) is { } next)
             {
                 TaskRecurrence.AdvanceTo(todo, next);
                 outcome = CompletionOutcome.Advanced;
@@ -417,14 +412,11 @@ public static class TaskEdits
     /// <summary>
     /// Repairs a series completed early (<see cref="TaskFields.SeriesCompletedEarly"/>): the completion
     /// counts as one, so the task reopens at its next occurrence, as if completed in Tasks.org.
-    /// The completion day is the day it was marked completed, in <paramref name="zone"/>, when the task says.
     /// </summary>
-    public static string RepairEarlyCompletion(string rawIcs, DateTimeOffset now, TimeZoneInfo zone) =>
+    public static string RepairEarlyCompletion(string rawIcs, DateTimeOffset now) =>
         Edit(rawIcs, now, todo =>
         {
-            DateTimeOffset completed = todo.Completed is { } done && ItemTimes.ToUtc(done, todo.Calendar) is { } utc ? new DateTimeOffset(utc) : now;
-            if (TaskRecurrence.NextOccurrence(todo, DayIn(zone, completed), zone) is { } next)
-                TaskRecurrence.AdvanceTo(todo, next);
+            if (TaskRecurrence.NextOccurrence(todo) is { } next) TaskRecurrence.AdvanceTo(todo, next);
             MarkOpen(todo);
         });
 
@@ -435,8 +427,6 @@ public static class TaskEdits
     /// </summary>
     public static string ConfirmSeriesEnded(string rawIcs, DateTimeOffset now) =>
         Edit(rawIcs, now, TaskRecurrence.EndAtCurrent);
-
-    private static DateOnly DayIn(TimeZoneInfo zone, DateTimeOffset at) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, zone).DateTime);
 
     private static void MarkCompleted(Todo todo, DateTimeOffset now)
     {

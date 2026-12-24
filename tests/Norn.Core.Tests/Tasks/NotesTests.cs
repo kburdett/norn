@@ -211,4 +211,14 @@ public class NotesTests
 
     [Fact]
     public void NoNotesNoBlocks() => Assert.Empty(Notes.Parse("  "));
+
+    [Theory]
+    [InlineData("Plain text", "Plain", "Plain|")]
+    [InlineData("Some **bold** words", "Some bold", "Some **bold|")]
+    [InlineData("- milk\n- eggs", "• milk\n• eg", "- milk\n- eg|")]
+    [InlineData("See [the guide](https://example.com) first", "See the gui", "See [the gui|")]
+    [InlineData("One\n\nTwo", "One\nTwo", "One\n\nTwo|")]
+    [InlineData("Anything", "", "|")]
+    public void AClickInFormattedNotesIsFoundInWhatWasTyped(string source, string shown, string expected) =>
+        Assert.Equal(expected, source[..Notes.SourceIndex(source, shown)] + "|");
 }

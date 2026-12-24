@@ -179,7 +179,7 @@ Completing a recurring task in Norn must leave exactly what Tasks.org would leav
 - **The last occurrence completes the series:** STATUS:COMPLETED, with dates and RRULE left alone.
 - **Subtasks reopen** when their recurring parent advances, in the same transaction.
 - **The due date is the anchor,** or the start date if there's none. Dates are counted in the task's own wall time, so they survive daylight saving. Seconds are kept as written; Tasks.org writes `:01` on timed dues.
-- **Repeat after completion** is stored as `X-NORN-REPEAT-FROM:COMPLETION`. Tasks.org keeps that setting on the phone and never syncs it, so such tasks look like ordinary repeats until it's set in Norn too. For hourly and minutely rules, Norn doesn't yet count from the completion time.
+- **Repeats count from the due date only.** Norn used to offer counting from completion, marked with `X-NORN-REPEAT-FROM:COMPLETION`. No other app read that (Tasks.org has the setting, but never syncs it), so the next date depended on where a task was completed. The marker is ignored now, and left in place until the task stops repeating.
 - **A recurring task always gets a start date,** equal to its due date if none was given, because RFC 5545 requires one. One-off tasks don't.
 - **Never rely on LAST-MODIFIED:** Tasks.org drops it.
 
@@ -232,7 +232,7 @@ Minimal, keyboard-first, and stock WinUI controls wherever possible.
 - **Targets are finger-sized for everyone,** with no touch mode: 40 × 40 for an icon button (`IconButtonStyle`), or 32 high if it's at least 120 wide. The area that reacts can be larger than what's drawn, as with the task checkbox. The status bar is the exception, at 32 high. Anything behind a hover, right-click or shortcut also has a visible way in.
 - **Smart lists** cover every account: **Today** (due today or earlier), **Upcoming** (the next 7 days), **Overdue**, **Started** (start date reached, or none; agents know it as `current`) and **All**. A task whose start is in the future hasn't started, even if it equals the due date.
 - **Lists refresh in place.** Only rows that changed are touched, so scroll position and focus survive a sync.
-- **Color is never the only cue.** Priority also shows as `!`, `!!` or `!!!`, and list colors are adjusted to stay readable (`ListColor.ReadableOn`).
+- **Color is never the only cue.** Priority also shows as an arrow up, a dash or an arrow down, and list colors are adjusted to stay readable (`ListColor.ReadableOn`).
 
 ### Window sizes
 
@@ -267,7 +267,7 @@ A small, predictable grammar that works offline. A preview says what was underst
 | Token | Examples | Sets |
 | --- | --- | --- |
 | Date, time | `today`, `tmr`, `fri`, `next week`, `in 3 days`, `dec 5`, `2026-12-05`, `5pm`, `at 17:00` | Due |
-| Repeat | `daily`, `every 3 days`, `every mon, wed`, `every weekday`; `every!` counts from completion | Repeat |
+| Repeat | `daily`, `every 3 days`, `every mon, wed`, `every weekday` | Repeat |
 | `#List` | `#Home Projects` | List (longest matching name) |
 | `%Category` | `%Errands`, `@Errands` | Category |
 | Priority | `p1` none, `p2` low, `p3` medium, `p4` high | Priority. **The reverse of Todoist** |
@@ -281,15 +281,17 @@ A small, predictable grammar that works offline. A preview says what was underst
 
 Each field saves when it's committed, and only if it changed. The edit is applied to the task's **current** text, so it can't overwrite what a sync just changed.
 
+- **Leaving a task saves it.** A click on another task changes the pane before the title or notes lose focus, so the pane saves what's typed first, to the task it was typed for.
 - **A change from elsewhere** (a sync, an agent) shows at once, unless the user is typing in the title or notes. Then it waits until they've finished.
 - **Times** are shown in the computer's zone and saved in the zone the property already had.
 - **Priority** is written as PRIORITY absent, 9, 5 or 1. Only a change of level is saved, so another app's `PRIORITY:2` isn't rewritten.
 - **Notes** are stored as typed and shown as Markdown. They're untrusted: only `http`, `https`, `mailto` and `tel` links work, and HTML is shown as text.
+- **Titles** in lists show inline Markdown (bold, italic, code, strikethrough) as styles, and links as plain words. The pane's title box has the text as typed.
 - **Moving** a task works within one account, and takes its subtasks along.
 
 ### Repeat
 
-The editor (`RepeatRule`, `RepeatEditor`) covers daily to yearly rules, weekdays, a day of the month or nth weekday, an end, and repeating from completion. Its preview uses the code that completes tasks, so the dates it shows are the dates you get. Rules it can't show, such as BYSETPOS, are described and kept until the user saves a new one.
+The editor (`RepeatRule`, `RepeatEditor`) covers daily to yearly rules, weekdays, a day of the month or nth weekday, and an end. Its preview uses the code that completes tasks, so the dates it shows are the dates you get. Rules it can't show, such as BYSETPOS, are described and kept until the user saves a new one.
 
 ### Location
 

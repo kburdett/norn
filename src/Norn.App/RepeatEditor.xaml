@@ -72,9 +72,6 @@
       </StackPanel>
     </Grid>
 
-    <CheckBox Content="Count from the day it's completed" IsChecked="{x:Bind ViewModel.AfterCompletion, Mode=TwoWay}"
-              ToolTipService.ToolTip="The next date is worked out from when you complete the task, not from when it was due. Other apps ignore this." />
-
     <TextBlock Text="{x:Bind ViewModel.Preview, Mode=OneWay}" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
                Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
 

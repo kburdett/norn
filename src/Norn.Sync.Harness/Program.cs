@@ -229,7 +229,6 @@ static int LocalChange(string command, string dbPath, string? uid, string? listN
             store.RecordLocalEdit(item.Id, TaskEdits.Rename(item.RawIcs, summary, now));
             break;
         case "complete":
-            // Local time decides the completion day (repeat after completion).
             CompletionOutcome outcome = store.CompleteTask(item.Id, now.ToLocalTime());
             Console.WriteLine(outcome switch
             {

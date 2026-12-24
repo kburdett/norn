@@ -32,7 +32,7 @@ public class ItemTimesTests
 
     private static TaskFields Fields(string ics) => IcsItemParser.Parse(ics).Task!;
 
-    private static string Complete(string ics, DateTimeOffset? now = null) => TaskEdits.Complete(ics, now ?? s_now, s_newYork).Ics;
+    private static string Complete(string ics, DateTimeOffset? now = null) => TaskEdits.Complete(ics, now ?? s_now).Ics;
 
     private static TaskDate Date(string day, string? time = null) =>
         new(DateOnly.Parse(day, CultureInfo.InvariantCulture), time is null ? null : TimeOnly.Parse(time, CultureInfo.InvariantCulture));
@@ -166,14 +166,6 @@ public class ItemTimesTests
             Line(Complete(Task(defined ? s_custom : [], $"DUE;TZID={tzId}:20261207T210000", "RRULE:FREQ=DAILY")), "DUE"));
 
     [Theory]
-    [InlineData("DUE:20261208T020000Z", "DUE:20261209T020000Z")] // Dec 7, 9 pm in New York
-    [InlineData("DUE;TZID=Asia/Tokyo:20261208T080000", "DUE;TZID=Asia/Tokyo:20261209T080000")] // Dec 7, 6 pm
-    [InlineData("DUE;TZID=America/New_York:20261207T210000", "DUE;TZID=America/New_York:20261208T210000")]
-    [InlineData("DUE;TZID=America/New_York:20261201T210000", "DUE;TZID=America/New_York:20261208T210000")] // done late
-    public void RepeatAfterCompletionCountsTheUsersDaysInAnyZone(string due, string next) =>
-        Assert.Equal(next, Line(Complete(Task(due, "RRULE:FREQ=DAILY", TaskRecurrence.RepeatFromProperty + ":COMPLETION")), "DUE"));
-
-    [Theory]
     [InlineData("UNTIL=20261208", 1)] // a plain date: that whole day
     [InlineData("UNTIL=20261209T020000Z", 1)] // 9 pm on the 8th, exactly
     [InlineData("UNTIL=20261209T015959Z", 0)]
@@ -182,7 +174,7 @@ public class ItemTimesTests
     {
         string ics = Task("DUE;TZID=America/New_York:20261207T210000", "RRULE:FREQ=DAILY;" + until);
         int advanced = 0;
-        while (TaskEdits.Complete(ics, s_now, s_newYork) is { Outcome: CompletionOutcome.Advanced } done && advanced < 5)
+        while (TaskEdits.Complete(ics, s_now) is { Outcome: CompletionOutcome.Advanced } done && advanced < 5)
         {
             advanced++;
             ics = done.Ics;
@@ -194,15 +186,6 @@ public class ItemTimesTests
     public void AnExceptionWrittenInUtcIsSkipped() =>
         Assert.Equal("DUE;TZID=America/New_York:20261209T210000", Line(Complete(Task("DTSTART;TZID=America/New_York:20261207T210000",
             "DUE;TZID=America/New_York:20261207T210000", "EXDATE:20261209T020000Z", "RRULE:FREQ=DAILY")), "DUE"));
-
-    [Fact]
-    public void RepairCountsFromTheDayItWasCompletedWhateverTheClocksDoNow()
-    {
-        // Completed at 12:30 am on July 2 in New York, repaired in winter.
-        string repaired = TaskEdits.RepairEarlyCompletion(Task("STATUS:COMPLETED", "COMPLETED:20260702T043000Z", "DUE;VALUE=DATE:20260701",
-            "RRULE:FREQ=DAILY", TaskRecurrence.RepeatFromProperty + ":COMPLETION"), s_now, s_newYork);
-        Assert.Equal("DUE;VALUE=DATE:20260703", Line(repaired, "DUE"));
-    }
 
     // ---- Conflicts ----
 

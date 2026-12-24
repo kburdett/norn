@@ -170,7 +170,7 @@ public static class CalDavAccounts
                 try
                 {
                     PullReport pull = await CalDavPuller.PullAsync(client, store, current, UrlOf(client, list), clock,
-                        states?.GetValueOrDefault(list.Href), cancellationToken).ConfigureAwait(false);
+                        states?.GetValueOrDefault(list.Href), reports[list.Id].Push, cancellationToken).ConfigureAwait(false);
                     reports[list.Id] = reports[list.Id] with { Pull = pull };
                 }
                 // Missing from the home's listing, and not at its own address either.

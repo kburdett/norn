@@ -1,7 +1,9 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Markdig;
+using Markdig.Extensions.EmphasisExtras;
 using Markdig.Extensions.TaskLists;
+using Markdig.Parsers;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 
@@ -68,6 +70,27 @@ public static partial class Notes
         .UseSoftlineBreakAsHardlineBreak()
         .Build();
 
+    // A title is one line of text, so nothing at its start makes it a list, a heading or a quote
+    // ("1. Call Bob"), and of the extras only ~~strikethrough~~ is common enough to be meant.
+    private static readonly MarkdownPipeline s_titlePipeline = TitlePipeline();
+
+    private static MarkdownPipeline TitlePipeline()
+    {
+        MarkdownPipelineBuilder builder = new MarkdownPipelineBuilder().UseEmphasisExtras(EmphasisExtraOptions.Strikethrough);
+        builder.BlockParsers.Clear();
+        builder.BlockParsers.Add(new ParagraphBlockParser());
+        return builder.Build();
+    }
+
+    /// <summary>A title's styled text, with a link as just its words: see <see cref="TaskTitle.Runs"/>.</summary>
+    internal static IReadOnlyList<NoteInline> ParseTitle(string title)
+    {
+        List<NoteInline> runs = [];
+        foreach (ParagraphBlock block in Markdown.Parse(title, s_titlePipeline).OfType<ParagraphBlock>())
+            AddInlines(runs, block.Inline!, NoteStyle.None, MapProvider.Google);
+        return runs.Select(r => r with { Link = null, LinkKind = NoteLinkKind.None }).ToList();
+    }
+
     /// <param name="maps">Where street addresses open.</param>
     public static IReadOnlyList<NoteBlock> Parse(string? text, MapProvider maps = MapProvider.Google)
     {
@@ -76,6 +99,25 @@ public static partial class Notes
         MarkdownDocument document = Markdown.Parse(text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n'), s_pipeline);
         foreach (Block block in document) AddBlock(blocks, block, listDepth: 0, quoted: false, maps);
         return blocks;
+    }
+
+    /// <summary>
+    /// Where in <paramref name="source"/>, notes as typed, the formatted text <paramref name="shown"/>
+    /// ends: where the cursor goes when the formatted notes are clicked there. The two differ by
+    /// the Markdown itself, so what's shown is followed through the source, skipping what isn't shown.
+    /// </summary>
+    public static int SourceIndex(string source, string shown)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(shown);
+        int at = 0;
+        foreach (char c in shown)
+        {
+            if (char.IsWhiteSpace(c)) continue; // line breaks and spacing differ
+            int found = source.IndexOf(c, at);
+            if (found >= 0) at = found + 1; // otherwise Norn's own, such as a list's bullet
+        }
+        return at;
     }
 
     private static void AddBlock(List<NoteBlock> blocks, Block block, int listDepth, bool quoted, MapProvider maps)

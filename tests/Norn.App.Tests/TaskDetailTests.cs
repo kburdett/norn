@@ -166,6 +166,50 @@ public sealed class TaskDetailTests : AppTestBase
         Assert.True(string.IsNullOrEmpty(Saved(pane).Description));
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task WhatsTypedIsSavedToItsOwnTaskWhenThePaneLeavesIt(bool toAnotherTask) => WithPaneAsync([], async (main, pane) =>
+    {
+        long other = AddTask(Work, "Other");
+        main.SaveTypedAsync = async leaving =>
+        {
+            await leaving.CommitTitleAsync("Final report");
+            await leaving.CommitDescriptionAsync("Page one\rPage two");
+        };
+
+        if (toAnotherTask) main.OpenDetail(other);
+        else main.CloseDetail();
+
+        await UntilAsync(() => Saved(pane) is { Summary: "Final report", Description: "Page one\nPage two" }, "the typing was saved");
+        Assert.Equal(toAnotherTask ? other : null, main.Detail?.ItemId);
+        Assert.Equal("Other", Store.GetTaskDetail(other)!.Task!.Summary);
+    });
+
+    [Fact]
+    public Task TypingInATaskThatsGoneIsntSaved() => WithPaneAsync([], async (main, pane) =>
+    {
+        bool asked = false;
+        main.SaveTypedAsync = _ =>
+        {
+            asked = true;
+            return Task.CompletedTask;
+        };
+        await main.DeleteTaskAsync(pane.ItemId, pane.Title);
+        Assert.Null(main.Detail);
+        Assert.False(asked);
+    });
+
+    [Theory]
+    [InlineData("One\rTwo", false)]
+    [InlineData("One\r\nTwo", false)]
+    [InlineData("One\rTwo ", true)]
+    public Task OnlyChangedNotesAreNew(string typed, bool isNew) => WithPaneAsync(["DESCRIPTION:One\\nTwo"], (_, pane) =>
+    {
+        Assert.Equal(isNew, pane.IsNewDescription(typed));
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task CategoriesAreSavedWithoutRepeats() => WithPaneAsync(["CATEGORIES:Home"], async (main, pane) =>
     {
@@ -230,6 +274,21 @@ public sealed class TaskDetailTests : AppTestBase
         Assert.False(pane.HasProblem);
         Assert.Equal("2026-12-04", Stored("Report").Start);
     });
+
+    [Fact]
+    public Task QuickDatesKeepTheTimeAndMoveTheStartIfTheyMust() =>
+        WithPaneAsync(["DTSTART;VALUE=DATE:20261204", "DUE:20261204T170000Z"], async (main, pane) =>
+        {
+            await pane.MoveDueToAsync(pane.NextWeek);
+            Assert.Equal(("Mon, Dec 7, 5:00 PM", "Fri, Dec 4"), (pane.DueText.Replace('\u202F', ' '), pane.StartText));
+            await pane.MoveDueToAsync(pane.NextWeek); // there already
+            Assert.Single(main.History);
+
+            await pane.MoveDueToAsync(pane.Tomorrow);
+            Assert.Equal(("Thu, Dec 3, 5:00 PM", false), (pane.DueText.Replace('\u202F', ' '), pane.HasProblem));
+            Assert.StartsWith("2026-12-03T17:00", Stored("Report").Due, StringComparison.Ordinal);
+            Assert.True(string.CompareOrdinal(Stored("Report").Start, "2026-12-03") <= 0);
+        });
 
     [Fact]
     public Task ARepeatingTaskKeepsADate() => WithPaneAsync([Due, "RRULE:FREQ=DAILY"], async (main, pane) =>

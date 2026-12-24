@@ -111,7 +111,7 @@ public sealed class EditPlanTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task KeepsRepeatingFromCompletionWhenTheRuleChanges()
+    public async Task LeavesAnOlderVersionsMarkerWhenTheRuleChanges()
     {
         Store.RecordLocalCreate(_session.PersonalId, "filter", TestIcs.Todo("filter", "Change the filter",
             "DTSTART;VALUE=DATE:20261220", "DUE;VALUE=DATE:20261220", "RRULE:FREQ=MONTHLY", "X-NORN-REPEAT-FROM:COMPLETION"));

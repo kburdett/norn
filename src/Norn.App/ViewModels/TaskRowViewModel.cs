@@ -18,7 +18,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
         ListName = showList ? task.ListName : "";
         ListColor = task.ListColor ?? "";
         HasListName = showList;
-        ParentTitle = parentTitle ?? "";
+        ParentTitle = TaskTitle.Plain(parentTitle ?? "");
         HasParent = ParentTitle.Length > 0;
         Title = task.ParseError is not null ? $"Couldn't read this task: {task.ParseError}" : TaskTitle.Of(task.Summary);
         IsCompleted = !task.IsOpen;
@@ -36,19 +36,19 @@ public sealed partial class TaskRowViewModel : TaskListRow
         StartText = IsNotStarted ? "Starts " + Norn.Core.Tasks.DueText.Describe(task.Start, task.StartUtc, now, zone, culture)!.Text : "";
 
         IsRecurring = task.RecurrenceRule is not null;
-        Categories = task.Categories.Length == 0 ? "" : "%" + task.Categories.Replace("\n", "  %", StringComparison.Ordinal); // as quick add writes them
+        Categories = task.Categories.Replace("\n", ", ", StringComparison.Ordinal);
         HasCategories = Categories.Length > 0;
         HasLocation = task.HasLocation;
         HasDetails = HasDue || IsRecurring || HasCategories || HasListName || IsNotStarted || HasLocation || HasParent;
 
-        // The priority level: the checkbox's color, and marks in the caption, for anyone who can't
-        // tell the colors apart.
+        // The priority level: the checkbox's color, and an arrow in the caption, for anyone who
+        // can't tell the colors apart.
         int level = Priority.Level(task.Priority);
-        PriorityMark = level switch
+        PriorityGlyph = level switch
         {
-            Priority.High => "!!!",
-            Priority.Medium => "!!",
-            Priority.Low => "!",
+            Priority.High => "\uE74A", // Up
+            Priority.Medium => "\uE738", // Remove: a dash
+            Priority.Low => "\uE74B", // Down
             _ => "",
         };
         HasPriority = level != Priority.None;
@@ -63,7 +63,8 @@ public sealed partial class TaskRowViewModel : TaskListRow
         // The checkbox works unless the task can't be edited: a read-only list, a conflict
         // waiting to be resolved, or text Norn couldn't read.
         CanToggle = !task.IsReadOnly && task.ParseError is null && task.LocalState != LocalStates.Conflict;
-        CheckBoxName = (IsCompleted ? "Uncheck " : "Complete ") + Title;
+        string plainTitle = TaskTitle.Plain(Title);
+        CheckBoxName = (IsCompleted ? "Uncheck " : "Complete ") + plainTitle;
         CheckBoxTip = task.IsReadOnly ? "This list is read-only"
             : task.ParseError is not null ? "Norn couldn't read this task, so it can't change it"
             : !CanToggle ? "Can't be changed until the conflict is resolved"
@@ -75,13 +76,12 @@ public sealed partial class TaskRowViewModel : TaskListRow
         {
             LocalStates.Conflict => "Conflict: open to choose a version",
             _ when task.HasConflictCopy => "Changed on the server too: open to compare",
-            LocalStates.Clean => "",
-            _ => "Not synced yet",
+            _ => "", // changes not sent yet are counted in the status bar
         };
         HasSyncNote = SyncNote.Length > 0;
         _spoken = string.Join(", ", new[]
         {
-            Title,
+            plainTitle,
             IsCompleted ? "completed" : "",
             HasPriority ? PriorityName : "",
             due is null ? "" : IsOverdue ? $"overdue, due {DueText}" : $"due {DueText}",
@@ -90,7 +90,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
             HasLocation ? "has a location" : "",
             HasParent ? $"part of {ParentTitle}" : "",
             HasListName ? $"in {ListName}" : "",
-            task.Categories.Replace("\n", ", ", StringComparison.Ordinal),
+            Categories,
             IsCompletedEarly ? "ended early by another app" : "",
             SyncNote,
         }.Where(part => part.Length > 0));
@@ -112,6 +112,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
 
     public override bool LooksLike(TaskListRow other) => other is TaskRowViewModel row && row._look == _look;
 
+    /// <summary>As typed, with any Markdown (see <see cref="TaskTitle.Runs"/>).</summary>
     public string Title { get; }
 
     /// <summary>The stored item, for edits.</summary>
@@ -170,14 +171,15 @@ public sealed partial class TaskRowViewModel : TaskListRow
     /// <summary>The task has coordinates or a place name: a pin in the row.</summary>
     public bool HasLocation { get; }
 
+    /// <summary>"Errands, Home"</summary>
     public string Categories { get; }
 
     public bool HasCategories { get; }
 
     public bool HasDetails { get; }
 
-    /// <summary>"!!!" high, "!!" medium, "!" low; empty for none.</summary>
-    public string PriorityMark { get; }
+    /// <summary>An arrow up for high, a dash for medium, an arrow down for low; empty for none.</summary>
+    public string PriorityGlyph { get; }
 
     public bool HasPriority { get; }
 

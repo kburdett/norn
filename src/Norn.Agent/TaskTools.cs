@@ -151,7 +151,7 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
             StatusName(task.Status),
             open && due is not null && due.IsOverdue(now),
             string.IsNullOrEmpty(task.RecurrenceRule) ? null
-                : RecurrenceText.Describe(task.RecurrenceRule, CultureInfo.CurrentCulture, zone, task.RepeatsFromCompletion),
+                : RecurrenceText.Describe(task.RecurrenceRule, CultureInfo.CurrentCulture, zone),
             task.Categories,
             string.IsNullOrEmpty(task.Description) ? null : task.Description,
             [.. task.Alarms.Select(a => Reminder(a, zone))],
