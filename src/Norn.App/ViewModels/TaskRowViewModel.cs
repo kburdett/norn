@@ -36,7 +36,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
         StartText = IsNotStarted ? "Starts " + Norn.Core.Tasks.DueText.Describe(task.Start, task.StartUtc, now, zone, culture)!.Text : "";
 
         IsRecurring = task.RecurrenceRule is not null;
-        Categories = task.Categories.Length == 0 ? "" : "%" + task.Categories.Replace("\n", "  %", StringComparison.Ordinal); // as quick add writes them
+        Categories = task.Categories.Replace("\n", ", ", StringComparison.Ordinal);
         HasCategories = Categories.Length > 0;
         HasLocation = task.HasLocation;
         HasDetails = HasDue || IsRecurring || HasCategories || HasListName || IsNotStarted || HasLocation || HasParent;
@@ -90,7 +90,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
             HasLocation ? "has a location" : "",
             HasParent ? $"part of {ParentTitle}" : "",
             HasListName ? $"in {ListName}" : "",
-            task.Categories.Replace("\n", ", ", StringComparison.Ordinal),
+            Categories,
             IsCompletedEarly ? "ended early by another app" : "",
             SyncNote,
         }.Where(part => part.Length > 0));
@@ -170,6 +170,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
     /// <summary>The task has coordinates or a place name: a pin in the row.</summary>
     public bool HasLocation { get; }
 
+    /// <summary>"Errands, Home"</summary>
     public string Categories { get; }
 
     public bool HasCategories { get; }

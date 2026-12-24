@@ -268,8 +268,11 @@
                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" ToolTipService.ToolTip="Repeats" />
                     <FontIcon Glyph="&#xE81D;" FontSize="12" Visibility="{x:Bind HasLocation}"
                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" ToolTipService.ToolTip="Has a location" />
-                    <TextBlock Text="{x:Bind Categories}" Visibility="{x:Bind HasCategories}"
-                               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Orientation="Horizontal" Spacing="4" Visibility="{x:Bind HasCategories}">
+                      <FontIcon Glyph="&#xE8EC;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                      <TextBlock Text="{x:Bind Categories}" Style="{StaticResource CaptionTextBlockStyle}"
+                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
                     <TextBlock Text="{x:Bind SyncNote}" Visibility="{x:Bind HasSyncNote}"
                                Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
                   </StackPanel>
