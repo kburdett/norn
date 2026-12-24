@@ -281,6 +281,7 @@ A small, predictable grammar that works offline. A preview says what was underst
 
 Each field saves when it's committed, and only if it changed. The edit is applied to the task's **current** text, so it can't overwrite what a sync just changed.
 
+- **Leaving a task saves it.** A click on another task changes the pane before the title or notes lose focus, so the pane saves what's typed first, to the task it was typed for.
 - **A change from elsewhere** (a sync, an agent) shows at once, unless the user is typing in the title or notes. Then it waits until they've finished.
 - **Times** are shown in the computer's zone and saved in the zone the property already had.
 - **Priority** is written as PRIORITY absent, 9, 5 or 1. Only a change of level is saved, so another app's `PRIORITY:2` isn't rewritten.

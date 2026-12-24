@@ -402,6 +402,16 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         return text.Trim() != _title.Trim();
     }
 
+    /// <summary>Whether <paramref name="text"/>, in the notes' box, has yet to be saved.</summary>
+    public bool IsNewDescription(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return StoredLines(text) != StoredLines(_description);
+    }
+
+    /// <summary>WinUI's TextBox separates lines with \r; notes are stored with \n.</summary>
+    private static string StoredLines(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+
     public async Task CommitTitleAsync(string text)
     {
         string title = text.Trim();
@@ -432,8 +442,8 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     /// <param name="keepEditing">Save, but leave the box open (focus went to another window, not elsewhere in Norn).</param>
     public async Task CommitDescriptionAsync(string text, bool keepEditing = false)
     {
-        // WinUI's TextBox separates lines with \r; notes are stored with \n.
-        text = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        ArgumentNullException.ThrowIfNull(text);
+        text = StoredLines(text);
         IsEditingNotes = keepEditing || string.IsNullOrWhiteSpace(text);
         Description = text;
         OnPropertyChanged(nameof(NoteBlocks));

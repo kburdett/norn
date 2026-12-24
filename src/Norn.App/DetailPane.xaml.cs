@@ -45,6 +45,16 @@ public sealed partial class DetailPane : UserControl
         ViewModel = viewModel;
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
         viewModel.IsTypingInDetail = IsTyping;
+        viewModel.SaveTypedAsync = SaveTypedAsync;
+    }
+
+    /// <summary>Saves the boxes' text to <paramref name="leaving"/>, whose task they still show.</summary>
+    private async Task SaveTypedAsync(TaskDetailViewModel leaving)
+    {
+        (string title, string notes) = (DetailTitle.Text, NotesBox.Text); // now: they're refilled while the first saves
+        bool notesTyped = leaving.IsEditingNotes && leaving.IsNewDescription(notes);
+        if (leaving.IsNewTitle(title)) await leaving.CommitTitleAsync(title);
+        if (notesTyped) await leaving.CommitDescriptionAsync(notes);
     }
 
     /// <summary>The title has been changed and not saved yet, or the notes' box has the focus.</summary>

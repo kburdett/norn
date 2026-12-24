@@ -1,6 +1,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Norn.App.Services;
 using Norn.Data;
 
 namespace Norn.App.ViewModels;
@@ -105,6 +106,20 @@ public sealed partial class MainViewModel
     /// wipe. Set by the window; <see cref="ShowStaleDetail"/> follows when the typing ends.
     /// </summary>
     public Func<bool> IsTypingInDetail { get; set; } = () => false;
+
+    /// <summary>
+    /// Saves what's typed in the pane's boxes for the task it's leaving. Set by the window. The boxes
+    /// save when focus leaves them, but a click on another task changes the pane's task first.
+    /// </summary>
+    public Func<TaskDetailViewModel, Task> SaveTypedAsync { get; set; } = _ => Task.CompletedTask;
+
+    /// <summary>The pane goes to another task, or closes: the last chance to save what's in its boxes, which are about to be refilled.</summary>
+    partial void OnDetailChanging(TaskDetailViewModel? oldValue, TaskDetailViewModel? newValue)
+    {
+        if (_detached || oldValue is not { IsEditable: true } leaving || leaving.ItemId == newValue?.ItemId) return;
+        if (_store.GetTaskDetail(leaving.ItemId) is null) return; // deleted: nothing to save it to
+        SaveTypedAsync(leaving).Forget();
+    }
 
     /// <summary>Shows the pane's task as it is now: at once, or when the user stops typing in it.</summary>
     private void RenewDetail()

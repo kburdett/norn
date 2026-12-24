@@ -166,6 +166,50 @@ public sealed class TaskDetailTests : AppTestBase
         Assert.True(string.IsNullOrEmpty(Saved(pane).Description));
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task WhatsTypedIsSavedToItsOwnTaskWhenThePaneLeavesIt(bool toAnotherTask) => WithPaneAsync([], async (main, pane) =>
+    {
+        long other = AddTask(Work, "Other");
+        main.SaveTypedAsync = async leaving =>
+        {
+            await leaving.CommitTitleAsync("Final report");
+            await leaving.CommitDescriptionAsync("Page one\rPage two");
+        };
+
+        if (toAnotherTask) main.OpenDetail(other);
+        else main.CloseDetail();
+
+        await UntilAsync(() => Saved(pane) is { Summary: "Final report", Description: "Page one\nPage two" }, "the typing was saved");
+        Assert.Equal(toAnotherTask ? other : null, main.Detail?.ItemId);
+        Assert.Equal("Other", Store.GetTaskDetail(other)!.Task!.Summary);
+    });
+
+    [Fact]
+    public Task TypingInATaskThatsGoneIsntSaved() => WithPaneAsync([], async (main, pane) =>
+    {
+        bool asked = false;
+        main.SaveTypedAsync = _ =>
+        {
+            asked = true;
+            return Task.CompletedTask;
+        };
+        await main.DeleteTaskAsync(pane.ItemId, pane.Title);
+        Assert.Null(main.Detail);
+        Assert.False(asked);
+    });
+
+    [Theory]
+    [InlineData("One\rTwo", false)]
+    [InlineData("One\r\nTwo", false)]
+    [InlineData("One\rTwo ", true)]
+    public Task OnlyChangedNotesAreNew(string typed, bool isNew) => WithPaneAsync(["DESCRIPTION:One\\nTwo"], (_, pane) =>
+    {
+        Assert.Equal(isNew, pane.IsNewDescription(typed));
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task CategoriesAreSavedWithoutRepeats() => WithPaneAsync(["CATEGORIES:Home"], async (main, pane) =>
     {
