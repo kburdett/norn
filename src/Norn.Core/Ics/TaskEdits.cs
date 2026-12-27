@@ -385,6 +385,7 @@ public static class TaskEdits
             if (todo.RecurrenceRule is not null && TaskRecurrence.AdvancePast(todo, now))
             {
                 outcome = CompletionOutcome.Advanced;
+                LeaveFocus(todo);
                 return;
             }
 
@@ -409,6 +410,38 @@ public static class TaskEdits
     public static string Reopen(string rawIcs, DateTimeOffset now) =>
         Edit(rawIcs, now, MarkOpen);
 
+    /// <summary>Reopens a completed subtask for its repeating parent's next occurrence, out of <see cref="Focus"/> like its parent.</summary>
+    public static string ReopenForNext(string rawIcs, DateTimeOffset now) =>
+        Edit(rawIcs, now, todo =>
+        {
+            LeaveFocus(todo);
+            MarkOpen(todo);
+        });
+
+    /// <summary>Adds the task to <see cref="Focus"/>, or takes it out. Its other categories are kept.</summary>
+    public static string SetFocus(string rawIcs, bool inFocus, DateTimeOffset now) =>
+        Edit(rawIcs, now, todo =>
+        {
+            if (!inFocus)
+            {
+                LeaveFocus(todo);
+                return;
+            }
+            List<string> categories = todo.Categories.ToList();
+            if (categories.Any(Focus.Is)) return;
+            RemoveAll(todo, "CATEGORIES");
+            AddCategories(todo, [.. categories, Focus.Category]);
+        });
+
+    /// <summary>Picking a task to do next was about the occurrence that's done, not the one after.</summary>
+    private static void LeaveFocus(Todo todo)
+    {
+        List<string> categories = todo.Categories.ToList();
+        if (!categories.Any(Focus.Is)) return;
+        RemoveAll(todo, "CATEGORIES");
+        AddCategories(todo, [.. categories.Where(c => !Focus.Is(c))]);
+    }
+
     /// <summary>
     /// Repairs a series completed early (<see cref="TaskFields.SeriesCompletedEarly"/>): the completion
     /// counts as one, so the task reopens at its next occurrence, as if completed in Norn. If none is
@@ -419,6 +452,7 @@ public static class TaskEdits
         Edit(rawIcs, now, todo =>
         {
             TaskRecurrence.AdvancePast(todo, now);
+            LeaveFocus(todo);
             MarkOpen(todo);
         });
 

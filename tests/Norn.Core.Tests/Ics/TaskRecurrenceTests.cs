@@ -68,6 +68,15 @@ public class TaskRecurrenceTests
     }
 
     [Fact]
+    public void AdvancingTakesATaskOutOfFocusButFinishingItDoesNot()
+    {
+        string task = Task("DUE;VALUE=DATE:20261130", "CATEGORIES:Garden", "CATEGORIES:focus", "RRULE:FREQ=WEEKLY");
+        Assert.Equal("CATEGORIES:Garden", Line(Complete(task).Ics, "CATEGORIES"));
+        Assert.Null(Line(Complete(Task("DUE;VALUE=DATE:20261130", "CATEGORIES:Focus", "RRULE:FREQ=WEEKLY")).Ics, "CATEGORIES"));
+        Assert.Equal("CATEGORIES:Focus", Line(Complete(Task("DUE;VALUE=DATE:20261130", "CATEGORIES:Focus")).Ics, "CATEGORIES"));
+    }
+
+    [Fact]
     public void CaseBAnOlderVersionsMarkerIsIgnoredButKept()
     {
         TaskCompletion done = Complete(Task("DTSTART;VALUE=DATE:20261128", "DUE;VALUE=DATE:20261128", "RRULE:FREQ=DAILY;INTERVAL=3",

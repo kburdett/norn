@@ -55,6 +55,10 @@ public sealed class TaskPromptsTests
         Assert.Contains("Norn asks me before it deletes any", text, StringComparison.Ordinal);
         Assert.Equal(["taxes", "ship", "milk"], HuginnSession.Uids(Section(text, "Open tasks due today or earlier")));
         Assert.Equal(["review"], HuginnSession.Uids(Section(text, "Open tasks due in the next 7 days")));
+        Assert.Empty(HuginnSession.Uids(Section(text, "Open tasks in Focus")));
+
+        await session.ResultAsync("update_task", """{"uid":"mom","categories":["Focus"]}""");
+        Assert.Equal(["mom"], HuginnSession.Uids(await session.ResultAsync("search_tasks", """{"view":"focus"}""")));
     }
 
     [Fact]

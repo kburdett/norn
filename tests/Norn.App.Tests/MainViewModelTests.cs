@@ -147,6 +147,30 @@ public sealed class MainViewModelTests : AppTestBase
     }
 
     [Fact]
+    public Task FocusHasTheTasksPickedForItAndKeepsTheirDates()
+    {
+        AddTask(Work, "Water plants", "DUE;VALUE=DATE:20261220", "RRULE:FREQ=WEEKLY", "CATEGORIES:Garden");
+        AddTask(Inbox, "Buy milk");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Work.Id));
+            Assert.False(main.IsInFocus(Row(main, "Water plants")));
+            await main.SetFocusAsync(Row(main, "Water plants"), true);
+            Assert.Equal("Added “Water plants” to Focus", main.History[0].Description);
+
+            await main.ShowAsync(new TaskView.Smart(SmartList.Focus));
+            Assert.Equal(["Water plants"], Titles(main));
+            Assert.True(main.IsInFocus(Row(main, "Water plants")));
+            Assert.Equal(("2026-12-20", "Garden\nFocus"), (Stored("Water plants").Due, Stored("Water plants").Categories));
+
+            await main.SetFocusAsync(Row(main, "Water plants"), false);
+            await RefreshAsync(main);
+            Assert.Empty(Titles(main));
+            Assert.Equal("Garden", Stored("Water plants").Categories);
+        });
+    }
+
+    [Fact]
     public Task ATaskBecomesOverdueAsItsTimePasses()
     {
         AddTask(Inbox, "Call", "DUE:20261202T120130Z");

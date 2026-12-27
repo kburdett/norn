@@ -59,6 +59,14 @@ public sealed class QuickAddTests : AppTestBase
     });
 
     [Fact]
+    public Task InFocusATaskGoesInFocus() => WithMainAsync(async main =>
+    {
+        Assert.Equal("Focus", (await AddAsync(main, new TaskView.Smart(SmartList.Focus), "Buy milk", "Buy milk")).Categories);
+        await RefreshAsync(main);
+        Assert.Equal(["Buy milk"], Titles(main));
+    });
+
+    [Fact]
     public Task InACategoryATaskGetsIt() => WithMainAsync(async main =>
     {
         TaskView errands = new TaskView.Category("Errands");

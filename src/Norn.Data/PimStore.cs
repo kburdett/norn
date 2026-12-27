@@ -104,6 +104,9 @@ public sealed record StoredTask(
     /// </summary>
     public bool NeedsDoing => IsOpen || SeriesCompletedEarly;
 
+    /// <summary>The user picked it to do next (<see cref="Focus"/>).</summary>
+    public bool InFocus => Categories.Split('\n').Any(Focus.Is);
+
     /// <summary>When it's due, in local time (see <see cref="TaskMoment.Parse"/>).</summary>
     public TaskMoment? DueAt(TimeZoneInfo zone) => TaskMoment.Parse(Due, DueUtc, zone);
 

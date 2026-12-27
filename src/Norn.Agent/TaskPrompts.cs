@@ -66,14 +66,17 @@ internal sealed class TaskPrompts(HuginnStore store, TaskTools tools, TimeProvid
     private GetPromptResult PlanMyDay(
         [Description("How much time you have for tasks today, such as \"3 hours\" or \"the afternoon\".")] string? available = null)
     {
-        (TaskResults today, TaskResults soon) = store.Read("plan_my_day", s => (
+        (TaskResults today, TaskResults focus, TaskResults soon) = store.Read("plan_my_day", s => (
             tools.Search(s, null, null, "today", null, false, MaxTasks),
+            tools.Search(s, null, null, "focus", null, false, MaxTasks),
             tools.Search(s, null, null, "upcoming", null, false, MaxTasks)));
         StringBuilder ask = new($"Help me plan my day. Today is {Today()}. ");
         if (!string.IsNullOrWhiteSpace(available)) ask.Append(CultureInfo.InvariantCulture, $"I have {available.Trim()} for tasks today. ");
         ask.Append("Look at what's due today or earlier and what's coming up this week. Suggest what to do today, in what order, "
-            + "and what to move to another day. Point out overdue tasks that need a decision: do it, reschedule it, or drop it. Keep it short. ");
-        return Result("A plan for today", ask, Section("Open tasks due today or earlier", today), Section("Open tasks due in the next 7 days", soon));
+            + "and what to move to another day. Point out overdue tasks that need a decision: do it, reschedule it, or drop it. Keep it short. "
+            + "To plan a task for today without changing its dates, add the category Focus to it: Norn shows those in its Focus list. ");
+        return Result("A plan for today", ask,
+            Section("Open tasks due today or earlier", today), Section("Open tasks in Focus", focus), Section("Open tasks due in the next 7 days", soon));
     }
 
     [Description("Goes through a list's open tasks and suggests a due date, priority, categories, a better list, or deleting, for each.")]

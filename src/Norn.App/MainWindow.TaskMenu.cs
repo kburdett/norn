@@ -75,6 +75,10 @@ public sealed partial class MainWindow
         if (row is { IsRecurring: true, IsCompleted: false })
             menu.Items.Add(Edit("Complete forever", "\uE8D8", "", () => ViewModel.CompleteForeverAsync(row, fromList: !inPane)));
 
+        bool inFocus = ViewModel.IsInFocus(row);
+        menu.Items.Add(Edit(inFocus ? "Remove from Focus" : "Add to Focus", inFocus ? "\uE8D9" : "\uE734", "",
+            () => ViewModel.SetFocusAsync(row, !inFocus, fromList: !inPane)));
+
         menu.Items.Add(new MenuFlyoutSeparator());
         DateOnly today = DateOnly.FromDateTime(ViewModel.Now.DateTime);
         DateOnly nextWeek = Reschedule.NextWeek(today);

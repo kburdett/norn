@@ -50,7 +50,8 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
         string? query = null,
         [Description("Only this list: its name or id, from list_task_lists.")]
         string? list = null,
-        [Description("Only open tasks in this view: today (due today or earlier), upcoming (due in the next 7 days, from tomorrow), "
+        [Description("Only open tasks in this view: today (due today or earlier), focus (picked to do next, whatever their dates: "
+            + "those with the Focus category), upcoming (due in the next 7 days, from tomorrow), "
             + "overdue, started (start date reached, or none) or all.")]
         string? view = null,
         [Description("Only tasks with this category.")]
@@ -108,7 +109,7 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
         List<StoredTask> matches = tasks
             .Where(t => t.Uid is not null)
             .Where(t => kind is { } k
-                ? SmartLists.Includes(k, t.NeedsDoing, t.DueAt(zone), t.StartAt(zone), now)
+                ? SmartLists.Includes(k, t.NeedsDoing, t.InFocus, t.DueAt(zone), t.StartAt(zone), now)
                 : includeCompleted || t.NeedsDoing)
             .Where(t => category is null || SplitCategories(t.Categories).Contains(category, StringComparer.OrdinalIgnoreCase))
             .ToList();
@@ -189,7 +190,7 @@ internal sealed class TaskTools(HuginnStore store, TimeProvider clock)
         if (name.Equals("current", StringComparison.OrdinalIgnoreCase)) return SmartList.Started; // its name until Dec 2026
         return name.All(char.IsLetter) && Enum.TryParse<SmartList>(name, ignoreCase: true, out SmartList kind)
             ? kind
-            : throw new McpException($"\"{view}\" isn't a view. Use today, upcoming, overdue, started or all.");
+            : throw new McpException($"\"{view}\" isn't a view. Use today, focus, upcoming, overdue, started or all.");
     }
 
     /// <summary>The task with this uid, for any tool that takes one.</summary>

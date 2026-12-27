@@ -14,7 +14,8 @@ public sealed class SidebarEntryTests : AppTestBase
         AddTask(Work, "Report", "CATEGORIES:Office");
         return WithMainAsync(main =>
         {
-            IReadOnlyList<SidebarEntry> entries = SidebarEntry.All(main, [SmartList.Upcoming, SmartList.Overdue, SmartList.Started, SmartList.Today]);
+            IReadOnlyList<SidebarEntry> entries = SidebarEntry.All(
+                main, [SmartList.Focus, SmartList.Upcoming, SmartList.Overdue, SmartList.Started, SmartList.Today]);
             Assert.Equal(
                 [
                     new SidebarEntry.View(new TaskView.Smart(SmartList.All), "All", 1),
@@ -27,6 +28,19 @@ public sealed class SidebarEntryTests : AppTestBase
                     new SidebarEntry.View(new TaskView.Category("Office"), "Office", 1),
                 ],
                 entries);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public Task FocusIsACategoryOnlyWhileItsSmartListIsHidden()
+    {
+        AddTask(Work, "Report", "CATEGORIES:Focus");
+        return WithMainAsync(main =>
+        {
+            Assert.Contains(new SidebarEntry.View(new TaskView.Smart(SmartList.Focus), "Focus", 1), SidebarEntry.All(main, []));
+            Assert.DoesNotContain(SidebarEntry.All(main, []), e => e is SidebarEntry.AllCategories);
+            Assert.Contains(new SidebarEntry.View(new TaskView.Category("Focus"), "Focus", 1), SidebarEntry.All(main, [SmartList.Focus]));
             return Task.CompletedTask;
         });
     }

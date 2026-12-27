@@ -24,7 +24,7 @@ public sealed class DateGroupTests
     [InlineData("2026-12-07")]
     [InlineData("2026-12-08")]
     public void TheNextSevenDaysEndWhereUpcomingDoes(string due) =>
-        Assert.Equal(DateGroups.Of(Due(due), s_now) != DateGroup.Later, SmartLists.Includes(SmartList.Upcoming, true, Due(due), null, s_now));
+        Assert.Equal(DateGroups.Of(Due(due), s_now) != DateGroup.Later, SmartLists.Includes(SmartList.Upcoming, true, false, Due(due), null, s_now));
 
     private static TaskMoment? Due(string? value) =>
         TaskMoment.Parse(value, null, TimeZoneInfo.FindSystemTimeZoneById("America/New_York"));

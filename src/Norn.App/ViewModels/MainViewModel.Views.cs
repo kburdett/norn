@@ -65,7 +65,7 @@ public sealed partial class MainViewModel
             case TaskView.Smart(var kind):
             {
                 List<StoredTask> shown = Sorted(
-                    _shown.Tasks.Where(t => SmartLists.Includes(kind, t.NeedsDoing, Due(t), Start(t), now)), Sort).ToList();
+                    _shown.Tasks.Where(t => SmartLists.Includes(kind, t.NeedsDoing, t.InFocus, Due(t), Start(t), now)), Sort).ToList();
                 if (kind == SmartList.All)
                     ShowTree(rows, TaskTree.Flatten(shown, UidInList, ParentUidInList), now, _clock.LocalTimeZone, culture, showList: true);
                 else if (kind is SmartList.Upcoming or SmartList.Started) ShowByDate(rows, shown, now, _clock.LocalTimeZone, culture);
@@ -74,6 +74,7 @@ public sealed partial class MainViewModel
                 Subheading = Phrases.Count(shown.Count, "open task") + kind switch
                 {
                     SmartList.Today => " due today or earlier",
+                    SmartList.Focus => " picked to do next",
                     SmartList.Upcoming => $" due in the next {SmartLists.UpcomingDays} days",
                     SmartList.Overdue => " past due",
                     SmartList.Started => " that have started (or have no start date)",
@@ -83,6 +84,7 @@ public sealed partial class MainViewModel
                 EmptyMessage = rows.Count > 0 ? null : kind switch
                 {
                     SmartList.Today => "Nothing due today.",
+                    SmartList.Focus => "Nothing in Focus. To plan a task without changing its dates, choose Add to Focus in its menu.",
                     SmartList.Upcoming => "Nothing due in the next week.",
                     SmartList.Overdue => "Nothing overdue.",
                     SmartList.Started => "No open tasks have started yet.",

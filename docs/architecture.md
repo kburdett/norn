@@ -233,7 +233,7 @@ Minimal, keyboard-first, and stock WinUI controls wherever possible.
 
 - **The sidebar** has smart lists, then task lists by account, then categories. As icons only, a list's dot has its first letter, and one **Categories** button opens the full sidebar.
 - **Targets are finger-sized for everyone,** with no touch mode: 40 × 40 for an icon button (`IconButtonStyle`), or 32 high if it's at least 120 wide. The area that reacts can be larger than what's drawn, as with the task checkbox. The status bar is the exception, at 32 high. Anything behind a hover, right-click or shortcut also has a visible way in.
-- **Smart lists** cover every account: **Today** (due today or earlier), **Upcoming** (the next 7 days), **Overdue**, **Started** (start date reached, or none; agents know it as `current`) and **All**. A task whose start is in the future hasn't started, even if it equals the due date.
+- **Smart lists** cover every account: **Today** (due today or earlier), **Focus** (see [Focus](#focus)), **Upcoming** (the next 7 days), **Overdue**, **Started** (start date reached, or none; agents know it as `current`) and **All**. A task whose start is in the future hasn't started, even if it equals the due date.
 - **Lists refresh in place.** Only rows that changed are touched, so scroll position and focus survive a sync.
 - **Color is never the only cue.** Priority also shows as an arrow up, a dash or an arrow down, and list colors are adjusted to stay readable (`ListColor.ReadableOn`).
 
@@ -310,6 +310,14 @@ A list shows subtasks under their parent. A parent can be collapsed: it keeps it
 **All** shows them the same way, for every list at once. A subtask whose parent is done is on its own there, and names it.
 
 The other smart lists, categories and search don't nest: each subtask is there for its own date or match, and names its parent. So nothing is collapsed there, and a hidden subtask can't be missed when it's due.
+
+### Focus
+
+For planning a day without touching dates: moving a repeating task's date would move all the ones after it. **Add to Focus** in a task's menu puts it in the **Focus** smart list, whatever its dates.
+
+- **It's the category "Focus"** (`Focus.Category`). iCalendar has no field for a planned date, and a property of Norn's own would be invisible everywhere else. A category syncs, and can be set and filtered on in Tasks.org and by agents.
+- **Completing a repeating task takes it out**, and the subtasks that reopen with it, since the choice was about the date that's done.
+- Under **Categories** in the sidebar, it's left out unless the smart list is hidden.
 
 ### Sorting
 

@@ -280,7 +280,7 @@ public sealed partial class PimStore
         if (reopenSubtasks && item.Uid is not null)
         {
             foreach (StoredItem sub in CompletedDescendants(item.CalendarId, item.Uid))
-                edits.Add((sub.Id, TaskEdits.Reopen(sub.RawIcs, now)));
+                edits.Add((sub.Id, TaskEdits.ReopenForNext(sub.RawIcs, now)));
         }
         RecordLocalEdits(edits);
     }

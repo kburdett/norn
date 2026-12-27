@@ -53,11 +53,13 @@ public closed record SidebarEntry
             entries.Add(new View(new TaskView.List(list.Id), list.Name, list.OpenTasks) { Color = list.Color, IsReadOnly = list.IsReadOnly });
         }
 
-        if (main.Categories.Count > 0)
+        // Focus has its own entry at the top, unless that's hidden.
+        List<(string Name, int Count)> categories = main.Categories.Where(c => hidden.Contains(SmartList.Focus) || !Focus.Is(c.Name)).ToList();
+        if (categories.Count > 0)
         {
             entries.Add(new AllCategories());
             entries.Add(new Header("Categories"));
-            foreach ((string name, int count) in main.Categories) entries.Add(new View(new TaskView.Category(name), name, count));
+            foreach ((string name, int count) in categories) entries.Add(new View(new TaskView.Category(name), name, count));
         }
         return entries;
     }

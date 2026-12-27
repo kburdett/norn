@@ -319,6 +319,7 @@ public sealed partial class Sidebar : UserControl
     private static string Glyph(SmartList kind) => kind switch
     {
         SmartList.Today => "",    // CalendarDay
+        SmartList.Focus => "",    // FavoriteStar
         SmartList.Upcoming => "", // Calendar
         SmartList.Overdue => "",  // Warning
         SmartList.Started => "",  // Play

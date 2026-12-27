@@ -40,7 +40,7 @@ public sealed partial class MainViewModel
     /// <summary>
     /// Parses quick add text and picks its list: the one named with #List, else the list being
     /// viewed, else the default one from Settings, else the first writable one. In Today, a task with no date is due today; in a
-    /// category's view, it gets that category.
+    /// category's view, or in Focus, it gets that category.
     /// </summary>
     private (QuickAddResult Fields, TaskListViewModel? List) ResolveQuickAdd(string text)
     {
@@ -49,7 +49,13 @@ public sealed partial class MainViewModel
 
         if (fields.Due is null && CurrentView is TaskView.Smart(SmartList.Today))
             fields = fields with { Due = new TaskDate(Today) }; // a repeating task always has a date already
-        if (CurrentView is TaskView.Category(var category) && !fields.Categories.Contains(category, StringComparer.OrdinalIgnoreCase))
+        string? category = CurrentView switch
+        {
+            TaskView.Category(var name) => name,
+            TaskView.Smart(SmartList.Focus) => Focus.Category,
+            _ => null,
+        };
+        if (category is not null && !fields.Categories.Contains(category, StringComparer.OrdinalIgnoreCase))
             fields = fields with { Categories = (string[])[.. fields.Categories, category] };
 
         TaskListViewModel? list = fields.List is { } named ? writable.FirstOrDefault(l => l.Name.Equals(named, StringComparison.OrdinalIgnoreCase))

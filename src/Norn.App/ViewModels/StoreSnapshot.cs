@@ -39,7 +39,7 @@ public sealed record StoreSnapshot(
             tasks,
             store.CountAllSubtasks(),
             Enum.GetValues<SmartList>()
-                .Select(kind => (kind, open.Count(t => SmartLists.Includes(kind, true, t.DueAt(zone), t.StartAt(zone), now))))
+                .Select(kind => (kind, open.Count(t => SmartLists.Includes(kind, true, t.InFocus, t.DueAt(zone), t.StartAt(zone), now))))
                 .ToList(),
             open.SelectMany(t => t.Categories.Split('\n', StringSplitOptions.RemoveEmptyEntries))
                 .GroupBy(c => c, StringComparer.OrdinalIgnoreCase)

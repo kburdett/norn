@@ -6,6 +6,9 @@ public enum SmartList
     /// <summary>Open tasks due today or earlier.</summary>
     Today,
 
+    /// <summary>Open tasks the user picked to do next (<see cref="Tasks.Focus"/>).</summary>
+    Focus,
+
     /// <summary>Open tasks due in the next 7 days, from tomorrow.</summary>
     Upcoming,
 
@@ -26,16 +29,18 @@ public static class SmartLists
 
     /// <param name="list">The smart list.</param>
     /// <param name="isOpen">The task isn't completed or cancelled.</param>
+    /// <param name="inFocus">It has the <see cref="Focus"/> category.</param>
     /// <param name="due">When it's due, or null.</param>
     /// <param name="start">When it starts (DTSTART), or null.</param>
     /// <param name="now">The current local time.</param>
-    public static bool Includes(SmartList list, bool isOpen, TaskMoment? due, TaskMoment? start, DateTimeOffset now)
+    public static bool Includes(SmartList list, bool isOpen, bool inFocus, TaskMoment? due, TaskMoment? start, DateTimeOffset now)
     {
         if (!isOpen) return false;
         DateOnly today = DateOnly.FromDateTime(now.DateTime);
         return list switch
         {
             SmartList.Today => due is not null && due.Day <= today,
+            SmartList.Focus => inFocus,
             SmartList.Upcoming => due is not null && due.Day > today && due.Day <= today.AddDays(UpcomingDays),
             SmartList.Overdue => due is not null && due.IsOverdue(now),
             SmartList.Started => HasStarted(start, now),
