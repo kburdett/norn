@@ -3,14 +3,12 @@ using System.Net.NetworkInformation;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
-using Microsoft.Windows.AppLifecycle;
 using Norn.Agent;
 using Norn.App.Services;
 using Norn.App.ViewModels;
 using Norn.Data;
 using Norn.Diagnostics;
 using Norn.Sync;
-using ILaunchActivatedEventArgs = Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs;
 
 namespace Norn.App;
 
@@ -39,6 +37,7 @@ internal sealed class AppHost
     private readonly UpdateViewModel _updates;
     private readonly MainWindow _window;
     private readonly TrayIcon _tray;
+    private readonly IDisposable _launches;
 
     /// <summary>Starts reminders if the startup sync hasn't, after a while.</summary>
     private readonly IUiTimer _remindersFallback;
@@ -131,13 +130,12 @@ internal sealed class AppHost
         _tray.SessionEnding += OnSessionEnding;
 
         // Launching Norn again lands here (see Program): show the window, or quit.
-        AppInstance.GetCurrent().Activated += (_, e) => queue.Run(() =>
+        _launches = SingleInstance.Listen(AppPaths.Database, request => queue.Run(() =>
         {
             if (_closed) return;
-            string? arguments = e.Data is ILaunchActivatedEventArgs launch ? launch.Arguments : null;
-            if (Program.HasArgument(arguments, Program.Quit)) Quit();
-            else if (!Program.HasArgument(arguments, Program.Background)) _window.BringToFront();
-        });
+            if (request == LaunchRequest.Quit) Quit();
+            else if (request == LaunchRequest.Show) _window.BringToFront();
+        }));
     }
 
     public void Start()
@@ -177,6 +175,7 @@ internal sealed class AppHost
     private void StopUi()
     {
         _closed = true;
+        _launches.Dispose(); // one from now on waits for this Norn to end, then starts its own
         _remindersFallback.Cancel();
         _tray.Dispose();
         _viewModel.Detach();

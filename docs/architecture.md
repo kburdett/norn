@@ -320,7 +320,11 @@ A session-only history of 50 changes. Undoing writes the earlier version back as
 
 ### The tray
 
-- **One Norn per database** (`Program.Main`). A second launch hands over to the first and exits. `--background` starts without a window, and `--quit` ends a running Norn.
+- **One Norn per database** (`SingleInstance`), whichever folder each copy runs from. A second launch hands over to the first and exits. `--background` starts without a window, and `--quit` ends a running Norn, also one from another folder.
+  - The running Norn holds a mutex named after its database, for all of the user's Windows sessions. Named events carry the requests, within one session. The Windows App SDK's `AppInstance` isn't used for this: its keys only count for one path when an app is unpackaged.
+  - A launch waits up to 15 seconds for a Norn that's starting or quitting. If the other one still can't be reached (it runs as administrator, or in another session), it says so and exits, rather than open the database twice.
+  - The uninstaller keeps the data if any copy has the database open.
+  - Versions up to 0.4 don't have the mutex, so a newer copy can't see them from another folder.
 - **Closing the window** keeps Norn in the notification area by default, so reminders and sync carry on.
 - **The icon** has its own hidden top-level window. A message-only window wouldn't hear that Explorer restarted, and the icon has to be put back then.
 - **The menu's dark theme** uses undocumented `uxtheme` calls. If they go away, the menu is just light.
