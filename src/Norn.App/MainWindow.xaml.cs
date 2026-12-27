@@ -260,12 +260,13 @@ public sealed partial class MainWindow : Window
     // ---- Delete, move and keyboard ----
 
     /// <summary>Asks first: a delete reaches the server, and takes subtasks along.</summary>
-    private async Task ConfirmAndDeleteAsync(long itemId, string title)
+    /// <param name="fromList">The list gets the focus afterwards; not for a subtask deleted in the pane.</param>
+    private async Task ConfirmAndDeleteAsync(long itemId, string title, bool fromList = true)
     {
         int subtasks = ViewModel.CountSubtasks(itemId);
         string message = $"“{title}” will be deleted here and on the server"
             + (subtasks == 0 ? "." : subtasks == 1 ? ", with its subtask." : $", with its {subtasks} subtasks.");
-        if (await ConfirmDialog.AskAsync(Content.XamlRoot, "Delete this task?", message, "Delete")) await ViewModel.DeleteTaskAsync(itemId, title);
+        if (await ConfirmDialog.AskAsync(Content.XamlRoot, "Delete this task?", message, "Delete")) await ViewModel.DeleteTaskAsync(itemId, title, fromList);
     }
 
     /// <summary>

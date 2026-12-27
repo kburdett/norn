@@ -289,6 +289,7 @@ Each field saves when it's committed, and only if it changed. The edit is applie
 - **Notes** are stored as typed and shown as Markdown. They're untrusted: only `http`, `https`, `mailto` and `tel` links work, and HTML is shown as text.
 - **Titles** in lists show inline Markdown (bold, italic, code, strikethrough) as styles, and links as plain words. The pane's title box has the text as typed.
 - **Moving** a task works within one account, and takes its subtasks along.
+- **A subtask has the task menu too,** on a right-click, without **Move to**: it belongs in its parent's list.
 
 ### Repeat
 

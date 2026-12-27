@@ -144,10 +144,10 @@ public sealed partial class MainViewModel
     public int CountSubtasks(long itemId) => _store.CountSubtasks(itemId);
 
     /// <summary>Deletes a task and its subtasks; the pane closes if it was showing one of them.</summary>
-    public async Task DeleteTaskAsync(long itemId, string title)
+    public async Task DeleteTaskAsync(long itemId, string title, bool fromList = true)
     {
         IReadOnlyList<ItemSnapshot> before = _store.Snapshot(itemId, withSubtasks: true);
-        if (await EditAsync(itemId, "Couldn't delete the task", id => Accounts.DeleteTaskAsync(id), fromList: true))
+        if (await EditAsync(itemId, "Couldn't delete the task", id => Accounts.DeleteTaskAsync(id), fromList))
         {
             if (Detail is { } pane && _store.GetTaskDetail(pane.ItemId) is null) Detail = null;
             Record($"Deleted “{title}”" + (before.Count > 1 ? $" and {before.Count - 1} subtask(s)" : ""), itemId,

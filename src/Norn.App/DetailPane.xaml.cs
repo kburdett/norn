@@ -39,6 +39,9 @@ public sealed partial class DetailPane : UserControl
     /// <summary>The "⋯" button: the window answers with <see cref="ShowMenu"/>.</summary>
     public event EventHandler? MenuRequested;
 
+    /// <summary>A right-click on a subtask (also Shift+F10, the Menu key, or press and hold): the window shows its menu.</summary>
+    public event EventHandler<SubtaskMenuRequest>? SubtaskMenuRequested;
+
     /// <summary>"Delete task": the window asks first.</summary>
     public event EventHandler? DeleteRequested;
 
@@ -170,15 +173,35 @@ public sealed partial class DetailPane : UserControl
         if ((sender as FrameworkElement)?.DataContext is not TaskRowViewModel row) return;
         if (sender is Control control) control.IsEnabled = false; // no double toggles while it saves
         await ViewModel.ToggleCompletedAsync(row, fromList: false);
-        // Its row was replaced by one that looks different: put the focus back on the checkbox.
+        FocusSubtask(row.ItemId);
+    }
+
+    private void OnSubtaskContextRequested(UIElement sender, ContextRequestedEventArgs args)
+    {
+        if (args.OriginalSource is not FrameworkElement { DataContext: TaskRowViewModel row } element) return;
+        args.Handled = true;
+        FlyoutShowOptions where = new();
+        if (args.TryGetPosition(element, out Point at)) where.Position = at; // none from the keyboard: beside the row
+        SubtaskMenuRequested?.Invoke(this, new SubtaskMenuRequest(row, element, where));
+    }
+
+    /// <summary>Goes to a subtask, as a click on its name does.</summary>
+    public void OpenSubtask(TaskRowViewModel row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        Open(row.ItemId);
+    }
+
+    /// <summary>After an edit replaced its row: the focus goes back to a subtask, or if it's gone, to the box for a new one.</summary>
+    public void FocusSubtask(long itemId) =>
         DispatcherQueue.Run(DispatcherQueuePriority.Low, () =>
         {
             SubtaskList.UpdateLayout(); // the new row has no checkbox until it's laid out
-            int index = ViewModel.PaneSubtasks.ToList().FindIndex(t => t.ItemId == row.ItemId);
-            if (index >= 0 && SubtaskList.ContainerFromIndex(index) is { } container && VisualTree.FindCheckBox(container) is { } box)
+            int index = ViewModel.PaneSubtasks.ToList().FindIndex(t => t.ItemId == itemId);
+            if (index < 0) SubtaskBox.Focus(FocusState.Programmatic);
+            else if (SubtaskList.ContainerFromIndex(index) is { } container && VisualTree.FindCheckBox(container) is { } box)
                 box.Focus(FocusState.Programmatic);
         });
-    }
 
     private async void OnSubtaskBoxKeyDown(object sender, KeyRoutedEventArgs e)
     {
@@ -644,3 +667,8 @@ public sealed partial class DetailPane : UserControl
         if (ViewModel.Detail is { } detail) await detail.PickStartTimeAsync(args.NewTime);
     }
 }
+
+/// <summary>A subtask's menu was asked for in the pane.</summary>
+/// <param name="Element">What it's for, on screen.</param>
+/// <param name="Where">Where on it: the pointer, or beside it from the keyboard.</param>
+public sealed record SubtaskMenuRequest(TaskRowViewModel Row, FrameworkElement Element, FlyoutShowOptions Where);

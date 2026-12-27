@@ -10,7 +10,10 @@ using Windows.Foundation;
 
 namespace Norn.App;
 
-/// <summary>A task's menu: a right-click in the list (also Shift+F10, the Menu key, or press and hold), or the detail pane's "⋯".</summary>
+/// <summary>
+/// A task's menu: a right-click in the list or on a subtask in the detail pane (also Shift+F10, the
+/// Menu key, or press and hold), or the pane's "⋯".
+/// </summary>
 public sealed partial class MainWindow
 {
     private void OnTaskContextRequested(UIElement sender, ContextRequestedEventArgs args)
@@ -20,12 +23,27 @@ public sealed partial class MainWindow
         TaskList.SelectedItem = row; // shows which task the menu is for
         FlyoutShowOptions where = new();
         if (args.TryGetPosition(container, out Point at)) where.Position = at; // none from the keyboard: beside the row
-        TaskMenu(row, inPane: false).ShowAt(container, where);
+        TaskMenu(row, MenuPlace.List).ShowAt(container, where);
     }
 
     private void OnDetailMenuRequested(object? sender, EventArgs e)
     {
-        if (ViewModel.PaneRow() is { } row) DetailPane.ShowMenu(TaskMenu(row, inPane: true));
+        if (ViewModel.PaneRow() is { } row) DetailPane.ShowMenu(TaskMenu(row, MenuPlace.Pane));
+    }
+
+    private void OnSubtaskMenuRequested(object? sender, SubtaskMenuRequest e) => TaskMenu(e.Row, MenuPlace.Subtask).ShowAt(e.Element, e.Where);
+
+    /// <summary>Where a task's menu was opened, which decides what's in it and where the focus goes afterwards.</summary>
+    private enum MenuPlace
+    {
+        /// <summary>A row in the task list.</summary>
+        List,
+
+        /// <summary>The detail pane's own task: without Open.</summary>
+        Pane,
+
+        /// <summary>A subtask in the detail pane: without Move to, since it stays in its parent's list.</summary>
+        Subtask,
     }
 
     /// <summary>
@@ -39,18 +57,16 @@ public sealed partial class MainWindow
         return (null, null);
     }
 
-    /// <param name="inPane">
-    /// For the detail pane's task: without what only the list does (Open, and its keys), and the
-    /// focus stays in the pane afterwards.
-    /// </param>
-    private MenuFlyout TaskMenu(TaskRowViewModel row, bool inPane)
+    private MenuFlyout TaskMenu(TaskRowViewModel row, MenuPlace place)
     {
+        bool inPane = place != MenuPlace.List; // the keys shown only work in the list, which doesn't get the focus either
         MenuFlyout menu = new();
-        if (!inPane)
+        if (place != MenuPlace.Pane)
         {
-            menu.Items.Add(MenuItem("Open", "\uE8A7", "Enter", () =>
+            menu.Items.Add(MenuItem("Open", "\uE8A7", inPane ? "" : "Enter", () =>
             {
-                ViewModel.OpenDetail(row.ItemId);
+                if (inPane) DetailPane.OpenSubtask(row);
+                else ViewModel.OpenDetail(row.ItemId);
                 return Task.CompletedTask;
             }));
         }
@@ -79,14 +95,17 @@ public sealed partial class MainWindow
         }
         menu.Items.Add(priority);
 
-        IReadOnlyList<TaskListViewModel> targets = ViewModel.MoveTargets(row);
-        MenuFlyoutSubItem move = new() { Text = "Move to", Icon = new FontIcon { Glyph = "\uE8DE" }, IsEnabled = row.CanToggle && targets.Count > 0 };
-        foreach (TaskListViewModel list in targets)
-            move.Items.Add(Edit(list.Name, null, "", () => ViewModel.MoveTaskAsync(row.ItemId, row.Title, list.Id, fromList: !inPane)));
-        menu.Items.Add(move);
+        if (place != MenuPlace.Subtask)
+        {
+            IReadOnlyList<TaskListViewModel> targets = ViewModel.MoveTargets(row);
+            MenuFlyoutSubItem move = new() { Text = "Move to", Icon = new FontIcon { Glyph = "\uE8DE" }, IsEnabled = row.CanToggle && targets.Count > 0 };
+            foreach (TaskListViewModel list in targets)
+                move.Items.Add(Edit(list.Name, null, "", () => ViewModel.MoveTaskAsync(row.ItemId, row.Title, list.Id, fromList: !inPane)));
+            menu.Items.Add(move);
+        }
 
         menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(Edit("Delete…", "\uE74D", "Del", () => ConfirmAndDeleteAsync(row.ItemId, row.Title)));
+        menu.Items.Add(Edit("Delete…", "\uE74D", "Del", () => ConfirmAndDeleteAsync(row.ItemId, row.Title, fromList: place != MenuPlace.Subtask)));
         return menu;
 
         // An item that changes the task: disabled when it can't be edited.
@@ -101,7 +120,9 @@ public sealed partial class MainWindow
         {
             if (!inPane) _editedIndex = Math.Max(0, ViewModel.Tasks.IndexOf(row));
             await action();
-            if (inPane && ViewModel.Detail?.ItemId == row.ItemId) DetailPane.FocusMenuButton(); // the edit rebuilt the pane
+            // The edit rebuilt the pane, or the subtask's row.
+            if (place == MenuPlace.Subtask) DetailPane.FocusSubtask(row.ItemId);
+            else if (inPane && ViewModel.Detail?.ItemId == row.ItemId) DetailPane.FocusMenuButton();
         }
     }
 
