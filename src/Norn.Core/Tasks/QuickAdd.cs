@@ -124,11 +124,13 @@ public static class QuickAdd
             i++;
         }
 
-        // A repeating task with no date starts at its first occurrence: today, or the next of its days.
-        if (rule is not null && due is null)
-            due = new TaskDate(ruleDays is { Length: > 0 } ? NextOf(today, ruleDays, includeToday: true) : today);
-        else if (rule is not null && due is { Time: null } && ruleDays is { Length: > 0 } && !ruleDays.Contains(due.Day.DayOfWeek))
-            due = new TaskDate(NextOf(due.Day, ruleDays, includeToday: true));
+        // A repeating task is due on its first occurrence: the date typed (else today), or the next of
+        // its days after that. A time doesn't change the day, even if it has already passed today.
+        if (rule is not null)
+        {
+            due ??= new TaskDate(today);
+            if (ruleDays is { Length: > 0 }) due = due with { Day = NextOf(due.Day, ruleDays, includeToday: true) };
+        }
 
         // RFC 5545 requires DTSTART on a recurring component: a repeating task with a due date and
         // no start gets start = due, with the same value type (design: "Quick add syntax").

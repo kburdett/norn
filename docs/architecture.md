@@ -294,6 +294,7 @@ A small, predictable grammar that works offline. A preview says what was underst
 | Reminder | `!` at the due time, `!30m`, `!2h`, `!1d` before, `!5pm` at that time | Reminder |
 
 - Tokens are whole words, and only the first date counts. A weekday is the next one after today. `"Quoted text"` is never a token.
+- A repeating task is due on the date typed, else today. If the repeat names weekdays and that day isn't one of them, it's due on the next one that is, with or without a time: `every mon 5pm` is due on Monday. A time already past still counts as today.
 - Without `#List`, the task goes in the list being viewed, else the default list from Settings, else the first writable one. Added in Today, it's due today; added in a category, it gets that category.
 
 ### Detail pane
