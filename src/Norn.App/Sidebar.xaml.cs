@@ -84,7 +84,6 @@ public sealed partial class Sidebar : UserControl
         // The narrow sidebar is 48 px: a fixed 40 px button with just the icon, centered, fits at any
         // display scale (sizing it by padding left no room to spare, and clipped at some scales).
         bool open = Navigation.IsPaneOpen;
-        PaneFooterPanel.Margin = new Thickness(4, 4, 4, 8);
         SettingsButton.Padding = open ? new Thickness(12, 8, 12, 8) : new Thickness(0, 8, 0, 8);
         SettingsButton.Width = open ? double.NaN : 40;
         SettingsButton.HorizontalContentAlignment = open ? HorizontalAlignment.Left : HorizontalAlignment.Center;
