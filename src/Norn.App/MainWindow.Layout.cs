@@ -39,6 +39,9 @@ public sealed partial class MainWindow
         Sidebar.Arrange(wide: WindowWidth >= SidebarWidth);
         double side = WindowWidth >= SideBySideWidth ? 32 : 16;
         TaskViewGrid.Padding = new Thickness(side, 16, side, 0);
+        const double Overhang = 12; // a row's highlight, past its text
+        TaskList.Margin = new Thickness(-Overhang, 12, -side, 0);
+        TaskList.Padding = new Thickness(0, 0, side - Overhang, 0);
         ArrangeDetail();
     }
 

@@ -192,7 +192,8 @@
                   Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.CanFillList), Mode=OneWay}" />
         </StackPanel>
 
-        <ListView x:Name="TaskList" Grid.Row="3" Grid.ColumnSpan="2" Margin="-12,12,-12,0" SelectionMode="Single"
+        <!-- Runs to the edge, so its scroll bar does; its padding keeps the rows where the rest is (ArrangeForWidth). -->
+        <ListView x:Name="TaskList" Grid.Row="3" Grid.ColumnSpan="2" Margin="-12,12,-32,0" Padding="0,0,20,0" SelectionMode="Single"
                   IsItemClickEnabled="True" ItemClick="OnTaskClick" ContextRequested="OnTaskContextRequested"
                   PreviewKeyDown="OnTaskListKeyDown"
                   SelectionChanged="OnTaskSelectionChanged" ItemsSource="{x:Bind ViewModel.Tasks}" AutomationProperties.Name="Tasks">
