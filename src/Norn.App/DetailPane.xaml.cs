@@ -575,6 +575,20 @@ public sealed partial class DetailPane : UserControl
         await saving;
     }
 
+    private async void OnStartAtDueClick(object sender, RoutedEventArgs e) => await MoveStartAsync(d => d.StartWhenDueAsync());
+
+    private async void OnStartDayBeforeClick(object sender, RoutedEventArgs e) => await MoveStartAsync(d => d.StartDayBeforeAsync());
+
+    private async void OnStartTodayClick(object sender, RoutedEventArgs e) => await MoveStartAsync(d => d.StartTodayAsync());
+
+    private async Task MoveStartAsync(Func<TaskDetailViewModel, Task> move)
+    {
+        if (ViewModel.Detail is not { } detail) return;
+        Task saving = move(detail);
+        ShowInCalendar(StartCalendar, detail.StartDate); // set already; saving takes a moment longer
+        await saving;
+    }
+
     private void OnDueDoneClick(object sender, RoutedEventArgs e) => DueFlyout.Hide();
 
     private void OnStartDoneClick(object sender, RoutedEventArgs e) => StartFlyout.Hide();

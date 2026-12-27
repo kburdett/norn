@@ -171,6 +171,21 @@
             <DropDownButton.Flyout>
               <Flyout x:Name="StartFlyout" Placement="BottomEdgeAlignedLeft" Opening="OnDateFlyoutOpening">
                 <StackPanel Spacing="8">
+                  <!-- From the due date. They leave the flyout open, for a time. -->
+                  <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button Content="{x:Bind ViewModel.Detail.StartAtDueLabel, Mode=OneWay}" HorizontalAlignment="Stretch" Padding="4,5" Click="OnStartAtDueClick"
+                            AutomationProperties.Name="{x:Bind local:Bind.Prefix('Start at the ', ViewModel.Detail.StartAtDueLabel), Mode=OneWay}"
+                            IsEnabled="{x:Bind ViewModel.Detail.HasDueDate, Mode=OneWay, FallbackValue=False}" />
+                    <Button Grid.Column="1" Content="Day before" HorizontalAlignment="Stretch" Padding="4,5" Click="OnStartDayBeforeClick"
+                            AutomationProperties.Name="Start the day before it's due"
+                            IsEnabled="{x:Bind ViewModel.Detail.HasDueDate, Mode=OneWay, FallbackValue=False}" />
+                    <Button Grid.Column="2" Content="Today" HorizontalAlignment="Stretch" Padding="4,5" Click="OnStartTodayClick" AutomationProperties.Name="Start today" />
+                  </Grid>
                   <CalendarView x:Name="StartCalendar" SelectionMode="Single" SelectedDatesChanged="OnStartCalendarChanged" />
                   <TimePicker MinWidth="0" HorizontalAlignment="Stretch" SelectedTime="{x:Bind ViewModel.Detail.StartTime, Mode=OneWay}"
                               SelectedTimeChanged="OnStartTimeChanged" AutomationProperties.Name="Start time"
