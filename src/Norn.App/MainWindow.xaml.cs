@@ -237,24 +237,22 @@ public sealed partial class MainWindow : Window
 
     // ---- Title bar and sidebar ----
 
-    private void OnSidebarResized(object? sender, EventArgs e)
-    {
-        AlignSearchBox();
-        ArrangeDetail(); // more or less room for it
-    }
+    private void OnSidebarResized(object? sender, EventArgs e) => ArrangeDetail(); // more or less room for it
 
     private void OnTitleBarSizeChanged(object sender, SizeChangedEventArgs e) => AlignSearchBox();
 
     /// <summary>
-    /// Starts the search box where the sidebar ends: its left margin makes up the difference
-    /// between where the title bar puts its content and the sidebar's current width.
+    /// Puts the search box in the middle of the window, or as near as the title and Add task let it
+    /// be. The title bar centers its content only in the space beside the title.
     /// </summary>
     private void AlignSearchBox()
     {
+        const double Gap = 16;
         if (Content is not UIElement root || !TitleContent.IsLoaded) return;
-        double paneWidth = WindowWidth - ContentWidth;
-        double left = TitleContent.TransformToVisual(root).TransformPoint(default).X - TitleContent.Margin.Left;
-        TitleContent.Margin = new Thickness(Math.Max(0, paneWidth - left), 0, 4, 0);
+        double left = TitleContent.TransformToVisual(root).TransformPoint(default).X;
+        double middle = (WindowWidth - SearchColumn.MaxWidth) / 2 - left;
+        double last = TitleContent.ActualWidth - QuickAddButton.ActualWidth - Gap - SearchColumn.MaxWidth;
+        BeforeSearch.Width = new GridLength(Math.Max(Gap, Math.Min(middle, last)));
     }
 
     // ---- Delete, move and keyboard ----
