@@ -303,7 +303,9 @@ Stored as GEO. Tasks.org syncs only the coordinates of a location reminder; its 
 
 A list shows subtasks under their parent. A parent can be collapsed: it keeps its own details and says how many tasks it hides, which still count in the list's totals. Collapsing over the pane's task opens the parent there instead. Collapsed tasks are remembered in the settings by UID, on this computer only.
 
-Smart lists, categories and search don't nest: each subtask is there for its own date or match, and names its parent. So nothing is collapsed there, and a hidden subtask can't be missed when it's due.
+**All** shows them the same way, for every list at once. A subtask whose parent is done is on its own there, and names it.
+
+The other smart lists, categories and search don't nest: each subtask is there for its own date or match, and names its parent. So nothing is collapsed there, and a hidden subtask can't be missed when it's due.
 
 ### Completed tasks
 

@@ -64,11 +64,13 @@ public sealed partial class MainViewModel
                 IEnumerable<StoredTask> tasks = SmartLists.Order(
                     _shown.Tasks.Where(t => SmartLists.Includes(kind, t.NeedsDoing, Due(t), Start(t), now)),
                     t => Due(t), t => t.Summary);
-                int shown = kind is SmartList.Upcoming or SmartList.Started or SmartList.All
-                    ? ShowByDate(rows, tasks, now, _clock.LocalTimeZone, culture)
-                    : ShowMixed(rows, tasks, now, _clock.LocalTimeZone, culture);
+                List<StoredTask> shown = tasks.ToList();
+                if (kind == SmartList.All)
+                    ShowTree(rows, TaskTree.Flatten(shown, UidInList, ParentUidInList), now, _clock.LocalTimeZone, culture, showList: true);
+                else if (kind is SmartList.Upcoming or SmartList.Started) ShowByDate(rows, shown, now, _clock.LocalTimeZone, culture);
+                else ShowMixed(rows, shown, now, _clock.LocalTimeZone, culture);
                 Heading = kind.ToString();
-                Subheading = Phrases.Count(shown, "open task") + kind switch
+                Subheading = Phrases.Count(shown.Count, "open task") + kind switch
                 {
                     SmartList.Today => " due today or earlier",
                     SmartList.Upcoming => $" due in the next {SmartLists.UpcomingDays} days",
@@ -122,33 +124,39 @@ public sealed partial class MainViewModel
         else if (CurrentView is TaskView.Search && _viewBeforeSearch is { } previous) await ShowAsync(previous);
     }
 
-    /// <summary>One list's tasks, subtasks under their parents unless those are collapsed.</summary>
-    private void ShowTree(List<TaskListRow> rows, IReadOnlyList<(StoredTask, int)> tree, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture)
+    /// <summary>
+    /// Subtasks under their parents, unless those are collapsed. With tasks from any list
+    /// (<paramref name="showList"/>), each names its list, and its parent if that isn't shown (it's done).
+    /// </summary>
+    private void ShowTree(
+        List<TaskListRow> rows, IReadOnlyList<(StoredTask, int)> tree, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture, bool showList = false)
     {
         foreach (TreeRow<StoredTask> row in TaskTree.Collapse(tree, t => t.Uid is { } uid && _settings.CollapsedTasks.Contains(uid)))
-            rows.Add(new TaskRowViewModel(row.Item, row.Depth, now, zone, culture, subtasks: row.Subtasks, isCollapsed: row.IsCollapsed));
+        {
+            string? parent = showList && row.Depth == 0 ? ParentOf(row.Item)?.Summary : null;
+            rows.Add(new TaskRowViewModel(row.Item, row.Depth, now, zone, culture, showList, parent, row.Subtasks, row.IsCollapsed));
+        }
     }
 
+    /// <summary>A UID that's only the same within one list: two lists can hold copies of the same task.</summary>
+    private static string? UidInList(StoredTask task) => task.Uid is { } uid ? $"{task.CalendarId} {uid}" : null;
+
+    private static string? ParentUidInList(StoredTask task) => task.ParentUid is { } uid ? $"{task.CalendarId} {uid}" : null;
+
     /// <summary>Tasks from any list, each naming its list and, for a subtask, its parent, which may be far away or not there.</summary>
-    /// <returns>How many.</returns>
-    private int ShowMixed(List<TaskListRow> rows, IEnumerable<StoredTask> tasks, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture)
+    private void ShowMixed(List<TaskListRow> rows, IEnumerable<StoredTask> tasks, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture)
     {
-        int before = rows.Count;
         foreach (StoredTask task in tasks) rows.Add(new TaskRowViewModel(task, 0, now, zone, culture, showList: true, ParentOf(task)?.Summary));
-        return rows.Count - before;
     }
 
     /// <summary>The same, under a heading for each part of the calendar that has any.</summary>
-    /// <returns>How many tasks.</returns>
-    private int ShowByDate(List<TaskListRow> rows, IEnumerable<StoredTask> tasks, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture)
+    private void ShowByDate(List<TaskListRow> rows, IEnumerable<StoredTask> tasks, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture)
     {
-        int shown = 0;
         foreach (IGrouping<DateGroup, StoredTask> group in tasks.GroupBy(t => DateGroups.Of(Due(t), now)).OrderBy(g => g.Key))
         {
             rows.Add(new DateHeaderRow(group.Key, group.Count()));
-            shown += ShowMixed(rows, group, now, zone, culture);
+            ShowMixed(rows, group, now, zone, culture);
         }
-        return shown;
     }
 
     // ---- Collapsing (design: "Subtasks in lists") ----

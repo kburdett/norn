@@ -349,6 +349,30 @@ public sealed class MainViewModelTests : AppTestBase
     }
 
     [Fact]
+    public Task AllShowsEveryListsTasksWithTheirSubtasksUnderThem()
+    {
+        AddTrip();
+        StoredCalendar other = AddList("Other list");
+        AddTask(other, "Plan", "DUE;VALUE=DATE:20261201");
+        AddTask(other, "Tickets", "RELATED-TO:Trip"); // a UID names a parent in the same list only
+        AddTask(Inbox, "Done", "STATUS:COMPLETED");
+        AddTask(Inbox, "Left over", "RELATED-TO:Done");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.Smart(SmartList.All));
+            Assert.DoesNotContain(main.Tasks, r => r is DateHeaderRow);
+            Assert.Equal(
+                [("Plan", 0), ("Trip", 0), ("Pack", 1), ("Socks", 2), ("Left over", 0), ("Other", 0), ("Tickets", 0)],
+                main.Tasks.Cast<TaskRowViewModel>().Select(r => (r.Title, r.Depth)));
+            Assert.Equal(("Other list", "Done", ""), (Row(main, "Plan").ListName, Row(main, "Left over").ParentTitle, Row(main, "Pack").ParentTitle));
+
+            await main.SetCollapsedAsync(Row(main, "Trip"), true);
+            Assert.Equal(["Plan", "Trip", "Left over", "Other", "Tickets"], Titles(main));
+            Assert.Equal("7 open tasks in all lists", main.Subheading); // hidden ones still count
+        });
+    }
+
+    [Fact]
     public Task CollapsingOverThePanesTaskOpensItsParent()
     {
         (long trip, long pack, long socks) = AddTrip();
