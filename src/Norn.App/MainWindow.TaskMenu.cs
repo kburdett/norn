@@ -104,6 +104,17 @@ public sealed partial class MainWindow
             menu.Items.Add(move);
         }
 
+        IReadOnlyList<MainViewModel.ParentChoice> parents = row.CanToggle ? ViewModel.ParentChoices(row) : [];
+        MenuFlyoutItem under = Edit("Make a subtask of…", "\uE8A4", "", async () =>
+        {
+            if (await ParentPicker.AskAsync(Content.XamlRoot, row.Title, parents) is { } parent)
+                await ViewModel.SetParentAsync(row, parent, fromList: !inPane);
+        });
+        under.IsEnabled = parents.Count > 0;
+        menu.Items.Add(under);
+        if (ViewModel.ParentTitleOf(row) is { } above)
+            menu.Items.Add(Edit($"Take out of “{Shortened(above)}”", "\uE7A7", "", () => ViewModel.SetParentAsync(row, null, fromList: !inPane)));
+
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(Edit("Delete…", "\uE74D", "Del", () => ConfirmAndDeleteAsync(row.ItemId, row.Title, fromList: place != MenuPlace.Subtask)));
         return menu;
@@ -125,6 +136,9 @@ public sealed partial class MainWindow
             else if (inPane && ViewModel.Detail?.ItemId == row.ItemId) DetailPane.FocusMenuButton();
         }
     }
+
+    /// <summary>A title that would make a menu too wide is cut short.</summary>
+    private static string Shortened(string title) => title.Length <= 30 ? title : title[..29].TrimEnd() + "…";
 
     private static MenuFlyoutItem MenuItem(string text, string? glyph, string keys, Func<Task> action)
     {

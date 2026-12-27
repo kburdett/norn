@@ -290,6 +290,7 @@ Each field saves when it's committed, and only if it changed. The edit is applie
 - **Notes** are stored as typed and shown as Markdown. They're untrusted: only `http`, `https`, `mailto` and `tel` links work, and HTML is shown as text.
 - **Titles** in lists show inline Markdown (bold, italic, code, strikethrough) as styles, and links as plain words. The pane's title box has the text as typed.
 - **Moving** a task works within one account, and takes its subtasks along.
+- **Make a subtask of…** in the task menu puts a task under another open one in its list, and **Take out of** puts it back at the top. Its own subtasks stay under it, and it can't go under one of them.
 - **A subtask has the task menu too,** on a right-click, without **Move to**: it belongs in its parent's list.
 
 ### Repeat
@@ -422,4 +423,4 @@ Planned, roughly in order:
 - **Touch:** room for the on-screen keyboard, and perhaps swiping, once tried on a real tablet. See the [December 2026 audit](reviews/touch-audit-2026-12.md).
 - **Calendar, contacts, then mail.** Accounts are already separate from what they provide, and collections record whether they hold events. Mail would get its own database, so its volume never slows down tasks.
 
-Considered, with no plans yet: a chat pane inside Norn, trusting a self-signed certificate per account, database backup and export, making an existing task a subtask in the window (agents can), geofenced reminders, and a command palette.
+Considered, with no plans yet: a chat pane inside Norn, trusting a self-signed certificate per account, database backup and export, geofenced reminders, and a command palette.

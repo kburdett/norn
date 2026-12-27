@@ -160,6 +160,10 @@ public sealed partial class AccountsService : IAsyncDisposable
             s.EditTask(itemId, raw => edit(raw, now));
         });
 
+    /// <summary>Makes a task a subtask of another in its list, or of none (saved locally; the next sync sends it).</summary>
+    public Task SetParentAsync(long itemId, long? parentItemId) =>
+        _writer.RunAsync(s => s.SetParent(itemId, parentItemId, _clock.GetLocalNow()));
+
     /// <summary>Deletes a task and its subtasks (saved locally; the next sync deletes them on the server).</summary>
     public Task DeleteTaskAsync(long itemId) =>
         _writer.RunAsync(s => s.DeleteTask(itemId));

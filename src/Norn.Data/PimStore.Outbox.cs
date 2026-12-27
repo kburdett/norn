@@ -313,6 +313,29 @@ public sealed partial class PimStore
         return ids.Distinct().Select(GetItem).ToList();
     }
 
+    /// <summary>
+    /// Makes a task a subtask of another in its list, or of none (null). Its own subtasks stay under it.
+    /// </summary>
+    /// <exception cref="StoreRefusalException">The other isn't in the same list any more, or is under the task itself.</exception>
+    public void SetParent(long itemId, long? parentItemId, DateTimeOffset now)
+    {
+        using StoreTransaction transaction = BeginTransaction(); // so that no sync changes either in between
+        StoredItem item = GetItem(itemId);
+        string? parentUid = null;
+        if (parentItemId is { } parentId)
+        {
+            StoredItem parent = GetItem(parentId);
+            if (parent.Uid is null || parent.LocalState == LocalStates.Deleted || parent.CalendarId != item.CalendarId)
+                throw new StoreRefusalException("That task isn't in the same list any more.");
+            if (parent.Id == item.Id || (item.Uid is { } uid
+                && (parent.Uid == uid || Descendants(item.CalendarId, uid, completedOnly: false, includeConflicts: true).Any(d => d.Id == parent.Id))))
+                throw new StoreRefusalException("A task can't go under itself or one of its own subtasks.");
+            parentUid = parent.Uid;
+        }
+        RecordLocalEdit(itemId, TaskEdits.SetParent(item.RawIcs, parentUid, now));
+        transaction.Commit();
+    }
+
     /// <summary>Every category used on any task (open or completed), for the category picker, sorted.</summary>
     public IReadOnlyList<string> GetCategoryNames()
     {

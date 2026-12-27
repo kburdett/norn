@@ -432,6 +432,38 @@ public sealed class MainViewModelTests : AppTestBase
     }
 
     [Fact]
+    public Task ATaskCanBeMadeASubtaskAndTakenOut()
+    {
+        (long trip, long pack, _) = AddTrip();
+        AddTask(Inbox, "Done", "STATUS:COMPLETED");
+        AddTask(Work, "Elsewhere");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Inbox.Id));
+            IReadOnlyList<MainViewModel.ParentChoice> choices = main.ParentChoices(Row(main, "Other"));
+            Assert.Equal(["Pack (part of “Trip”)", "Socks (part of “Pack”)", "Trip"], choices.Select(c => c.Text));
+            Assert.Equal(["Pack"], MainViewModel.Matching(choices, " tri PACK").Select(c => c.Title));
+            Assert.Equal(["Other"], main.ParentChoices(Row(main, "Trip")).Select(c => c.Text)); // not what's under it
+            Assert.Equal(["Other"], main.ParentChoices(Row(main, "Pack")).Select(c => c.Text)); // nor the one it's under
+
+            await main.SetParentAsync(Row(main, "Other"), choices.Single(c => c.ItemId == trip));
+            await RefreshAsync(main);
+            Assert.Equal((1, "Trip"), (Row(main, "Other").Depth, main.ParentTitleOf(Row(main, "Other"))));
+            Assert.Equal("Undo: Put “Other” under “Trip”", main.UndoLabel);
+
+            main.OpenDetail(pack);
+            await main.SetParentAsync(Row(main, "Pack"), null, fromList: false);
+            await RefreshAsync(main);
+            Assert.Equal((0, 1, false), (Row(main, "Pack").Depth, Row(main, "Socks").Depth, main.HasPaneParent));
+            Assert.Equal("Undo: Took “Pack” out of “Trip”", main.UndoLabel);
+            await main.UndoAsync();
+            await main.UndoAsync();
+            await RefreshAsync(main);
+            Assert.Equal((1, 0), (Row(main, "Pack").Depth, Row(main, "Other").Depth));
+        });
+    }
+
+    [Fact]
     public Task CollapsingOverThePanesTaskOpensItsParent()
     {
         (long trip, long pack, long socks) = AddTrip();

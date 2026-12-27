@@ -35,6 +35,34 @@ public sealed class PimStoreSubtaskTests : PimStoreTestBase
         Assert.Empty(Store.GetOutbox());
     }
 
+    private string? ParentOf(string uid) => Store.GetTasks().Single(t => t.Uid == uid).ParentUid;
+
+    [Fact]
+    public void ATaskGoesUnderAnotherAndBackToTheTop()
+    {
+        Pull(Item("trip"), Item("book"), Item("seats", "RELATED-TO:book"));
+
+        Store.SetParent(Get("book").Id, Get("trip").Id, Clock.GetUtcNow());
+        Assert.Equal(("trip", "book"), (ParentOf("book"), ParentOf("seats"))); // its own subtasks stay
+        Assert.Equal("update", Assert.Single(Store.GetOutbox()).Operation);
+
+        Store.SetParent(Get("book").Id, null, Clock.GetUtcNow());
+        Assert.Null(ParentOf("book"));
+        Assert.DoesNotContain("RELATED-TO", Get("book").RawIcs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATaskCantGoUnderItselfItsSubtasksOrAnotherList()
+    {
+        StoredCalendar other = AddList("Other");
+        Pull(Item("trip"), Item("book", "RELATED-TO:trip"), Item("seats", "RELATED-TO:book"));
+        Store.ApplyPull(other.Id, [Item("elsewhere")], [], new CollectionSyncState("t1", null));
+
+        foreach (long parent in new[] { Get("trip").Id, Get("book").Id, Get("seats").Id, Get("elsewhere").Id })
+            Assert.Throws<StoreRefusalException>(() => Store.SetParent(Get("trip").Id, parent, Clock.GetUtcNow()));
+        Assert.Null(ParentOf("trip"));
+    }
+
     [Fact]
     public void ADeletedTaskTakesNoSubtasks()
     {
