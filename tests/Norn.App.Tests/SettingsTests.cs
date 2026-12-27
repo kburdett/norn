@@ -17,7 +17,7 @@ public sealed class SettingsTests : AppTestBase
         await base.DisposeCoreAsync();
     }
 
-    private SettingsViewModel Page(AppSettings settings) => new(Store, Scheduler, settings, Huginn, _startup);
+    private SettingsViewModel Page(AppSettings settings) => new(Store, Scheduler, settings, Huginn, _startup, Clock);
 
     [Fact]
     public async Task EveryChoiceTakesEffectAndIsSavedAtOnce()

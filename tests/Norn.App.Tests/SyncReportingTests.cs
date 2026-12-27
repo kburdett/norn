@@ -50,6 +50,41 @@ public sealed class SyncReportingTests : AppTestBase
     });
 
     [Fact]
+    public Task OldCompletedTasksGoAfterASyncAndStayOnceBroughtBack()
+    {
+        AddTask(Inbox, "Old", "STATUS:COMPLETED", "COMPLETED:20261101T120000Z");
+        AddTask(Inbox, "Recent", "STATUS:COMPLETED", "COMPLETED:20261130T120000Z");
+        return WithSyncAsync(async main =>
+        {
+            SyncSummary ok = new([], []);
+            await SyncAsync(main, ok);
+            Assert.False(main.CanUndo); // off until it's asked for
+
+            main.OpenSettings();
+            SettingsViewModel settings = main.Settings!;
+            Assert.Equal(0, settings.DeleteCompletedIndex);
+            Assert.Equal((0, 1, 1, 0),
+                (settings.CountOldCompleted(0), settings.CountOldCompleted(1), settings.CountOldCompleted(2), settings.CountOldCompleted(3)));
+            settings.DeleteCompletedAfter(1);
+            Assert.Equal(7, Settings.DeleteCompletedAfterDays);
+
+            await SyncAsync(main, Failed("no route to host"));
+            Assert.Equal(2, Store.GetTasks().Count); // what the server has now isn't known
+
+            await SyncAsync(main, ok);
+            await UntilAsync(() => main.CanUndo, "it deleted");
+            Assert.Equal("Undo: Deleted 1 task completed over 7 days ago", main.UndoLabel);
+            Assert.Equal(["Recent"], Store.GetTasks().Select(t => t.Summary));
+
+            await main.UndoAsync();
+            Assert.Equal(["Old"], Settings.KeptCompleted);
+            await SyncAsync(main, ok);
+            await Accounts.DeleteOldCompletedAsync(7, Settings.KeptCompleted); // as that sync did
+            Assert.Equal(2, Store.GetTasks().Count);
+        });
+    }
+
+    [Fact]
     public Task AFailureIsInTheStatusBarUntilASyncWorks() => WithSyncAsync(async main =>
     {
         await SyncAsync(main, new SyncSummary([], []));

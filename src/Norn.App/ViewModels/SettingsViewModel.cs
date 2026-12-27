@@ -87,8 +87,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly Huginn _huginn;
     private readonly IStartupRegistration _startup;
 
-    public SettingsViewModel(PimStore store, SyncScheduler<SyncSummary> scheduler, AppSettings settings, Huginn huginn, IStartupRegistration startup)
+    private readonly TimeProvider _clock;
+
+    public SettingsViewModel(
+        PimStore store, SyncScheduler<SyncSummary> scheduler, AppSettings settings, Huginn huginn, IStartupRegistration startup, TimeProvider clock)
     {
+        _clock = clock;
         _store = store;
         _scheduler = scheduler;
         _settings = settings;
@@ -184,6 +188,28 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (chosen == (_settings.DefaultListId ?? DefaultLists[0].Id)) return; // shown, not chosen
         _settings.DefaultListId = chosen;
         _settings.Save();
+    }
+
+    /// <summary>When completed tasks are deleted, in days; null for never.</summary>
+    public static IReadOnlyList<int?> DeleteCompletedChoices { get; } = (int?[])[null, 7, 30, 90];
+
+    /// <summary>The choice made, as an index into <see cref="DeleteCompletedChoices"/>. Changed by <see cref="DeleteCompletedAfter"/>.</summary>
+    public int DeleteCompletedIndex => Math.Max(0, DeleteCompletedChoices.ToList().IndexOf(_settings.DeleteCompletedAfterDays));
+
+    /// <summary>How many tasks a choice deletes to begin with, for the page to ask first.</summary>
+    public int CountOldCompleted(int choice)
+    {
+        if (DeleteCompletedChoices[choice] is not { } days) return 0;
+        return _store.GetOldCompleted(_clock.GetUtcNow().AddDays(-days), _settings.KeptCompleted).Sum(id => 1 + _store.CountSubtasks(id));
+    }
+
+    /// <summary>Deletes completed tasks after that long, from the next sync on.</summary>
+    public void DeleteCompletedAfter(int choice)
+    {
+        if (choice == DeleteCompletedIndex) return;
+        _settings.DeleteCompletedAfterDays = DeleteCompletedChoices[choice];
+        _settings.Save();
+        OnPropertyChanged(nameof(DeleteCompletedIndex));
     }
 
     /// <summary>The interval choice, as an index into <see cref="IntervalChoices"/>.</summary>

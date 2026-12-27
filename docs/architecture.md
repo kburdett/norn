@@ -321,6 +321,13 @@ Every view but search has a drop-down at the top right, for **Priority** (the de
 
 They go to a collapsed section at the end of each list. A tree moves there only when every task in it is done, so an open subtask is never hidden. **Delete completed** follows the same rule.
 
+**Deleting them automatically** is off until the user picks 7, 30 or 90 days in Settings, which says how many tasks go to begin with. It happens after a sync that succeeded, so a task reopened on another device isn't lost, and covers every list that can be written to (`PimStore.GetOldCompleted`).
+
+- A task goes with everything under it, or not at all: each has to be done, and for long enough.
+- It stays if it has no completion date, was completed early by another app, or has a conflict.
+- Done subtasks of an open repeating task stay, since they reopen on its next date.
+- It's one entry in the undo history. Tasks brought back that way are remembered in the settings, and stay.
+
 ### Undo
 
 A session-only history of 50 changes. Undoing writes the earlier version back as a **new revision**, so it syncs and merges like any edit. An undone delete is re-created on the server if it had already been pushed. Conflict resolutions and account changes can't be undone.

@@ -168,6 +168,11 @@ public sealed partial class AccountsService : IAsyncDisposable
     public Task DeleteTaskAsync(long itemId) =>
         _writer.RunAsync(s => s.DeleteTask(itemId));
 
+    /// <summary>Deletes tasks completed more than <paramref name="days"/> days ago (see <c>PimStore.GetOldCompleted</c>).</summary>
+    /// <returns>What was deleted, to put it back.</returns>
+    public Task<IReadOnlyList<ItemSnapshot>> DeleteOldCompletedAsync(int days, IReadOnlyCollection<string> keep) =>
+        _writer.RunAsync(s => s.DeleteOldCompleted(_clock.GetUtcNow().AddDays(-days), keep));
+
     /// <summary>Deletes several tasks (each with its subtasks), as "Delete completed" does.</summary>
     public Task DeleteTasksAsync(IReadOnlyList<long> itemIds) =>
         _writer.RunAsync(s =>

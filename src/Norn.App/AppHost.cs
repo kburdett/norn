@@ -102,7 +102,7 @@ internal sealed class AppHost
 
         StartupRegistration startup = new();
         _viewModel = new MainViewModel(_store, new StoreReader(AppPaths.Database, clock), _accounts, _scheduler, settings, ui, clock,
-            openSettings: () => new SettingsViewModel(_store, _scheduler, settings, _huginn, startup));
+            openSettings: () => new SettingsViewModel(_store, _scheduler, settings, _huginn, startup, TimeProvider.System));
         // Updates (design: "Updating"): Settings' About section, a check a few seconds after starting, and one a day.
         _updates = new UpdateViewModel(new InstalledCopy(),
             new HttpLoggingHandler(AppLog.For("Norn.Http")) { InnerHandler = new SocketsHttpHandler() }, UpdateViewModel.CurrentVersion, clock);

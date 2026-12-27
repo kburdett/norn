@@ -89,7 +89,7 @@ public abstract class AppTestBase : IAsyncLifetime
     protected Task WithMainAsync(Func<MainViewModel, Task> test) => _ui.RunAsync(async () =>
     {
         await using MainViewModel main = new(Store, NewReader(), Accounts, Scheduler, Settings, _ui, Clock,
-            () => new SettingsViewModel(Store, Scheduler, Settings, Huginn, new TestStartup()));
+            () => new SettingsViewModel(Store, Scheduler, Settings, Huginn, new TestStartup(), Clock));
         await main.LoadAsync();
         await test(main);
     });

@@ -79,6 +79,27 @@
         </Grid>
       </StackPanel>
 
+      <!-- Completed tasks -->
+      <TextBlock Text="Completed tasks" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,16,0,0" />
+      <Grid Padding="16" CornerRadius="8" ColumnSpacing="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <StackPanel Spacing="2" VerticalAlignment="Center">
+          <TextBlock Text="Delete completed tasks" TextWrapping="Wrap" />
+          <TextBlock Text="From every list, here and on the server, once their subtasks are done too. This happens after a sync." TextWrapping="Wrap"
+                     Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </StackPanel>
+        <ComboBox x:Name="DeleteCompletedBox" Grid.Column="1" MinWidth="140" VerticalAlignment="Center" AutomationProperties.Name="Delete completed tasks"
+                  SelectedIndex="{x:Bind ViewModel.DeleteCompletedIndex, Mode=OneTime}" SelectionChanged="OnDeleteCompletedChanged">
+          <ComboBoxItem Content="Never" />
+          <ComboBoxItem Content="After 7 days" />
+          <ComboBoxItem Content="After 30 days" />
+          <ComboBoxItem Content="After 90 days" />
+        </ComboBox>
+      </Grid>
+
       <!-- Sidebar -->
       <TextBlock Text="Sidebar" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,16,0,0" />
       <StackPanel Padding="16" CornerRadius="8" Spacing="2" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">

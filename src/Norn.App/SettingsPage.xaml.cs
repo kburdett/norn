@@ -66,6 +66,25 @@ public sealed partial class SettingsPage : UserControl
             await Main.RemoveAccountAsync(account.Id, account.Name);
     }
 
+    /// <summary>Says how many tasks go at once, if any do, before turning it on.</summary>
+    private async void OnDeleteCompletedChanged(object sender, SelectionChangedEventArgs e)
+    {
+        int choice = DeleteCompletedBox.SelectedIndex;
+        if (choice < 0 || choice == ViewModel.DeleteCompletedIndex) return;
+        int now = ViewModel.CountOldCompleted(choice);
+        if (now > 0)
+        {
+            string message = $"{Phrases.Count(now, "task")} completed over {SettingsViewModel.DeleteCompletedChoices[choice]} days ago will be deleted "
+                + "after the next sync, here and on the server. Others follow as they get that old.";
+            if (!await ConfirmDialog.AskAsync(XamlRoot, "Delete completed tasks?", message, "Delete"))
+            {
+                DeleteCompletedBox.SelectedIndex = ViewModel.DeleteCompletedIndex;
+                return;
+            }
+        }
+        ViewModel.DeleteCompletedAfter(choice);
+    }
+
     private void OnOpenLogsClick(object sender, RoutedEventArgs e)
     {
         Directory.CreateDirectory(SettingsViewModel.LogFolder);

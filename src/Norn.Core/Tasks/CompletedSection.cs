@@ -53,6 +53,36 @@ public static class CompletedSection
         return new CompletedSplit<T>(open, ordered, deletable);
     }
 
+    /// <summary>
+    /// What's removed on its own, once the user has turned that on: tasks for which <paramref name="isOld"/>
+    /// holds (done, long enough ago), if it does for everything under them too. Tops of trees only, as in
+    /// <see cref="CompletedSplit{T}.Deletable"/>. Nothing under an open repeating task: its done subtasks
+    /// reopen on its next date.
+    /// </summary>
+    /// <param name="items">One list's tasks.</param>
+    /// <param name="isOpenRepeat">The task repeats, and isn't done.</param>
+    public static IReadOnlyList<T> Old<T>(
+        IReadOnlyList<T> items, Func<T, string?> uid, Func<T, string?> parentUid, Func<T, bool> isOld, Func<T, bool> isOpenRepeat)
+    {
+        ArgumentNullException.ThrowIfNull(isOld);
+        ArgumentNullException.ThrowIfNull(isOpenRepeat);
+        IReadOnlyList<(T Item, int Depth)> flat = TaskTree.Flatten(items, uid, parentUid);
+        List<(T Item, int Depth)> kept = new();
+        for (int i = 0; i < flat.Count; i++)
+        {
+            if (!isOpenRepeat(flat[i].Item))
+            {
+                kept.Add(flat[i]);
+                continue;
+            }
+            int depth = flat[i].Depth;
+            while (i + 1 < flat.Count && flat[i + 1].Depth > depth) i++;
+        }
+        List<T> old = new();
+        AddDeletable(kept, isOld, old);
+        return old;
+    }
+
     /// <summary>The tops of done subtrees within one tree (a done task under a done parent goes with it).</summary>
     private static void AddDeletable<T>(List<(T Item, int Depth)> tree, Func<T, bool> isDone, List<T> deletable)
     {
