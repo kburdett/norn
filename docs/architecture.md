@@ -371,6 +371,7 @@ A session-only history of 50 changes. Undoing writes the earlier version back as
 - **The icon** has its own hidden top-level window. A message-only window wouldn't hear that Explorer restarted, and the icon has to be put back then.
 - **The menu's dark theme** uses undocumented `uxtheme` calls. If they go away, the menu is just light.
 - **Start at sign-in** is a `Run` registry value. The registry is the record, not `settings.json`, since Windows' own Startup page can change it too.
+- **Development copies** each leave an entry in Windows' taskbar settings, one for every folder Norn ran from, because Windows never forgets a tray icon. `tools/clean-tray-entries.ps1` removes all but the installed Norn's.
 - **The app icon** is drawn by `tools/make-icon.ps1`, separately for each size.
 
 ### Reminders

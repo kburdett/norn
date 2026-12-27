@@ -61,6 +61,14 @@ Use a separate list or account on your server too: Norn syncs whatever you chang
 | `NORN_CHECK_UPDATES=1` | Checks for updates at startup in a development build |
 | `NORN_SMOKE_TEST=1` | Opens the window, then quits; the exit code isn't 0 if anything went wrong |
 
+### Clean up the taskbar settings
+
+Windows lists every folder Norn has run from under **Taskbar** > **Other system tray icons**, and never forgets one. To remove all but the installed Norn (add `-WhatIf` to only see which):
+
+```powershell
+./tools/clean-tray-entries.ps1
+```
+
 ### Try sync without the app
 
 The sync harness runs Norn's sync code from the console, with its own database:
