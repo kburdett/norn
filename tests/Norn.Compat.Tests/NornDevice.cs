@@ -56,11 +56,11 @@ internal sealed class NornDevice : IAsyncDisposable
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     /// <summary>Syncs like the app does on its interval. Returns the reports of the lists that changed, or were asked to.</summary>
-    public async Task<AccountSyncReport> SyncAsync(SyncOptions? options = null)
+    public async Task<AccountSyncReport> SyncAsync(SyncOptions? options = null, bool allowErrors = false)
     {
         Requests.Clear();
         AccountSyncReport report = await CalDavAccounts.SyncAsync(_client, _writer, _account, options ?? new SyncOptions(), cancellationToken: Token);
-        Assert.All(report.Lists, l => Assert.Null(l.Error));
+        if (!allowErrors) Assert.All(report.Lists, l => Assert.Null(l.Error));
         return report;
     }
 

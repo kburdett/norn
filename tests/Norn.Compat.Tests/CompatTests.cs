@@ -9,6 +9,8 @@ namespace Norn.Compat.Tests;
 
 public sealed class Baikal() : CompatTests(CompatServer.Baikal);
 
+public sealed class Nextcloud() : CompatTests(CompatServer.Nextcloud);
+
 public sealed class Radicale() : CompatTests(CompatServer.Radicale);
 
 public sealed class Stalwart() : CompatTests(CompatServer.Stalwart);
@@ -272,7 +274,7 @@ public abstract class CompatTests(CompatServer server) : IAsyncLifetime
         await norn.DeleteListAsync(path, knownTasks: 1);
         _lists.Remove(path);
 
-        Assert.Null(await _otherApp.GetAsync(PathOf("a", path)));
+        Assert.False(await _otherApp.HasListAsync(path));
         await second.SyncCleanlyAsync();
         foreach (NornDevice device in new[] { norn, second })
         {
@@ -280,6 +282,25 @@ public abstract class CompatTests(CompatServer server) : IAsyncLifetime
             Assert.Empty(device.Store.FindItemsByUid("a"));
         }
         await AssertNothingLeftToSyncAsync(norn);
+    }
+
+    /// <summary>A server may keep a deleted list for a while, and even take tasks for it (Nextcloud).</summary>
+    [Fact]
+    public async Task AChangeInAListDeletedElsewhereIsntLost()
+    {
+        string path = await NewListAsync("Going");
+        NornDevice norn = await NewDeviceAsync();
+        await _otherApp.DeleteAsync(path);
+        _lists.Remove(path);
+        norn.Add(path, "new", "New");
+
+        AccountSyncReport report = await norn.SyncAsync(allowErrors: true);
+        Assert.Contains("no longer on the server", report.Lists.Single(l => l.Name == "Going").Error, StringComparison.Ordinal);
+
+        norn.Store.MoveTask(norn.Item("new").Id, norn.List(_tasks).Id);
+        await norn.SyncCleanlyAsync();
+        Assert.DoesNotContain(norn.Store.GetTaskLists(), l => l.Name == "Going");
+        Assert.Contains("SUMMARY:New", await ServerTextAsync("new"), StringComparison.Ordinal);
     }
 
     [Fact]
