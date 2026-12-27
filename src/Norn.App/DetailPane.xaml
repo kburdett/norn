@@ -303,7 +303,11 @@
 
         <!-- Subtasks: tick one here, or open it by its name. A new one understands dates and so on, as quick add does. -->
         <StackPanel Spacing="4" Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.ShowsSubtasks), Mode=OneWay}">
-          <TextBlock Text="Subtasks" />
+          <Grid>
+            <TextBlock Text="Subtasks" VerticalAlignment="Center" />
+            <local:SortButton HorizontalAlignment="Right" Margin="0,-6,0,0" Sort="{x:Bind ViewModel.SubtaskSort, Mode=OneWay}" SortChosen="OnSubtaskSortChosen"
+                              Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.CanSortSubtasks), Mode=OneWay}" />
+          </Grid>
           <ItemsControl x:Name="SubtaskList" ItemsSource="{x:Bind ViewModel.PaneSubtasks}" IsTabStop="False" AutomationProperties.Name="Subtasks"
                         ContextRequested="OnSubtaskContextRequested">
             <ItemsControl.ItemTemplate>

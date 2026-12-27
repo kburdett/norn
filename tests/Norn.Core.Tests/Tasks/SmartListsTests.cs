@@ -88,22 +88,6 @@ public class SmartListsTests
     }
 
     [Fact]
-    public void OrdersByDueTimedBeforeDateOnlyOnTheSameDayUndatedLast()
-    {
-        (string Title, TaskMoment? Due)[] tasks = new (string Title, TaskMoment? Due)[]
-        {
-            ("undated", null),
-            ("tomorrow", Due("2026-12-01")),
-            ("today, date only", Due("2026-11-30")),
-            ("today at 9", Due("2026-11-30T09:00:00", "2026-11-30T14:00:00Z")),
-            ("overdue", Due("2026-11-27")),
-        };
-
-        Assert.Equal(["overdue", "today at 9", "today, date only", "tomorrow", "undated"],
-            SmartLists.Order(tasks, t => t.Due, t => t.Title).Select(t => t.Title));
-    }
-
-    [Fact]
     public void FloatingTimeIsTheSameWallTimeAnywhere()
     {
         TaskMoment due = Due("2026-11-30T17:00:00")!;

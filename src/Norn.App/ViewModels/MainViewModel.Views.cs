@@ -1,4 +1,5 @@
 using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Norn.Core.Tasks;
 using Norn.Data;
 
@@ -33,6 +34,7 @@ public sealed partial class MainViewModel
         List<TaskListRow> rows = new();
         _deletableCompleted = [];
         CanFillList = false;
+        Sort = SortOf(SortKey(view));
 
         switch (view)
         {
@@ -40,7 +42,8 @@ public sealed partial class MainViewModel
             {
                 // Finished trees go to a collapsible section at the bottom (design: "Completed tasks").
                 TaskListViewModel? list = Lists.FirstOrDefault(l => l.Id == listId);
-                List<StoredTask> tasks = _shown.Tasks.Where(t => t.CalendarId == listId).ToList();
+                List<StoredTask> tasks = Sorted(_shown.Tasks.Where(t => t.CalendarId == listId), Sort)
+                    .OrderBy(t => !t.NeedsDoing).ToList(); // a done subtask after its open siblings
                 CompletedSplit<StoredTask> split = CompletedSection.Split(tasks, t => t.Uid, t => t.ParentUid, t => !t.NeedsDoing, t => t.CompletedUtc);
                 ShowTree(rows, split.Open, now, _clock.LocalTimeZone, culture);
                 if (split.Completed.Count > 0 || split.Deletable.Count > 0)
@@ -61,10 +64,8 @@ public sealed partial class MainViewModel
             }
             case TaskView.Smart(var kind):
             {
-                IEnumerable<StoredTask> tasks = SmartLists.Order(
-                    _shown.Tasks.Where(t => SmartLists.Includes(kind, t.NeedsDoing, Due(t), Start(t), now)),
-                    t => Due(t), t => t.Summary);
-                List<StoredTask> shown = tasks.ToList();
+                List<StoredTask> shown = Sorted(
+                    _shown.Tasks.Where(t => SmartLists.Includes(kind, t.NeedsDoing, Due(t), Start(t), now)), Sort).ToList();
                 if (kind == SmartList.All)
                     ShowTree(rows, TaskTree.Flatten(shown, UidInList, ParentUidInList), now, _clock.LocalTimeZone, culture, showList: true);
                 else if (kind is SmartList.Upcoming or SmartList.Started) ShowByDate(rows, shown, now, _clock.LocalTimeZone, culture);
@@ -91,10 +92,9 @@ public sealed partial class MainViewModel
             }
             case TaskView.Category(var name):
             {
-                IEnumerable<StoredTask> tasks = SmartLists.Order(
-                    _shown.Tasks.Where(t => t.NeedsDoing && t.Categories.Split('\n').Contains(name, StringComparer.OrdinalIgnoreCase)),
-                    t => Due(t), t => t.Summary);
-                ShowMixed(rows, tasks, now, _clock.LocalTimeZone, culture);
+                ShowMixed(rows, Sorted(
+                    _shown.Tasks.Where(t => t.NeedsDoing && t.Categories.Split('\n').Contains(name, StringComparer.OrdinalIgnoreCase)), Sort),
+                    now, _clock.LocalTimeZone, culture);
                 Heading = $"%{name}"; // as quick add writes it
                 Subheading = Phrases.Count(rows.Count, "open task");
                 EmptyMessage = rows.Count == 0 ? "No open tasks with this category." : null;
@@ -110,6 +110,7 @@ public sealed partial class MainViewModel
                 break;
             }
         }
+        CanSort = view is not TaskView.Search && rows.Count > 0;
         ReplaceRows(rows);
         QuickAddPreview = PreviewFor(QuickAddText); // the view decides the default list
     }
@@ -157,6 +158,61 @@ public sealed partial class MainViewModel
             rows.Add(new DateHeaderRow(group.Key, group.Count()));
             ShowMixed(rows, group, now, zone, culture);
         }
+    }
+
+    // ---- Sorting (design: "Sorting") ----
+
+    /// <summary>What the view shown is sorted by.</summary>
+    [ObservableProperty]
+    public partial TaskSort Sort { get; private set; }
+
+    /// <summary>There's something to sort. A search is in order of match instead.</summary>
+    [ObservableProperty]
+    public partial bool CanSort { get; private set; }
+
+    /// <summary>What the pane's subtasks are sorted by, for every task.</summary>
+    [ObservableProperty]
+    public partial TaskSort SubtaskSort { get; private set; }
+
+    private const string SubtasksSortKey = "subtasks";
+
+    /// <summary>A view's name in the settings.</summary>
+    private static string SortKey(TaskView view) => view switch
+    {
+        TaskView.List(var id) => $"list:{id}",
+        TaskView.Smart(var kind) => $"smart:{kind}",
+        TaskView.Category(var name) => $"category:{name}",
+        _ => "",
+    };
+
+    private TaskSort SortOf(string key) =>
+        _settings.SortedByDueDate.Contains(key, StringComparer.OrdinalIgnoreCase) ? TaskSort.DueDate : TaskSort.Priority;
+
+    private void SaveSort(string key, TaskSort sort)
+    {
+        _settings.SortedByDueDate.RemoveAll(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+        if (sort == TaskSort.DueDate) _settings.SortedByDueDate.Add(key);
+        _settings.Save();
+    }
+
+    private IEnumerable<StoredTask> Sorted(IEnumerable<StoredTask> tasks, TaskSort sort) =>
+        TaskSorts.Order(tasks, sort, t => Priority.Level(t.Priority), Due, t => t.Summary);
+
+    /// <summary>Sorts the view shown, and remembers it for that view.</summary>
+    public async Task SortAsync(TaskSort sort)
+    {
+        if (!CanSort || Sort == sort || CurrentView is not { } view || !Equals(_rowsView, view)) return;
+        SaveSort(SortKey(view), sort);
+        _rowsView = null; // most rows move: replace them in place rather than move each
+        await ShowAsync(view);
+    }
+
+    /// <summary>Sorts the pane's subtasks, for this task and every other.</summary>
+    public void SortSubtasks(TaskSort sort)
+    {
+        if (SubtaskSort == sort) return;
+        SaveSort(SubtasksSortKey, sort);
+        ShowFamily();
     }
 
     // ---- Collapsing (design: "Subtasks in lists") ----

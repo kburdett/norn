@@ -317,6 +317,8 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private async void OnSortChosen(object? sender, TaskSort sort) => await ViewModel.SortAsync(sort);
+
     // ---- Collapsing ----
 
     private async void OnCollapseClick(object sender, RoutedEventArgs e)

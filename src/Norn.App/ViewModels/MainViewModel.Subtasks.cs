@@ -41,6 +41,9 @@ public sealed partial class MainViewModel
     public partial bool ShowsSubtasks { get; private set; }
 
     [ObservableProperty]
+    public partial bool CanSortSubtasks { get; private set; }
+
+    [ObservableProperty]
     public partial string SubtaskText { get; set; } = "";
 
     /// <summary>What was understood of <see cref="SubtaskText"/>, as quick add says it.</summary>
@@ -72,8 +75,10 @@ public sealed partial class MainViewModel
     {
         StoredTask? task = PaneTask;
         PaneParent = task is null ? null : ParentOf(task);
-        List<TaskRowViewModel> rows = task?.Uid is not { } uid ? [] : _shown.Tasks
-            .Where(t => t.ParentUid == uid && t.CalendarId == task.CalendarId && t.ItemId != task.ItemId)
+        SubtaskSort = SortOf(SubtasksSortKey);
+        List<TaskRowViewModel> rows = task?.Uid is not { } uid ? [] : Sorted(
+                _shown.Tasks.Where(t => t.ParentUid == uid && t.CalendarId == task.CalendarId && t.ItemId != task.ItemId), SubtaskSort)
+            .OrderBy(t => !t.NeedsDoing)
             .Select(Row)
             .ToList();
         for (int i = 0; i < rows.Count; i++)
@@ -83,6 +88,7 @@ public sealed partial class MainViewModel
         }
         while (PaneSubtasks.Count > rows.Count) PaneSubtasks.RemoveAt(PaneSubtasks.Count - 1);
         ShowsSubtasks = rows.Count > 0 || Detail is { IsEditable: true };
+        CanSortSubtasks = rows.Count > 1;
     }
 
     /// <summary>Enter in the subtask box: adds it under the pane's task. The box is cleared at once, as for <see cref="QuickAddAsync"/>.</summary>

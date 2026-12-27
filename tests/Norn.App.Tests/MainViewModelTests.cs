@@ -349,6 +349,65 @@ public sealed class MainViewModelTests : AppTestBase
     }
 
     [Fact]
+    public Task EachViewRemembersItsSort()
+    {
+        long trip = AddTask(Inbox, "Trip", "DUE;VALUE=DATE:20261203", "CATEGORIES:Fun");
+        AddTask(Inbox, "Done", "RELATED-TO:Trip", "STATUS:COMPLETED", "PRIORITY:1");
+        AddTask(Inbox, "Pack", "RELATED-TO:Trip", "DUE;VALUE=DATE:20261202");
+        AddTask(Inbox, "Book", "RELATED-TO:Trip", "PRIORITY:1");
+        AddTask(Inbox, "Call", "DUE;VALUE=DATE:20261210", "PRIORITY:5", "CATEGORIES:Fun");
+        return WithMainAsync(async main =>
+        {
+            TaskView list = new TaskView.List(Inbox.Id), started = new TaskView.Smart(SmartList.Started), fun = new TaskView.Category("Fun");
+            await main.ShowAsync(list);
+            Assert.Equal((TaskSort.Priority, true), (main.Sort, main.CanSort));
+            Assert.Equal(["Call", "Trip", "Book", "Pack", "Done"], Titles(main));
+
+            main.OpenDetail(trip);
+            await main.SortAsync(TaskSort.DueDate);
+            Assert.Equal(["Trip", "Pack", "Book", "Done", "Call"], Titles(main));
+            Assert.Equal(trip, main.Detail?.ItemId);
+
+            // The others keep their own; one with date headings sorts within each.
+            await main.ShowAsync(fun);
+            Assert.Equal(["Call", "Trip"], Titles(main));
+            await main.SortAsync(TaskSort.DueDate);
+            Assert.Equal(["Trip", "Call"], Titles(main));
+            await main.ShowAsync(started);
+            Assert.Equal(TaskSort.Priority, main.Sort);
+            Assert.Equal(["Today", "Pack", "Tomorrow", "Trip", "Later", "Call", "No date", "Book"],
+                main.Tasks.Select(r => r is DateHeaderRow h ? h.Title : ((TaskRowViewModel)r).Title), StringComparer.Ordinal);
+
+            await main.ShowAsync(list);
+            Assert.Equal(TaskSort.DueDate, main.Sort);
+            await main.SortAsync(TaskSort.Priority);
+            Assert.Equal(["category:Fun"], Settings.SortedByDueDate);
+            await main.ShowAsync(new TaskView.Search("Call"));
+            Assert.False(main.CanSort); // by best match
+        });
+    }
+
+    [Fact]
+    public Task ThePanesSubtasksHaveTheirOwnSort()
+    {
+        long trip = AddTask(Inbox, "Trip");
+        AddTask(Inbox, "Done", "RELATED-TO:Trip", "STATUS:COMPLETED", "PRIORITY:1");
+        AddTask(Inbox, "Pack", "RELATED-TO:Trip", "DUE;VALUE=DATE:20261202");
+        AddTask(Inbox, "Book", "RELATED-TO:Trip", "PRIORITY:1");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Inbox.Id));
+            main.OpenDetail(trip);
+            Assert.True(main.CanSortSubtasks);
+            Assert.Equal(["Book", "Pack", "Done"], main.PaneSubtasks.Select(r => r.Title));
+            main.SortSubtasks(TaskSort.DueDate);
+            Assert.Equal(["Pack", "Book", "Done"], main.PaneSubtasks.Select(r => r.Title));
+            Assert.Equal(TaskSort.DueDate, main.SubtaskSort);
+            Assert.Equal(["Trip", "Book", "Pack", "Done"], Titles(main)); // the list has its own
+        });
+    }
+
+    [Fact]
     public Task AllShowsEveryListsTasksWithTheirSubtasksUnderThem()
     {
         AddTrip();

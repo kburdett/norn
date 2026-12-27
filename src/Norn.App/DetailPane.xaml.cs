@@ -168,6 +168,8 @@ public sealed partial class DetailPane : UserControl
         FocusTitle(FocusState.Programmatic); // the link that had it is gone
     }
 
+    private void OnSubtaskSortChosen(object? sender, TaskSort sort) => ViewModel.SortSubtasks(sort);
+
     private async void OnSubtaskCheckClick(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not TaskRowViewModel row) return;

@@ -143,6 +143,9 @@
                    TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
         <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.Subheading, Mode=OneWay}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                    Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        <local:SortButton Grid.RowSpan="2" Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center"
+                          Sort="{x:Bind ViewModel.Sort, Mode=OneWay}" SortChosen="OnSortChosen"
+                          Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.CanSort), Mode=OneWay}" />
 
         <!-- Accounts that can't sign in: nothing of theirs syncs until the user fixes it, so it's said
              here. Trouble that passes on its own (the network) stays in the status bar. -->

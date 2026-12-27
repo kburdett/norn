@@ -307,6 +307,14 @@ A list shows subtasks under their parent. A parent can be collapsed: it keeps it
 
 The other smart lists, categories and search don't nest: each subtask is there for its own date or match, and names its parent. So nothing is collapsed there, and a hidden subtask can't be missed when it's due.
 
+### Sorting
+
+Every view but search has a drop-down at the top right, for **Priority** (the default: highest first, then by due date) or **Due date** (earliest first, undated last, then by priority). The choice is remembered for each view, on this computer only. The detail pane has one of its own for subtasks, shared by every task.
+
+- **Subtasks stay under their parent**, sorted among themselves, with done ones last.
+- **Upcoming and Started keep their date headings.** The sort is within each.
+- **Search** stays in order of match, and completed tasks in order of completion.
+
 ### Completed tasks
 
 They go to a collapsed section at the end of each list. A tree moves there only when every task in it is done, so an open subtask is never hidden. **Delete completed** follows the same rule.

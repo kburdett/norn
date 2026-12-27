@@ -279,6 +279,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         if (Lists.Count == 0)
         {
             CurrentView = null;
+            CanSort = false;
             Tasks.Clear();
             Heading = HasAccounts ? "Norn" : "Welcome to Norn";
             Subheading = "";
