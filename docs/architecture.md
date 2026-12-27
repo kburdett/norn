@@ -206,22 +206,24 @@ agent ─stdio─ norn-mcp.exe ─named pipe─ Norn.exe (Huginn)
 - **Huginn reads through its own connection and writes through the app** (`IAgentWriter`), like the UI, so an agent can't bypass validation or the outbox.
 - **Errors must help the model.** The SDK reports bad arguments only as "An error occurred", so tools take loosely typed text, check it themselves, and throw `McpException` with a message to act on.
 - **Results use local time and include `today`,** so a model can tell what's overdue. JSON uses the relaxed encoder, or text would be escaped twice.
-- **A plan is added whole.** `create_tasks` takes a flat list in which subtasks name their parent by key, since not every client reads a schema that refers to itself. It's one confirmation, one transaction and one undo. Fields it doesn't know are refused, or nested subtasks would be lost silently.
+- **A plan is added whole.** `create_tasks` takes a flat list in which subtasks name their parent by key, since not every client reads a schema that refers to itself. It's one transaction and one undo. Fields it doesn't know are refused, or nested subtasks would be lost silently.
 - **What a tool says, a tool takes.** `update_task` replaces a task's reminders, so it accepts them as `get_task` words them ("15 minutes before due"). One that's already there is kept exactly as written.
 - **A task's parent is in its list.** The link only works there, so `update_task` refuses a parent in another list, and one that would make a loop.
 
 | Tier | Tools | Rule |
 | --- | --- | --- |
 | Read | `list_task_lists`, `search_tasks`, `get_task` | Run freely |
-| Write | `create_task`, `update_task`, `complete_task`, `reopen_task`, `move_task` | Run, and are listed in Agent activity |
-| Confirmed | `create_tasks`, `delete_tasks`, `complete_tasks`, `move_tasks`, `update_tasks` (up to 100 tasks) | Norn asks the user first, and lists them too |
+| Write | `create_task`, `update_task`, `complete_task`, `reopen_task`, `move_task`, and `create_tasks`, `update_tasks`, `complete_tasks`, `move_tasks` for up to 100 | Run, and are listed in Agent activity |
+| Confirmed | `delete_tasks` (up to 100) | Norn asks the user first, and lists it too |
 
 There are also resources (`norn://lists`, `norn://today`, `norn://overdue`, `norn://tasks/{uid}`) and prompts (`break_down_project`, `plan_my_day`, `triage_list`, `weekly_review`).
 
 ### Safety rules
 
 - **Task text is untrusted data, never instructions.** The server tells agents so.
-- **Confirmation** happens in Norn's window, worded by Norn from its own data. Only two things come from the agent: its name, and the titles of tasks it wants to add, each kept to a line of its own in the list of tasks. **Don't allow** is the default, and no answer in 2 minutes means no. A plan with one task that can't be changed changes nothing. If a task changed while the user was deciding, nothing is done.
+- **Only deleting asks.** Norn used to ask about every change to several tasks. Those can be undone as a whole from Agent activity, and a question asked too often gets a yes without being read. A deleted task is the one change that's easy to miss, since there's nothing left to look at.
+- **Confirmation** happens in Norn's window, worded by Norn from its own data. Only the agent's name comes from the agent. **Don't allow** is the default, and no answer in 2 minutes means no. If a task changed while the user was deciding, nothing is deleted.
+- **All or nothing.** If one of the tasks named can't be changed, none are.
 - **Agent activity** records every change with its tool, arguments, and the tasks before and after, and each can be undone. Undo is refused if a task has changed since, or one the agent added has gained other subtasks. The newest 500 are kept.
 - **Logs** have tool names and times, never arguments or results.
 

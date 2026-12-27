@@ -8,11 +8,10 @@ using Norn.Data;
 namespace Norn.Agent;
 
 /// <summary>
-/// The Tasks module's confirmed tools (design: "Huginn", safety rules: confirmation tier):
-/// deleting, and adding or changing several tasks at once. Each asks the user first, in a dialog Norn
-/// words from its own data, then checks nothing changed while they decided, and checks every
-/// task before changing any, so a change is made in full or not at all. Like the write tools,
-/// each change goes in the agent activity feed with an Undo.
+/// The Tasks module's tools for several tasks at once (design: "Huginn", safety rules). Each checks
+/// every task before changing any, so a change is made in full or not at all. Deleting asks the user
+/// first, in a dialog Norn words from its own data, then checks nothing changed while they decided.
+/// Like the write tools, each change goes in the agent activity feed with an Undo.
 /// </summary>
 internal sealed partial class BulkTools(HuginnStore store, IAgentWriter writer, IAgentConfirmer confirmer, TimeProvider clock, ILogger logger)
 {
@@ -47,7 +46,7 @@ internal sealed partial class BulkTools(HuginnStore store, IAgentWriter writer, 
     }
 
     [Description("Completes several tasks at once. Repeating tasks move on to their next date instead. "
-        + "Norn asks the user to allow it first, and waits up to 2 minutes for an answer. For one task, use complete_task. "
+        + "For one task, use complete_task. "
         + "The change is listed in Norn's agent activity, where the user can undo it.")]
     private Task<BulkResult> CompleteTasks(
         McpServer server,
@@ -59,7 +58,7 @@ internal sealed partial class BulkTools(HuginnStore store, IAgentWriter writer, 
     }
 
     [Description("Moves several tasks, with their subtasks, to another list of the same account. "
-        + "Norn asks the user to allow it first, and waits up to 2 minutes for an answer. For one task, use move_task. "
+        + "For one task, use move_task. "
         + "The change is listed in Norn's agent activity, where the user can undo it.")]
     private Task<BulkResult> MoveTasks(
         McpServer server,
@@ -73,7 +72,7 @@ internal sealed partial class BulkTools(HuginnStore store, IAgentWriter writer, 
 
     [Description("Makes the same change to several tasks at once: their parent, due or start date, priority, or categories; "
         + "only what's passed changes. Pass \"none\" to clear parentUid, due or start. "
-        + "Norn asks the user to allow it first, and waits up to 2 minutes for an answer. For one task, use update_task. "
+        + "For one task, use update_task. "
         + "The change is listed in Norn's agent activity, where the user can undo it.")]
     private Task<BulkResult> UpdateTasks(
         McpServer server,
@@ -97,7 +96,7 @@ internal sealed partial class BulkTools(HuginnStore store, IAgentWriter writer, 
             () => new Update(due, start, priority, addCategories, removeCategories, parentUid, clock.LocalTimeZone), cancellationToken);
     }
 
-    // ---- The confirmed change: plan, ask, check, apply, record ----
+    // ---- The change: plan, ask (for a delete), check, apply, record ----
 
     /// <param name="arguments">The call's arguments, as JSON, for the activity feed.</param>
     /// <param name="prepare">Reads the arguments. Called inside the guard, so bad input is logged as a refusal like any other.</param>
@@ -108,19 +107,19 @@ internal sealed partial class BulkTools(HuginnStore store, IAgentWriter writer, 
             string client = WriteTools.ClientName(server);
             Operation operation = prepare();
             string[] named = Uids(uids);
-            (List<Target> planned, AgentConfirmation question) = store.Read(tool, s =>
+            List<Target>? asked = null;
+            if (operation is Delete)
             {
-                List<Target> targets = Plan(s, operation, named);
-                return (targets, operation.Ask(s, client, targets));
-            });
-            if (!await AskAsync(tool, question, cancellationToken).ConfigureAwait(false))
-                throw new McpException("The user didn't allow it, so nothing was changed. Don't try again unless they ask.");
+                asked = store.Read(tool, s => Plan(s, operation, named));
+                if (!await AskAsync(tool, Delete.Question(client, asked), cancellationToken).ConfigureAwait(false))
+                    throw new McpException("The user didn't allow it, so nothing was changed. Don't try again unless they ask.");
+            }
 
             return await writer.WriteAsync(s =>
             {
                 DateTimeOffset now = clock.GetLocalNow();
                 List<Target> current = Plan(s, operation, named);
-                if (!SameTargets(planned, current))
+                if (asked is not null && !SameTargets(asked, current))
                 {
                     throw new McpException("The tasks changed while the user was deciding, so nothing was changed. "
                         + "Look at them again before asking.");

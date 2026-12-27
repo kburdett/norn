@@ -481,15 +481,20 @@ internal sealed class WriteTools(IAgentWriter writer, TimeProvider clock, ILogge
 
     internal static bool IsClear(string text) => string.Equals(text.Trim(), Clear, StringComparison.OrdinalIgnoreCase);
 
-    internal static string Quoted(string rawIcs)
+    internal static string Quoted(string rawIcs) => Title(rawIcs) is { } title ? $"“{title}”" : "the task";
+
+    /// <summary>The title on its own, for a dialog.</summary>
+    internal static string Titled(string rawIcs) => Title(rawIcs) ?? "A task Norn can't read";
+
+    private static string? Title(string rawIcs)
     {
         try
         {
-            return $"“{TaskTitle.Of(IcsItemParser.Parse(rawIcs).Task?.Summary)}”";
+            return TaskTitle.Of(IcsItemParser.Parse(rawIcs).Task?.Summary);
         }
         catch (FormatException)
         {
-            return "the task";
+            return null;
         }
     }
 

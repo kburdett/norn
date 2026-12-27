@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ModelContextProtocol;
@@ -53,17 +52,12 @@ public sealed class TaskToAdd
 
 internal sealed partial class BulkTools
 {
-    /// <summary>The longest title shown in full in the dialog.</summary>
-    private const int MaxShownTitle = 200;
-
     /// <summary>A task to add, its UID already chosen so that its subtasks can name it.</summary>
     /// <param name="ParentUid">Its parent in the same call; null if it's at the top.</param>
-    /// <param name="Depth">How many of the call's tasks it's under.</param>
-    private sealed record Planned(WriteTools.NewTask Task, string Uid, string? ParentUid, int Depth);
+    private sealed record Planned(WriteTools.NewTask Task, string Uid, string? ParentUid);
 
     [Description("Adds several tasks at once, such as a project broken down into subtasks. "
-        + "Norn shows the user the whole plan and asks them to allow it first, "
-        + "and waits up to 2 minutes for an answer; all the tasks are added, or none. "
+        + "All the tasks are added, or none. "
         + "For one task, use create_task. "
         + "The change is listed in Norn's agent activity, where the user can undo it as a whole.")]
     private async Task<BulkResult> CreateTasks(
@@ -71,8 +65,7 @@ internal sealed partial class BulkTools
         [Description("The tasks, up to 100, in the order to show them, each parent before its subtasks.")] TaskToAdd[] tasks,
         [Description("The list to add them to: a name or id from list_task_lists. "
             + "If left out, the first list the user can change, or the parent's list.")] string? list = null,
-        [Description("Adds them under this existing task: its uid, from search_tasks. Leave out to add them at the top of the list.")] string? parentUid = null,
-        CancellationToken cancellationToken = default)
+        [Description("Adds them under this existing task: its uid, from search_tasks. Leave out to add them at the top of the list.")] string? parentUid = null)
     {
         const string Tool = "create_tasks";
         string client = WriteTools.ClientName(server);
@@ -80,15 +73,10 @@ internal sealed partial class BulkTools
         {
             List<Planned> plan = ParsePlan(tasks, clock.LocalTimeZone);
             string arguments = PlanArguments(tasks, list, parentUid);
-            WriteTools.Destination to = store.Read(Tool, s => WriteTools.ResolveDestination(s, list, parentUid));
-            if (!await AskAsync(Tool, AskToCreate(client, plan, to), cancellationToken).ConfigureAwait(false))
-                throw new McpException("The user didn't allow it, so nothing was added. Don't try again unless they ask.");
 
             return await writer.WriteAsync(s =>
             {
-                if (WriteTools.ResolveDestination(s, list, parentUid) != to)
-                    throw new McpException("The list or the parent task changed while the user was deciding, so nothing was added. "
-                        + "Look at them again before asking.");
+                WriteTools.Destination to = WriteTools.ResolveDestination(s, list, parentUid);
                 DateTimeOffset now = clock.GetLocalNow();
                 string zone = LocalTimes.IanaId(clock.LocalTimeZone);
                 IReadOnlyList<StoredItem> added = s.RecordLocalCreates(to.ListId,
@@ -102,7 +90,7 @@ internal sealed partial class BulkTools
         }).ConfigureAwait(false);
     }
 
-    /// <summary>Checks every task, so a plan with a mistake is refused before the user is asked.</summary>
+    /// <summary>Checks every task, so a plan with a mistake is refused before any is added.</summary>
     private static List<Planned> ParsePlan(TaskToAdd[]? tasks, TimeZoneInfo zone)
     {
         if (tasks is null || tasks.Length == 0) throw new McpException("tasks is required: one or more tasks to add.");
@@ -140,50 +128,12 @@ internal sealed partial class BulkTools
             if (!string.IsNullOrWhiteSpace(task.ParentKey) && !byKey.TryGetValue(task.ParentKey.Trim(), out parent))
                 throw new McpException($"{which} has the parentKey \"{task.ParentKey}\", but no task before it has that key. "
                     + "Put each parent before its subtasks. Nothing was added.");
-            Planned planned = new(parsed, Guid.NewGuid().ToString("D"), parent?.Uid, parent is null ? 0 : parent.Depth + 1);
+            Planned planned = new(parsed, Guid.NewGuid().ToString("D"), parent?.Uid);
             if (!string.IsNullOrWhiteSpace(task.Key) && !byKey.TryAdd(task.Key.Trim(), planned))
                 throw new McpException($"{which} has the key \"{task.Key}\", which an earlier task has too. Nothing was added.");
             plan.Add(planned);
         }
         return plan;
-    }
-
-    /// <summary>
-    /// The dialog. Unlike the other confirmed tools', its titles are the agent's own words, so each
-    /// is kept to one line, in quotes, in the list of tasks: never in the question itself.
-    /// </summary>
-    private static AgentConfirmation AskToCreate(string client, List<Planned> plan, WriteTools.Destination to)
-    {
-        string count = Count(plan.Count, "task");
-        return new AgentConfirmation(client,
-            $"Add {count} to “{to.ListName}”?",
-            $"{client} wants to add {(plan.Count == 1 ? "this task" : "these tasks")} to “{to.ListName}”"
-            + (to.Parent is null ? "" : $", as {(plan.Count == 1 ? "a subtask" : "subtasks")} of {to.Parent}") + ". You can undo it in Agent activity.",
-            [.. plan.Select(PlanLine)],
-            $"Add {count}");
-    }
-
-    /// <summary>"“Buy seeds” · due Thu, Dec 24, 2026 · with notes", indented under its parent.</summary>
-    private static string PlanLine(Planned planned)
-    {
-        QuickAddResult fields = planned.Task.Fields;
-        StringBuilder line = new();
-        line.Append(' ', 4 * Math.Min(planned.Depth, 6)).Append(CultureInfo.InvariantCulture, $"“{OneLine(fields.Title)}”");
-        if (fields.Due is { } due) line.Append(CultureInfo.InvariantCulture, $" · due {Moment(due)}");
-        if (fields.RecurrenceRule is { } rule) line.Append(CultureInfo.InvariantCulture, $" · {RecurrenceText.Describe(rule, CultureInfo.CurrentCulture)}");
-        if (planned.Task.Reminders.Count > 0) line.Append(CultureInfo.InvariantCulture, $" · {Count(planned.Task.Reminders.Count, "reminder")}");
-        if (planned.Task.Notes is not null) line.Append(" · with notes");
-        return line.ToString();
-    }
-
-    /// <summary>Text on one line, without line breaks or other control characters, and cut if it's very long.</summary>
-    private static string OneLine(string text)
-    {
-        string line = string.Join(' ', string.Concat(text.Select(c => char.IsControl(c) || char.IsWhiteSpace(c) ? ' ' : c))
-            .Split(' ', StringSplitOptions.RemoveEmptyEntries));
-        if (line.Length <= MaxShownTitle) return line;
-        int end = char.IsHighSurrogate(line[MaxShownTitle - 1]) ? MaxShownTitle - 1 : MaxShownTitle;
-        return line[..end] + "…";
     }
 
     /// <summary>The call, as JSON, for the activity feed.</summary>

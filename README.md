@@ -14,7 +14,7 @@ Tasks.org is a great way to use CalDAV tasks on Android. Norn is meant to be its
 - **Careful with your data.** Norn never overwrites a change it hasn't seen, keeps what other apps wrote, and completes repeating tasks so that Tasks.org and other apps agree on what's next.
 - **Everything you'd expect:** subtasks, repeats, reminders, priorities, categories, notes, search, undo and keyboard shortcuts.
 - **Yours.** No Norn account and no telemetry. Free and open source.
-- **Works with AI agents, if you want.** Turn it on, and agents that support MCP, such as Claude Code, can work with your tasks. They can break a project down into tasks and subtasks, and rework the plan later. Norn asks you before they delete anything, or add or change several tasks at once.
+- **Works with AI agents, if you want.** Turn it on, and agents that support MCP, such as Claude Code, can work with your tasks. They can break a project down into tasks and subtasks, and rework the plan later. Norn asks you before they delete anything, and lists every change they make, so you can undo it.
 
 Add a task by typing it the way you'd say it. Norn shows what it understood before you press Enter:
 

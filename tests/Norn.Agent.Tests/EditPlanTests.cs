@@ -72,17 +72,13 @@ public sealed class EditPlanTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task PutsSeveralTasksUnderOneAfterAsking()
+    public async Task PutsSeveralTasksUnderOne()
     {
         string done = await DoneAsync("update_tasks", """{"uids":["milk","review"],"parentUid":"mom","priority":"high"}""");
-        Assert.Equal(
-            "Test Agent wants to change these tasks:\n• Move under “Call Mom”\n• Priority high\nYou can undo it in Agent activity.",
-            _confirmer.Requests.Single().Message);
         Assert.Equal("Changed the priority and parent of 2 tasks: “Buy milk” and “Weekly review”", done);
         Assert.Equal(["mom", "mom"], [await ParentAsync("milk"), await ParentAsync("review")]);
 
         await DoneAsync("update_tasks", """{"uids":["milk","review"],"parentUid":"none"}""");
-        Assert.Contains("• Take out from under the parent task\n", _confirmer.Requests[1].Message, StringComparison.Ordinal);
         Assert.Null(await ParentAsync("milk"));
 
         UndoLatest();
@@ -161,7 +157,6 @@ public sealed class EditPlanTests : IAsyncLifetime
 
         List<string> uids = HuginnSession.Uids(
             await _session.ResultAsync("create_tasks", """{"tasks":[{"title":"Renew the lease","due":"2027-01-15","reminders":["1w","1d"]}]}"""));
-        Assert.EndsWith(" · 2 reminders", _confirmer.Requests.Single().Tasks.Single(), StringComparison.Ordinal);
         Assert.Equal(["1 week before due", "1 day before due"], await RemindersAsync(uids[0]));
     }
 

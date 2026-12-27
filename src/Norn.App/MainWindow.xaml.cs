@@ -146,7 +146,7 @@ public sealed partial class MainWindow : Window
     private bool _askingForAgent;
 
     /// <summary>
-    /// Asks the user to allow an agent's delete or bulk change (design: "Huginn", safety rules):
+    /// Asks the user to allow an agent's delete (design: "Huginn", safety rules):
     /// the window comes forward with a dialog worded by Norn, defaulting to "Don't allow". Waits
     /// while another dialog is open (only one can be); cancelling withdraws the dialog.
     /// </summary>
@@ -157,12 +157,8 @@ public sealed partial class MainWindow : Window
         while (_askingForAgent || VisualTreeHelper.GetOpenPopupsForXamlRoot(Content.XamlRoot).Any(p => p.Child is ContentDialog))
             await Task.Delay(500, cancellationToken);
 
-        StackPanel tasks = new() { Spacing = 4 };
-        foreach (string line in request.Tasks) tasks.Children.Add(ConfirmDialog.Text(line));
-        StackPanel content = new() { Spacing = 12 };
-        content.Children.Add(ConfirmDialog.Text(request.Message));
-        content.Children.Add(new ScrollViewer { Content = tasks, MaxHeight = 280 });
-        ContentDialog dialog = ConfirmDialog.Create(Content.XamlRoot, request.Title, content, request.Action, cancel: "Don't allow");
+        ContentDialog dialog = ConfirmDialog.Create(
+            Content.XamlRoot, request.Title, new AgentQuestion(request), request.Action, cancel: "Don't allow");
         _askingForAgent = true;
         try
         {
