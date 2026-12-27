@@ -4,7 +4,7 @@
 
 **Norn is a native Windows app for your CalDAV tasks.** It keeps your to-do lists on your PC in sync with your own server, such as Nextcloud, and so with [Tasks.org](https://tasks.org) on your phone.
 
-![Norn showing tasks from three lists grouped by date, with one task's details open beside them](docs/images/tasks.png)
+![Norn showing tasks from three lists sorted by priority, with subtasks under their parent and one task's details open beside them](docs/images/tasks.png)
 
 ## What it's for
 
