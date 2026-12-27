@@ -134,9 +134,11 @@
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="*" />
                       <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <Button Content="Tomorrow" HorizontalAlignment="Stretch" Click="OnDueTomorrowClick" AutomationProperties.Name="Due tomorrow" />
-                    <Button x:Name="DueNextWeek" Grid.Column="1" Content="Next week" HorizontalAlignment="Stretch" Click="OnDueNextWeekClick"
+                    <Button Content="Today" HorizontalAlignment="Stretch" Click="OnDueTodayClick" AutomationProperties.Name="Due today" />
+                    <Button Grid.Column="1" Content="Tomorrow" HorizontalAlignment="Stretch" Click="OnDueTomorrowClick" AutomationProperties.Name="Due tomorrow" />
+                    <Button x:Name="DueNextWeek" Grid.Column="2" Content="Next week" HorizontalAlignment="Stretch" Click="OnDueNextWeekClick"
                             AutomationProperties.Name="Due next week" />
                   </Grid>
                   <CalendarView x:Name="DueCalendar" SelectionMode="Single" SelectedDatesChanged="OnDueCalendarChanged" />

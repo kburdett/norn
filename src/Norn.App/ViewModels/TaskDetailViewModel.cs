@@ -80,7 +80,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     /// <summary>The user's time zone: the pane shows and takes every time in it, whatever zone the task is written in.</summary>
     private TimeZoneInfo Zone => _clock.LocalTimeZone;
 
-    private DateOnly Today => DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
+    public DateOnly Today => DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
 
     /// <summary>One reminder in words; a relative one says when its date is missing, since it can't fire then.</summary>
     public string DescribeReminder(TaskAlarm reminder)

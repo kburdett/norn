@@ -553,6 +553,11 @@ public sealed partial class DetailPane : UserControl
         }
     }
 
+    private async void OnDueTodayClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.Detail is { } detail) await MoveDueAsync(detail, detail.Today);
+    }
+
     private async void OnDueTomorrowClick(object sender, RoutedEventArgs e)
     {
         if (ViewModel.Detail is { } detail) await MoveDueAsync(detail, detail.Tomorrow);
