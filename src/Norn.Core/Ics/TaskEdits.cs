@@ -370,8 +370,9 @@ public static class TaskEdits
 
     /// <summary>
     /// Completes the task. A one-off task is marked completed; a recurring one advances to its
-    /// next occurrence, or, on its last, completes the series (<see cref="TaskRecurrence"/>).
+    /// next occurrence, today or later, or, with none left, completes the series (<see cref="TaskRecurrence"/>).
     /// </summary>
+    /// <param name="now">The user's local time.</param>
     /// <remarks>
     /// When the outcome is <see cref="CompletionOutcome.Advanced"/>, the task's subtasks reopen
     /// too (Tasks.org does this); the caller applies <see cref="Reopen"/> to each of them.
@@ -381,9 +382,8 @@ public static class TaskEdits
         CompletionOutcome outcome = CompletionOutcome.Completed;
         string ics = Edit(rawIcs, now, todo =>
         {
-            if (todo.RecurrenceRule is not null && TaskRecurrence.NextOccurrence(todo) is { } next)
+            if (todo.RecurrenceRule is not null && TaskRecurrence.AdvancePast(todo, now))
             {
-                TaskRecurrence.AdvanceTo(todo, next);
                 outcome = CompletionOutcome.Advanced;
                 return;
             }
@@ -411,12 +411,14 @@ public static class TaskEdits
 
     /// <summary>
     /// Repairs a series completed early (<see cref="TaskFields.SeriesCompletedEarly"/>): the completion
-    /// counts as one, so the task reopens at its next occurrence, as if completed in Tasks.org.
+    /// counts as one, so the task reopens at its next occurrence, as if completed in Norn. If none is
+    /// left by today, it reopens at the last, for the user to complete: it's never put away unseen.
     /// </summary>
+    /// <param name="now">The user's local time.</param>
     public static string RepairEarlyCompletion(string rawIcs, DateTimeOffset now) =>
         Edit(rawIcs, now, todo =>
         {
-            if (TaskRecurrence.NextOccurrence(todo) is { } next) TaskRecurrence.AdvanceTo(todo, next);
+            TaskRecurrence.AdvancePast(todo, now);
             MarkOpen(todo);
         });
 

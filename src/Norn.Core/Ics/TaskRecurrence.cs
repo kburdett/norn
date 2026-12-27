@@ -24,15 +24,17 @@ public sealed record TaskCompletion(string Ics, CompletionOutcome Outcome);
 
 /// <summary>
 /// Recurring completion, matching Tasks.org (design: "Recurrence (must match Tasks.org)", observed
-/// in capture rounds 1 and 2):
+/// in capture rounds 1 and 2), except that an overdue task doesn't stop at dates already past:
 /// <list type="bullet">
 /// <item>Completion advances in place: DUE moves to the next occurrence and DTSTART keeps its
 /// distance from it. STATUS stays NEEDS-ACTION; no COMPLETED, no RECURRENCE-ID, no history.</item>
+/// <item>That's the first one today or later. The result is what completing each date in turn would
+/// leave, so those skipped count towards COUNT, and the series ends when it always would have.</item>
 /// <item>The due date is the anchor (the start date if there's no due date). Each completion
 /// re-anchors the rule at the current occurrence, so COUNT counts what's left: it's decremented
 /// on each completion, and UNTIL is never changed.</item>
 /// <item>No next occurrence (COUNT is 1, or the next date would pass UNTIL): the series is
-/// completed. STATUS:COMPLETED, COMPLETED and PERCENT-COMPLETE:100; dates and RRULE unchanged.</item>
+/// completed, on its last date. STATUS:COMPLETED, COMPLETED and PERCENT-COMPLETE:100.</item>
 /// <item>Dates are worked out as the task writes them, in its own zone's wall time. A date the clocks
 /// skip that day (2:30 when they go from 2:00 to 3:00) is kept as written, so the one after it is right too.</item>
 /// </list>
@@ -54,14 +56,67 @@ public static class TaskRecurrence
     internal static EvaluationOptions Patience { get; } = new() { MaxUnmatchedIncrementsLimit = 100_000 };
 
     /// <summary>
+    /// Moves the task to its first occurrence after the current one that's today or later. With none
+    /// left, it goes to the last there is: left where it was, it would look like a series completed early.
+    /// </summary>
+    /// <param name="now">The user's local time, which says what today is.</param>
+    /// <returns>Whether there was one.</returns>
+    internal static bool AdvancePast(Todo todo, DateTimeOffset now)
+    {
+        // A rule with a COUNT is taken a date at a time, as each is counted off; there are only so many.
+        // Another can have years of them to pass, so its dates are worked out in one go.
+        while (todo.RecurrenceRule?.Count is not null && NextOccurrence(todo) is { } next)
+        {
+            AdvanceTo(todo, next);
+            if (!IsBeforeToday(next)) return true;
+        }
+        if (todo.RecurrenceRule is null or { Count: not null }) return false;
+
+        CalDateTime? last = null;
+        try
+        {
+            foreach (CalDateTime next in Following(todo))
+            {
+                last = next;
+                if (!IsBeforeToday(next)) break;
+            }
+        }
+        catch (EvaluationException)
+        {
+            // As in NextOccurrence: there are no more.
+        }
+        if (last is null) return false;
+        AdvanceTo(todo, last);
+        return !IsBeforeToday(last);
+
+        bool IsBeforeToday(CalDateTime date) =>
+            date.HasTime && date.TzId is not null && ItemTimes.ToUtc(date, todo.Calendar) is { } utc
+                ? utc < new DateTimeOffset(now.Date, now.Offset).UtcDateTime
+                : date.Value.Date < now.Date;
+    }
+
+    /// <summary>
     /// The occurrence after the task's current one, or null if the rule has none left.
     /// </summary>
     internal static CalDateTime? NextOccurrence(Todo todo)
     {
+        try
+        {
+            return Following(todo).FirstOrDefault();
+        }
+        catch (EvaluationException)
+        {
+            return null; // it never comes round: every 12 months from February, on the 31st
+        }
+    }
+
+    /// <summary>The occurrences after the task's current one. Reading them can throw an <see cref="EvaluationException"/>.</summary>
+    private static IEnumerable<CalDateTime> Following(Todo todo)
+    {
         RecurrenceRule? rule = todo.RecurrenceRule;
         CalDateTime? current = todo.Due ?? todo.DtStart;
-        if (rule is null || current is null) return null;
-        if (rule.Count == 1) return null; // this is the last, even on a day that isn't one of the rule's
+        if (rule is null || current is null) return [];
+        if (rule.Count == 1) return []; // this is the last, even on a day that isn't one of the rule's
 
         // Re-anchor at the current occurrence (Tasks.org semantics): the rule's COUNT includes it.
         DateTime anchor = current.Value;
@@ -78,17 +133,10 @@ public static class TaskRecurrence
 
         Calendar calendar = new();
         calendar.Todos.Add(probe);
-        try
-        {
-            CalDateTime? next = probe.GetOccurrences(from, Patience)
-                .Select(o => o.Period.StartTime)
-                .FirstOrDefault(t => t.Value > anchor);
-            return next is null ? null : Rebuild(current, next.Value);
-        }
-        catch (EvaluationException)
-        {
-            return null; // it never comes round: every 12 months from February, on the 31st
-        }
+        return probe.GetOccurrences(from, Patience)
+            .Select(o => o.Period.StartTime)
+            .Where(t => t.Value > anchor)
+            .Select(t => Rebuild(current, t.Value));
     }
 
     /// <summary>

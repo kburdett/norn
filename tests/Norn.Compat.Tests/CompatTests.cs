@@ -144,7 +144,7 @@ public abstract class CompatTests(CompatServer server) : IAsyncLifetime
         await PutAsync("daily", "Water plants", "DTSTART;VALUE=DATE:20261201", "DUE;VALUE=DATE:20261201", "RRULE:FREQ=DAILY;COUNT=5");
         NornDevice norn = await NewDeviceAsync();
 
-        norn.Store.CompleteTask(norn.Item("daily").Id, DateTimeOffset.Now);
+        norn.Store.CompleteTask(norn.Item("daily").Id, new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
         await norn.SyncCleanlyAsync();
 
         StoredTask task = Assert.Single((await NewDeviceAsync()).Tasks(_tasks));

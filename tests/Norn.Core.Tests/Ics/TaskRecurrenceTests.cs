@@ -176,8 +176,72 @@ public class TaskRecurrenceTests
     public void TimedAcrossDaylightSavingKeepsTheLocalTime()
     {
         // Nov 1, 2026 is the end of daylight saving in New York.
-        TaskCompletion done = Complete(Task("DUE;TZID=America/New_York:20261029T090000", "RRULE:FREQ=WEEKLY"));
+        TaskCompletion done = Complete(Task("DUE;TZID=America/New_York:20261029T090000", "RRULE:FREQ=WEEKLY"),
+            new DateTimeOffset(2026, 10, 29, 12, 0, 0, TimeSpan.FromHours(-4)));
         Assert.Equal("DUE;TZID=America/New_York:20261105T090000", Line(done.Ics, "DUE"));
+    }
+
+    /// <summary>Completed on Friday, Nov 27, at 3 pm in New York.</summary>
+    [Theory]
+    [InlineData("DUE;VALUE=DATE:20261120", "FREQ=DAILY", "DUE;VALUE=DATE:20261127")] // today is a date like any other
+    [InlineData("DUE;VALUE=DATE:20261126", "FREQ=DAILY", "DUE;VALUE=DATE:20261127")]
+    [InlineData("DUE;VALUE=DATE:20261127", "FREQ=DAILY", "DUE;VALUE=DATE:20261128")]
+    [InlineData("DUE;VALUE=DATE:20261019", "FREQ=WEEKLY", "DUE;VALUE=DATE:20261130")] // still on Mondays
+    [InlineData("DUE;VALUE=DATE:20261007", "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE", "DUE;VALUE=DATE:20261130")] // and in the same weeks
+    [InlineData("DUE;VALUE=DATE:20260131", "FREQ=MONTHLY", "DUE;VALUE=DATE:20261231")] // months without a 31st don't move it
+    [InlineData("DUE;VALUE=DATE:20190101", "FREQ=DAILY", "DUE;VALUE=DATE:20261127")]
+    [InlineData("DUE;TZID=America/New_York:20261120T090000", "FREQ=DAILY", "DUE;TZID=America/New_York:20261127T090000")] // earlier today
+    [InlineData("DUE:20261120T090000", "FREQ=DAILY", "DUE:20261127T090000")]
+    [InlineData("DUE:20261120T030000Z", "FREQ=DAILY", "DUE:20261128T030000Z")] // the 27th's was at 10 pm yesterday, here
+    [InlineData("DUE;TZID=Asia/Tokyo:20261120T090000", "FREQ=DAILY", "DUE;TZID=Asia/Tokyo:20261128T090000")]
+    public void AnOverdueTaskSkipsDatesAlreadyPast(string due, string rule, string expected)
+    {
+        TaskCompletion done = Complete(Task(due, "RRULE:" + rule));
+        Assert.Equal(CompletionOutcome.Advanced, done.Outcome);
+        Assert.Equal(expected, Line(done.Ics, "DUE"));
+        Assert.Equal("RRULE:" + rule, Line(done.Ics, "RRULE"));
+    }
+
+    /// <summary>The result is what completing each date in turn leaves (on that day), so the series ends when it would have.</summary>
+    [Theory]
+    [InlineData("FREQ=DAILY;COUNT=10")]
+    [InlineData("FREQ=WEEKLY;COUNT=3")]
+    [InlineData("FREQ=DAILY;UNTIL=20261130")]
+    [InlineData("FREQ=DAILY;COUNT=9", "EXDATE;VALUE=DATE:20261122,20261125")]
+    [InlineData("FREQ=WEEKLY;BYDAY=MO;COUNT=4")] // due on a Friday, which isn't one of its days
+    public void SkippedDatesCountAsIfEachWasCompleted(string rule, string? extra = null)
+    {
+        string[] lines = ["DTSTART;VALUE=DATE:20261118", "DUE;VALUE=DATE:20261120", "RRULE:" + rule, .. extra is null ? Array.Empty<string>() : [extra]];
+        string inTurn = Task(lines);
+        while (string.CompareOrdinal(Line(inTurn, "DUE"), "DUE;VALUE=DATE:20261127") < 0)
+            inTurn = Complete(inTurn, new DateTimeOffset(2026, 11, 1, 12, 0, 0, TimeSpan.Zero)).Ics;
+
+        string atOnce = Complete(Task(lines)).Ics;
+        Assert.Equal((Line(inTurn, "DTSTART"), Line(inTurn, "DUE"), Line(inTurn, "RRULE")),
+            (Line(atOnce, "DTSTART"), Line(atOnce, "DUE"), Line(atOnce, "RRULE")));
+    }
+
+    [Theory]
+    [InlineData("FREQ=DAILY;COUNT=4", "FREQ=DAILY;COUNT=1")]
+    [InlineData("FREQ=DAILY;UNTIL=20261123", "FREQ=DAILY;UNTIL=20261123")]
+    public void ASeriesWhoseDatesHaveAllPassedIsCompletedOnItsLast(string rule, string left)
+    {
+        TaskCompletion done = Complete(Task("DUE;VALUE=DATE:20261120", "RRULE:" + rule));
+        Assert.Equal(CompletionOutcome.SeriesCompleted, done.Outcome);
+        Assert.Equal(("DUE;VALUE=DATE:20261123", "RRULE:" + left, "STATUS:COMPLETED"),
+            (Line(done.Ics, "DUE"), Line(done.Ics, "RRULE"), Line(done.Ics, "STATUS")));
+        Assert.False(IsFlagged(done.Ics));
+    }
+
+    [Theory]
+    [InlineData("FREQ=WEEKLY", "20261127")]
+    [InlineData("FREQ=WEEKLY;UNTIL=20261115", "20261113")] // none left: it stays open on the last
+    public void RepairSkipsDatesAlreadyPastToo(string rule, string due)
+    {
+        string early = Task("DUE;VALUE=DATE:20261106", "RRULE:" + rule).Replace("STATUS:NEEDS-ACTION", "STATUS:COMPLETED", StringComparison.Ordinal);
+        Assert.True(IsFlagged(early));
+        string repaired = TaskEdits.RepairEarlyCompletion(early, s_roundOne);
+        Assert.Equal(("DUE;VALUE=DATE:" + due, "STATUS:NEEDS-ACTION"), (Line(repaired, "DUE"), Line(repaired, "STATUS")));
     }
 
     [Fact]

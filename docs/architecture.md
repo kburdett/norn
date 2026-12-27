@@ -172,11 +172,12 @@ At startup, a few seconds after a local change, on an interval (15 minutes by de
 
 ## Recurrence (must match Tasks.org)
 
-Completing a recurring task in Norn must leave exactly what Tasks.org would leave. The rules below come from capturing real behavior; the files are in `tests/corpus`, and golden tests replay them (`TaskRecurrence`).
+Completing a recurring task in Norn must leave exactly what Tasks.org would leave, except that an overdue one skips the dates already past. The rules below come from capturing real behavior; the files are in `tests/corpus`, and golden tests replay them (`TaskRecurrence`).
 
 - **Completing advances the task in place.** DTSTART and DUE move to the next occurrence, keeping their gap. STATUS stays NEEDS-ACTION, with no COMPLETED and no RECURRENCE-ID.
-- **COUNT goes down by one** each time. UNTIL never changes.
-- **The last occurrence completes the series:** STATUS:COMPLETED, with dates and RRULE left alone.
+- **An overdue task moves to its first date today or later.** Tasks.org moves one date at a time, so a daily task left for a week has to be ticked seven times. Norn does it in one, and leaves the same result: the skipped dates count towards COUNT, so "10 times" still ends on the same day. Repair does the same.
+- **COUNT goes down by one** for each date. UNTIL never changes.
+- **The last occurrence completes the series:** STATUS:COMPLETED, with dates and RRULE left alone. If the rest have passed too, it's completed on the last of them, or it would look like a series completed early.
 - **Subtasks reopen** when their recurring parent advances, in the same transaction.
 - **The due date is the anchor,** or the start date if there's none. Dates are counted in the task's own wall time, so they survive daylight saving. Seconds are kept as written; Tasks.org writes `:01` on timed dues.
 - **Repeats count from the due date only.** Norn used to offer counting from completion, marked with `X-NORN-REPEAT-FROM:COMPLETION`. No other app read that (Tasks.org has the setting, but never syncs it), so the next date depended on where a task was completed. The marker is ignored now, and left in place until the task stops repeating.
