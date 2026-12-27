@@ -144,10 +144,11 @@ public class ItemTimesTests
     [InlineData("America/Santiago", "20260905T000000", "20260906T000000", "20260907T000000")]
     public void ARepeatThatLandsOnASkippedTimeGoesOn(string zone, string first, string second, string third)
     {
-        string once = Complete(Task($"DTSTART;TZID={zone}:{first}", $"DUE;TZID={zone}:{first}", "RRULE:FREQ=DAILY;COUNT=5"));
+        DateTimeOffset early = new(2026, 3, 1, 12, 0, 0, TimeSpan.Zero); // so that nothing is overdue, and skipped
+        string once = Complete(Task($"DTSTART;TZID={zone}:{first}", $"DUE;TZID={zone}:{first}", "RRULE:FREQ=DAILY;COUNT=5"), early);
         Assert.Equal($"DUE;TZID={zone}:{second}", Line(once, "DUE"));
 
-        string twice = Complete(once);
+        string twice = Complete(once, early);
         Assert.Equal($"DUE;TZID={zone}:{third}", Line(twice, "DUE"));
         Assert.Equal($"DTSTART;TZID={zone}:{third}", Line(twice, "DTSTART"));
         Assert.Equal("RRULE:FREQ=DAILY;COUNT=3", Line(twice, "RRULE"));

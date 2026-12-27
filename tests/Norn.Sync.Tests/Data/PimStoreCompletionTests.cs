@@ -13,7 +13,8 @@ public sealed class PimStoreCompletionTests : PimStoreTestBase
     {
         Pull(
             Item("g", "STATUS:NEEDS-ACTION", "DUE;VALUE=DATE:20261130", "RRULE:FREQ=WEEKLY"),
-            Item("h", "STATUS:COMPLETED", "COMPLETED:20261127T195000Z", "PERCENT-COMPLETE:100", "RELATED-TO;RELTYPE=PARENT:g"),
+            Item("h", "STATUS:COMPLETED", "COMPLETED:20261127T195000Z", "PERCENT-COMPLETE:100", "RELATED-TO;RELTYPE=PARENT:g",
+                "CATEGORIES:Garden,Focus"),
             Item("h2", "STATUS:COMPLETED", "RELATED-TO;RELTYPE=PARENT:h"),
             Item("open", "STATUS:NEEDS-ACTION", "RELATED-TO;RELTYPE=PARENT:g"),
             Item("once", "STATUS:NEEDS-ACTION"),
@@ -31,6 +32,7 @@ public sealed class PimStoreCompletionTests : PimStoreTestBase
         Assert.Equal("2026-12-07", IcsItemParser.Parse(Get("g").RawIcs).Task!.Due!.Value);
         Assert.Equal("NEEDS-ACTION", Status("h"));
         Assert.Equal("NEEDS-ACTION", Status("h2"));
+        Assert.Equal(["Garden"], IcsItemParser.Parse(Get("h").RawIcs).Task!.Categories); // out of Focus, like its parent
         Assert.Equal("dirty", Get("h").LocalState);
         Assert.Equal("clean", Get("open").LocalState);
 

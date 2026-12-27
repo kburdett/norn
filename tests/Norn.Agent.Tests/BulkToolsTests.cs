@@ -6,7 +6,7 @@ using Norn.Data;
 
 namespace Norn.Agent.Tests;
 
-/// <summary>Huginn's confirmed tools: deleting, and changing several tasks at once, after asking.</summary>
+/// <summary>Huginn's tools for several tasks at once. Deleting asks first; the others don't.</summary>
 public sealed class BulkToolsTests : IAsyncLifetime
 {
     private static readonly DateTimeOffset s_later = HuginnSession.Now.AddMinutes(5);
@@ -27,13 +27,13 @@ public sealed class BulkToolsTests : IAsyncLifetime
     private bool Exists(string uid) => Store.FindItemsByUid(uid).Count > 0;
 
     [Fact]
-    public async Task OffersConfirmedToolsAndSaysTheyAsk()
+    public async Task OffersToolsForSeveralAndSaysDeletingAsks()
     {
         IList<McpClientTool> tools = await _session.Client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
         Assert.Subset(tools.Select(t => t.Name).ToHashSet(),
             new HashSet<string> { "create_tasks", "delete_tasks", "complete_tasks", "move_tasks", "update_tasks" });
         Assert.True(tools.Single(t => t.Name == "delete_tasks").ProtocolTool.Annotations?.DestructiveHint);
-        Assert.Contains("permission", _session.Client.ServerInstructions, StringComparison.Ordinal);
+        Assert.Contains("Deleting tasks needs the user's permission", _session.Client.ServerInstructions, StringComparison.Ordinal);
         Assert.DoesNotContain('\n', _session.Client.ServerInstructions!);
     }
 
@@ -46,7 +46,7 @@ public sealed class BulkToolsTests : IAsyncLifetime
         Assert.Equal("Test Agent", request.Client);
         Assert.Equal("Delete this task?", request.Title);
         Assert.Equal("Test Agent wants to delete this task here and on the server, with 1 subtask. You can undo it in Agent activity.", request.Message);
-        Assert.Equal(["“File taxes” · Personal · with 1 subtask"], request.Tasks);
+        Assert.Equal([new AgentConfirmationTask("File taxes", "Personal · with 1 subtask")], request.Tasks);
         Assert.Equal("Delete task", request.Action);
 
         Assert.Equal("Deleted “File taxes” (and 1 subtask)", result.GetProperty("done").GetString());
@@ -64,7 +64,8 @@ public sealed class BulkToolsTests : IAsyncLifetime
         AgentConfirmation request = Assert.Single(_confirmer.Requests);
         Assert.Equal("Delete 4 tasks?", request.Title);
         Assert.Equal("Delete 4 tasks", request.Action);
-        Assert.Equal(["“Buy milk” · Personal", "“Call Mom” · Personal", "“Return library books” · Personal", "“Ship the release” · Work"], request.Tasks);
+        Assert.Equal(["Buy milk · Personal", "Call Mom · Personal", "Return library books · Personal", "Ship the release · Work"],
+            request.Tasks.Select(t => $"{t.Title} · {t.Detail}"));
         Assert.Equal("Deleted 4 tasks: “Buy milk”, “Call Mom”, “Return library books” and “Ship the release”", result.GetProperty("done").GetString());
         Assert.Equal(4, result.GetProperty("count").GetInt32());
     }
@@ -255,7 +256,7 @@ public sealed class BulkToolsTests : IAsyncLifetime
     public async Task CompletesSeveral()
     {
         JsonElement result = await _session.ResultAsync("complete_tasks", """{"uids":["milk","review"]}""");
-        Assert.Equal("Complete 2 tasks?", _confirmer.Requests.Single().Title);
+        Assert.Empty(_confirmer.Requests);
         Assert.Equal("Completed 2 tasks: “Buy milk” and “Weekly review”", result.GetProperty("done").GetString());
         Assert.Equal("completed", (await GetAsync("milk")).GetProperty("status").GetString());
         Assert.Equal("2026-12-28", (await GetAsync("review")).GetProperty("due").GetString()); // repeating: moved on
@@ -278,9 +279,7 @@ public sealed class BulkToolsTests : IAsyncLifetime
     public async Task MovesSeveralWithSubtasks()
     {
         JsonElement result = await _session.ResultAsync("move_tasks", """{"uids":["taxes","receipts","milk"],"list":"Work"}""");
-        AgentConfirmation request = _confirmer.Requests.Single();
-        Assert.Equal("Move 2 tasks to “Work”?", request.Title);
-        Assert.Equal("Test Agent wants to move these tasks, with 1 subtask, to “Work”. You can undo it in Agent activity.", request.Message);
+        Assert.Empty(_confirmer.Requests);
         Assert.Equal("Moved 2 tasks: “File taxes” and “Buy milk” to Work (with 1 subtask)", result.GetProperty("done").GetString());
         Assert.All(["taxes", "receipts", "milk"], uid => Assert.Equal(_session.WorkId, Store.FindItemsByUid(uid).Single().CalendarId));
 
@@ -302,9 +301,7 @@ public sealed class BulkToolsTests : IAsyncLifetime
         JsonElement result = await _session.ResultAsync("update_tasks", """
             {"uids":["milk","mom"],"due":"2026-12-24","priority":"high","addCategories":["Weekend"],"removeCategories":["errand"]}
             """);
-        AgentConfirmation request = _confirmer.Requests.Single();
-        Assert.Equal("Change 2 tasks?", request.Title);
-        Assert.Contains("• Priority high\n• Add the category Weekend\n• Remove the category errand\n", request.Message, StringComparison.Ordinal);
+        Assert.Empty(_confirmer.Requests);
         Assert.Equal("Changed the due date, priority and categories of 2 tasks: “Buy milk” and “Call Mom”", result.GetProperty("done").GetString());
         Assert.Equal(2, result.GetProperty("tasks").GetArrayLength());
 
@@ -330,7 +327,7 @@ public sealed class BulkToolsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task WithoutAConfirmerThereAreNoConfirmedTools()
+    public async Task WithoutAConfirmerThereAreNoToolsForSeveral()
     {
         await using HuginnSession plain = await HuginnSession.StartAsync(writable: true);
         IList<McpClientTool> tools = await plain.Client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);

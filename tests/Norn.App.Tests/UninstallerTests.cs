@@ -42,7 +42,7 @@ public sealed class UninstallerTests : IDisposable
     private string In(string file) => Path.Combine(_folder, file);
 
     private void Run(bool deleteData, bool inUse = false) =>
-        Uninstaller.Run(() => _unregistered = true, deleteData, inUse, Database, () => _credentials);
+        Uninstaller.Run([() => _unregistered = true], deleteData, inUse, Database, () => _credentials);
 
     [Fact]
     public void KeepsTheDataUnlessAskedToDeleteIt()
@@ -95,11 +95,22 @@ public sealed class UninstallerTests : IDisposable
         Assert.Equal(3, _credentials.Saved.Count);
     }
 
+    /// <summary>A copy that was never opened has no notifications to unregister, and Windows throws.</summary>
+    [Fact]
+    public void WhatCantBeUnregisteredDoesntStopTheRest()
+    {
+        Uninstaller.Run([() => throw new FileNotFoundException(), () => _unregistered = true],
+            deleteData: true, inUse: false, Database, () => _credentials);
+        Assert.True(_unregistered);
+        Assert.False(Directory.Exists(_folder));
+        Assert.Equal([("another-program", "kim")], _credentials.Saved.Keys);
+    }
+
     [Fact]
     public void WithNoDatabaseThePasswordsArentOpened()
     {
         File.Delete(Database);
-        Uninstaller.Run(() => { }, deleteData: true, inUse: false, Database, () => throw new InvalidOperationException("opened"));
+        Uninstaller.Run([], deleteData: true, inUse: false, Database, () => throw new InvalidOperationException("opened"));
         Assert.False(Directory.Exists(_folder));
     }
 }

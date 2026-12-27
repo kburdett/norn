@@ -9,6 +9,8 @@ namespace Norn.Compat.Tests;
 
 public sealed class Baikal() : CompatTests(CompatServer.Baikal);
 
+public sealed class Nextcloud() : CompatTests(CompatServer.Nextcloud);
+
 public sealed class Radicale() : CompatTests(CompatServer.Radicale);
 
 public sealed class Stalwart() : CompatTests(CompatServer.Stalwart);
@@ -144,7 +146,7 @@ public abstract class CompatTests(CompatServer server) : IAsyncLifetime
         await PutAsync("daily", "Water plants", "DTSTART;VALUE=DATE:20261201", "DUE;VALUE=DATE:20261201", "RRULE:FREQ=DAILY;COUNT=5");
         NornDevice norn = await NewDeviceAsync();
 
-        norn.Store.CompleteTask(norn.Item("daily").Id, DateTimeOffset.Now);
+        norn.Store.CompleteTask(norn.Item("daily").Id, new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
         await norn.SyncCleanlyAsync();
 
         StoredTask task = Assert.Single((await NewDeviceAsync()).Tasks(_tasks));
@@ -234,6 +236,98 @@ public abstract class CompatTests(CompatServer server) : IAsyncLifetime
 
         Assert.Equal("Renamed", norn.List(_tasks).DisplayName);
         Assert.Equal(["A"], norn.Titles(added));
+    }
+
+    [Fact]
+    public async Task ListsMadeAndChangedInNornReachOtherApps()
+    {
+        NornDevice norn = await NewDeviceAsync();
+        string path = await norn.CreateListAsync("Smörgåsbord & more", "#1E88E5");
+        _lists.Add(path);
+        norn.Add(path, "a", "A");
+        await norn.SyncCleanlyAsync();
+
+        NornDevice second = await NewDeviceAsync();
+        StoredCalendar list = second.List(path);
+        Assert.Equal(("Smörgåsbord & more", true, false), (list.DisplayName, list.SupportsTasks, list.SupportsEvents));
+        Assert.StartsWith("#1E88E5", list.Color, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(["A"], second.Titles(path));
+
+        await norn.UpdateListAsync(path, "Renamed", "#43A047");
+        await second.SyncCleanlyAsync();
+        await norn.SyncCleanlyAsync(); // and it's what the server says, too
+        foreach (NornDevice device in new[] { norn, second })
+        {
+            Assert.Equal("Renamed", device.List(path).DisplayName);
+            Assert.StartsWith("#43A047", device.List(path).Color, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(["A"], device.Titles(path));
+        }
+    }
+
+    [Fact]
+    public async Task AListDeletedInNornIsGoneEverywhere()
+    {
+        string path = await NewListAsync("Going");
+        await _otherApp.PutAsync(PathOf("a", path), TestIcs.Todo("a", "A"));
+        NornDevice norn = await NewDeviceAsync(), second = await NewDeviceAsync();
+
+        await norn.DeleteListAsync(path, knownTasks: 1);
+        _lists.Remove(path);
+
+        Assert.False(await _otherApp.HasListAsync(path));
+        await second.SyncCleanlyAsync();
+        foreach (NornDevice device in new[] { norn, second })
+        {
+            Assert.DoesNotContain(device.Store.GetTaskLists(), l => l.Name == "Going");
+            Assert.Empty(device.Store.FindItemsByUid("a"));
+        }
+        await AssertNothingLeftToSyncAsync(norn);
+    }
+
+    /// <summary>A server may keep a deleted list for a while, and even take tasks for it (Nextcloud).</summary>
+    [Fact]
+    public async Task AChangeInAListDeletedElsewhereIsntLost()
+    {
+        string path = await NewListAsync("Going");
+        NornDevice norn = await NewDeviceAsync();
+        await _otherApp.DeleteAsync(path);
+        _lists.Remove(path);
+        norn.Add(path, "new", "New");
+
+        AccountSyncReport report = await norn.SyncAsync(allowErrors: true);
+        Assert.Contains("no longer on the server", report.Lists.Single(l => l.Name == "Going").Error, StringComparison.Ordinal);
+
+        norn.Store.MoveTask(norn.Item("new").Id, norn.List(_tasks).Id);
+        await norn.SyncCleanlyAsync();
+        Assert.DoesNotContain(norn.Store.GetTaskLists(), l => l.Name == "Going");
+        Assert.Contains("SUMMARY:New", await ServerTextAsync("new"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AListWithEventsIsNotDeleted()
+    {
+        string path = await _otherApp.CreateCalendarAsync($"{_home}both-{Guid.NewGuid():N}/", "Both");
+        _lists.Add(path);
+        await _otherApp.PutAsync(PathOf("event", path), """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            PRODID:-//Test//EN
+            BEGIN:VEVENT
+            UID:event
+            DTSTAMP:20261201T120000Z
+            DTSTART:20261210T120000Z
+            DTEND:20261210T130000Z
+            SUMMARY:Lunch
+            END:VEVENT
+            END:VCALENDAR
+
+            """.ReplaceLineEndings("\r\n"));
+        NornDevice norn = await NewDeviceAsync();
+
+        CalDavException ex = await Assert.ThrowsAsync<CalDavException>(() => norn.DeleteListAsync(path, knownTasks: 0));
+
+        Assert.Contains("also a calendar", ex.Message, StringComparison.Ordinal);
+        Assert.NotNull(await _otherApp.GetAsync(PathOf("event", path)));
     }
 
     [Fact]

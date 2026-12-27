@@ -147,6 +147,30 @@ public sealed class MainViewModelTests : AppTestBase
     }
 
     [Fact]
+    public Task FocusHasTheTasksPickedForItAndKeepsTheirDates()
+    {
+        AddTask(Work, "Water plants", "DUE;VALUE=DATE:20261220", "RRULE:FREQ=WEEKLY", "CATEGORIES:Garden");
+        AddTask(Inbox, "Buy milk");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Work.Id));
+            Assert.False(main.IsInFocus(Row(main, "Water plants")));
+            await main.SetFocusAsync(Row(main, "Water plants"), true);
+            Assert.Equal("Added “Water plants” to Focus", main.History[0].Description);
+
+            await main.ShowAsync(new TaskView.Smart(SmartList.Focus));
+            Assert.Equal(["Water plants"], Titles(main));
+            Assert.True(main.IsInFocus(Row(main, "Water plants")));
+            Assert.Equal(("2026-12-20", "Garden\nFocus"), (Stored("Water plants").Due, Stored("Water plants").Categories));
+
+            await main.SetFocusAsync(Row(main, "Water plants"), false);
+            await RefreshAsync(main);
+            Assert.Empty(Titles(main));
+            Assert.Equal("Garden", Stored("Water plants").Categories);
+        });
+    }
+
+    [Fact]
     public Task ATaskBecomesOverdueAsItsTimePasses()
     {
         AddTask(Inbox, "Call", "DUE:20261202T120130Z");
@@ -346,6 +370,121 @@ public sealed class MainViewModelTests : AppTestBase
             TaskRowViewModel row = Row(main, title);
             return (row.Subtasks, row.IsCollapsed, row.CollapseTip, row.HiddenCount);
         }
+    }
+
+    [Fact]
+    public Task EachViewRemembersItsSort()
+    {
+        long trip = AddTask(Inbox, "Trip", "DUE;VALUE=DATE:20261203", "CATEGORIES:Fun");
+        AddTask(Inbox, "Done", "RELATED-TO:Trip", "STATUS:COMPLETED", "PRIORITY:1");
+        AddTask(Inbox, "Pack", "RELATED-TO:Trip", "DUE;VALUE=DATE:20261202");
+        AddTask(Inbox, "Book", "RELATED-TO:Trip", "PRIORITY:1");
+        AddTask(Inbox, "Call", "DUE;VALUE=DATE:20261210", "PRIORITY:5", "CATEGORIES:Fun");
+        return WithMainAsync(async main =>
+        {
+            TaskView list = new TaskView.List(Inbox.Id), started = new TaskView.Smart(SmartList.Started), fun = new TaskView.Category("Fun");
+            await main.ShowAsync(list);
+            Assert.Equal((TaskSort.Priority, true), (main.Sort, main.CanSort));
+            Assert.Equal(["Call", "Trip", "Book", "Pack", "Done"], Titles(main));
+
+            main.OpenDetail(trip);
+            await main.SortAsync(TaskSort.DueDate);
+            Assert.Equal(["Trip", "Pack", "Book", "Done", "Call"], Titles(main));
+            Assert.Equal(trip, main.Detail?.ItemId);
+
+            // The others keep their own; one with date headings sorts within each.
+            await main.ShowAsync(fun);
+            Assert.Equal(["Call", "Trip"], Titles(main));
+            await main.SortAsync(TaskSort.DueDate);
+            Assert.Equal(["Trip", "Call"], Titles(main));
+            await main.ShowAsync(started);
+            Assert.Equal(TaskSort.Priority, main.Sort);
+            Assert.Equal(["Today", "Pack", "Tomorrow", "Trip", "Later", "Call", "No date", "Book"],
+                main.Tasks.Select(r => r is DateHeaderRow h ? h.Title : ((TaskRowViewModel)r).Title), StringComparer.Ordinal);
+
+            await main.ShowAsync(list);
+            Assert.Equal(TaskSort.DueDate, main.Sort);
+            await main.SortAsync(TaskSort.Priority);
+            Assert.Equal(["category:Fun"], Settings.SortedByDueDate);
+            await main.ShowAsync(new TaskView.Search("Call"));
+            Assert.False(main.CanSort); // by best match
+        });
+    }
+
+    [Fact]
+    public Task ThePanesSubtasksHaveTheirOwnSort()
+    {
+        long trip = AddTask(Inbox, "Trip");
+        AddTask(Inbox, "Done", "RELATED-TO:Trip", "STATUS:COMPLETED", "PRIORITY:1");
+        AddTask(Inbox, "Pack", "RELATED-TO:Trip", "DUE;VALUE=DATE:20261202");
+        AddTask(Inbox, "Book", "RELATED-TO:Trip", "PRIORITY:1");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Inbox.Id));
+            main.OpenDetail(trip);
+            Assert.True(main.CanSortSubtasks);
+            Assert.Equal(["Book", "Pack", "Done"], main.PaneSubtasks.Select(r => r.Title));
+            main.SortSubtasks(TaskSort.DueDate);
+            Assert.Equal(["Pack", "Book", "Done"], main.PaneSubtasks.Select(r => r.Title));
+            Assert.Equal(TaskSort.DueDate, main.SubtaskSort);
+            Assert.Equal(["Trip", "Book", "Pack", "Done"], Titles(main)); // the list has its own
+        });
+    }
+
+    [Fact]
+    public Task AllShowsEveryListsTasksWithTheirSubtasksUnderThem()
+    {
+        AddTrip();
+        StoredCalendar other = AddList("Other list");
+        AddTask(other, "Plan", "DUE;VALUE=DATE:20261201");
+        AddTask(other, "Tickets", "RELATED-TO:Trip"); // a UID names a parent in the same list only
+        AddTask(Inbox, "Done", "STATUS:COMPLETED");
+        AddTask(Inbox, "Left over", "RELATED-TO:Done");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.Smart(SmartList.All));
+            Assert.DoesNotContain(main.Tasks, r => r is DateHeaderRow);
+            Assert.Equal(
+                [("Plan", 0), ("Trip", 0), ("Pack", 1), ("Socks", 2), ("Left over", 0), ("Other", 0), ("Tickets", 0)],
+                main.Tasks.Cast<TaskRowViewModel>().Select(r => (r.Title, r.Depth)));
+            Assert.Equal(("Other list", "Done", ""), (Row(main, "Plan").ListName, Row(main, "Left over").ParentTitle, Row(main, "Pack").ParentTitle));
+
+            await main.SetCollapsedAsync(Row(main, "Trip"), true);
+            Assert.Equal(["Plan", "Trip", "Left over", "Other", "Tickets"], Titles(main));
+            Assert.Equal("7 open tasks in all lists", main.Subheading); // hidden ones still count
+        });
+    }
+
+    [Fact]
+    public Task ATaskCanBeMadeASubtaskAndTakenOut()
+    {
+        (long trip, long pack, _) = AddTrip();
+        AddTask(Inbox, "Done", "STATUS:COMPLETED");
+        AddTask(Work, "Elsewhere");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Inbox.Id));
+            IReadOnlyList<MainViewModel.ParentChoice> choices = main.ParentChoices(Row(main, "Other"));
+            Assert.Equal(["Pack (part of “Trip”)", "Socks (part of “Pack”)", "Trip"], choices.Select(c => c.Text));
+            Assert.Equal(["Pack"], MainViewModel.Matching(choices, " tri PACK").Select(c => c.Title));
+            Assert.Equal(["Other"], main.ParentChoices(Row(main, "Trip")).Select(c => c.Text)); // not what's under it
+            Assert.Equal(["Other"], main.ParentChoices(Row(main, "Pack")).Select(c => c.Text)); // nor the one it's under
+
+            await main.SetParentAsync(Row(main, "Other"), choices.Single(c => c.ItemId == trip));
+            await RefreshAsync(main);
+            Assert.Equal((1, "Trip"), (Row(main, "Other").Depth, main.ParentTitleOf(Row(main, "Other"))));
+            Assert.Equal("Undo: Put “Other” under “Trip”", main.UndoLabel);
+
+            main.OpenDetail(pack);
+            await main.SetParentAsync(Row(main, "Pack"), null, fromList: false);
+            await RefreshAsync(main);
+            Assert.Equal((0, 1, false), (Row(main, "Pack").Depth, Row(main, "Socks").Depth, main.HasPaneParent));
+            Assert.Equal("Undo: Took “Pack” out of “Trip”", main.UndoLabel);
+            await main.UndoAsync();
+            await main.UndoAsync();
+            await RefreshAsync(main);
+            Assert.Equal((1, 0), (Row(main, "Pack").Depth, Row(main, "Other").Depth));
+        });
     }
 
     [Fact]

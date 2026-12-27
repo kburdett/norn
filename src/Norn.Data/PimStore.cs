@@ -104,6 +104,9 @@ public sealed record StoredTask(
     /// </summary>
     public bool NeedsDoing => IsOpen || SeriesCompletedEarly;
 
+    /// <summary>The user picked it to do next (<see cref="Focus"/>).</summary>
+    public bool InFocus => Categories.Split('\n').Any(Focus.Is);
+
     /// <summary>When it's due, in local time (see <see cref="TaskMoment.Parse"/>).</summary>
     public TaskMoment? DueAt(TimeZoneInfo zone) => TaskMoment.Parse(Due, DueUtc, zone);
 
@@ -114,6 +117,12 @@ public sealed record StoredTask(
 /// <summary>A task list for the sidebar: its account, name and color.</summary>
 /// <param name="OpenTasks">How many of its tasks need doing (<see cref="StoredTask.NeedsDoing"/>).</param>
 public sealed record TaskListSummary(long Id, long AccountId, string AccountName, string Name, string? Color, bool IsReadOnly, int OpenTasks);
+
+/// <summary>What a list holds, as of its last sync.</summary>
+/// <param name="Tasks">Its tasks, done ones included.</param>
+/// <param name="Others">What Norn keeps but doesn't show, such as calendar events.</param>
+/// <param name="Unsent">Changes to its tasks that aren't on the server yet.</param>
+public sealed record ListContents(int Tasks, int Others, int Unsent);
 
 /// <summary>What <see cref="PimStore.ApplyPull"/> did.</summary>
 public sealed record PullApplied(int Added, int Updated, int Deleted, int SkippedLocalChanges, int ParseErrors);
@@ -232,8 +241,8 @@ public sealed partial class PimStore : IDisposable
         bool supportsTasks, bool supportsEvents, bool isReadOnly)
     {
         using (SqliteCommand command = Command("""
-            INSERT INTO collections (account_id, href, display_name, color, supports_vtodo, supports_vevent, read_only)
-            VALUES ($account, $href, $name, $color, $tasks, $events, $ro)
+            INSERT INTO collections (id, account_id, href, display_name, color, supports_vtodo, supports_vevent, read_only)
+            VALUES ((SELECT id + 1 FROM last_collection), $account, $href, $name, $color, $tasks, $events, $ro)
             ON CONFLICT (account_id, href) DO UPDATE SET
                 display_name = excluded.display_name,
                 color = excluded.color,
@@ -253,6 +262,19 @@ public sealed partial class PimStore : IDisposable
     {
         using SqliteCommand command = Command($"{CollectionColumns} WHERE account_id = $account AND href = $href", ("$account", accountId), ("$href", href));
         return ReadCollections(command).SingleOrDefault();
+    }
+
+    /// <summary>What's in a list, for deleting it (design: "Managing lists").</summary>
+    public ListContents GetListContents(long listId)
+    {
+        using SqliteCommand command = Command($"""
+            SELECT COALESCE(SUM({IsListed}), 0), COALESCE(SUM(i.component <> 'VTODO' AND i.parse_error IS NULL), 0),
+                   (SELECT COUNT(*) FROM outbox o JOIN items c ON c.id = o.item_id WHERE c.collection_id = $list)
+            FROM items i WHERE i.collection_id = $list
+            """, ("$list", listId));
+        using SqliteDataReader reader = command.ExecuteReader();
+        reader.Read();
+        return new ListContents(reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2));
     }
 
     private const string CollectionColumns = """
@@ -405,7 +427,7 @@ public sealed partial class PimStore : IDisposable
                     WHERE i.collection_id = c.id AND {IsListed} AND {NeedsDoing})
             FROM collections c JOIN accounts a ON a.id = c.account_id
             WHERE c.supports_vtodo = 1
-            ORDER BY a.display_name, COALESCE(c.display_name, c.href) COLLATE NOCASE
+            ORDER BY a.display_name, a.id, COALESCE(c.display_name, c.href) COLLATE NOCASE
             """);
         using SqliteDataReader reader = command.ExecuteReader();
         List<TaskListSummary> lists = new();

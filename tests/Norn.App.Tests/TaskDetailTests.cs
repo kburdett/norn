@@ -131,6 +131,42 @@ public sealed class TaskDetailTests : AppTestBase
         Assert.Equal(message == expected, point is not null);
     }
 
+    // ---- The start picker's quick choices ----
+
+    [Theory]
+    [InlineData("DUE:20261204T170000Z", "Due time", "Fri, Dec 4, 5:00 PM", "Thu, Dec 3, 5:00 PM")]
+    [InlineData(Due, "Due date", "Fri, Dec 4", "Thu, Dec 3")]
+    public Task TheStartCanFollowTheDueDate(string due, string label, string whenDue, string dayBefore) => WithPaneAsync([due], async (_, pane) =>
+    {
+        Assert.Equal(label, pane.StartAtDueLabel);
+        await pane.StartWhenDueAsync();
+        Assert.Equal(whenDue, pane.StartText.Replace('\u202F', ' '));
+        await pane.StartDayBeforeAsync();
+        Assert.Equal(dayBefore, pane.StartText.Replace('\u202F', ' '));
+        Assert.StartsWith("2026-12-03", Saved(pane).Start!.Value, StringComparison.Ordinal);
+        await pane.PickStartTimeAsync(TimeSpan.FromHours(9));
+        await pane.StartTodayAsync(); // keeps its time
+        Assert.Equal("Wed, Dec 2, 9:00 AM", pane.StartText.Replace('\u202F', ' '));
+    });
+
+    [Fact]
+    public Task WithoutADueDateOnlyTodayIsAChoice() => WithPaneAsync([], async (main, pane) =>
+    {
+        await pane.StartWhenDueAsync();
+        await pane.StartDayBeforeAsync();
+        Assert.Empty(main.History);
+        await pane.StartTodayAsync();
+        Assert.Equal("Wed, Dec 2", pane.StartText);
+    });
+
+    [Fact]
+    public Task AnOverdueTaskCantStartToday() => WithPaneAsync(["DUE;VALUE=DATE:20261130"], async (main, pane) =>
+    {
+        await pane.StartTodayAsync();
+        Assert.Equal(("None", "The start date can't be after the due date."), (pane.StartText, pane.Problem));
+        Assert.Empty(main.History);
+    });
+
     // ---- Title, notes, categories, priority ----
 
     [Fact]

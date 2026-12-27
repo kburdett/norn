@@ -41,7 +41,7 @@ public sealed class HuginnLoggingTests
     }
 
     [Fact]
-    public async Task LogsBadInputToConfirmedToolsAsRefusals()
+    public async Task LogsBadInputToToolsForSeveralAsRefusals()
     {
         CapturingLogger log = new();
         FakeConfirmer confirmer = new();

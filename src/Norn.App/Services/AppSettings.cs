@@ -54,6 +54,15 @@ public sealed class AppSettings
     /// <summary>Lists whose completed section is expanded (collapsed by default).</summary>
     public List<long> ExpandedCompletedLists { get; set; } = [];
 
+    /// <summary>Tasks completed more than this many days ago are deleted, also on the server; null (the default) for never.</summary>
+    public int? DeleteCompletedAfterDays { get; set; }
+
+    /// <summary>Tasks (by UID) that were deleted that way and brought back: they stay.</summary>
+    public List<string> KeptCompleted { get; set; } = [];
+
+    /// <summary>Views sorted by due date (by priority by default); see <c>MainViewModel.SortKey</c>.</summary>
+    public List<string> SortedByDueDate { get; set; } = [];
+
     /// <summary>
     /// Tasks whose subtasks are hidden in lists (shown by default), by UID: unlike an item's id, it's
     /// the same after an account is rebuilt from the server.

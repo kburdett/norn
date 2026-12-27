@@ -56,11 +56,11 @@ internal sealed class NornDevice : IAsyncDisposable
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     /// <summary>Syncs like the app does on its interval. Returns the reports of the lists that changed, or were asked to.</summary>
-    public async Task<AccountSyncReport> SyncAsync(SyncOptions? options = null)
+    public async Task<AccountSyncReport> SyncAsync(SyncOptions? options = null, bool allowErrors = false)
     {
         Requests.Clear();
         AccountSyncReport report = await CalDavAccounts.SyncAsync(_client, _writer, _account, options ?? new SyncOptions(), cancellationToken: Token);
-        Assert.All(report.Lists, l => Assert.Null(l.Error));
+        if (!allowErrors) Assert.All(report.Lists, l => Assert.Null(l.Error));
         return report;
     }
 
@@ -76,6 +76,19 @@ internal sealed class NornDevice : IAsyncDisposable
     public StoredCalendar List(string path) =>
         Store.GetCalendars(_account.Id).Single(
             c => c.Href.EndsWith("/" + path.TrimEnd('/')[(path.TrimEnd('/').LastIndexOf('/') + 1)..] + "/", StringComparison.Ordinal));
+
+    /// <returns>Its path.</returns>
+    public async Task<string> CreateListAsync(string name, string color)
+    {
+        long? id = await CalDavLists.CreateAsync(_client, _writer, _account, name, color, Token);
+        return Store.GetCalendars(_account.Id).Single(c => c.Id == id).Href;
+    }
+
+    public Task UpdateListAsync(string path, string name, string color) =>
+        CalDavLists.UpdateAsync(_client, _writer, List(path), name, color, Token);
+
+    public Task DeleteListAsync(string path, int knownTasks) =>
+        CalDavLists.DeleteAsync(_client, _writer, _account, List(path).Id, knownTasks, cancellationToken: Token);
 
     public IReadOnlyList<StoredTask> Tasks(string listPath) => Store.GetTasks(List(listPath).Id);
 

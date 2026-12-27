@@ -4,23 +4,23 @@
 
 **Norn is a native Windows app for your CalDAV tasks.** It keeps your to-do lists on your PC in sync with your own server, such as Nextcloud, and so with [Tasks.org](https://tasks.org) on your phone.
 
-![Norn showing tasks from three lists grouped by date, with one task's details open beside them](docs/images/tasks.png)
+![Norn showing tasks from three lists sorted by priority, with subtasks under their parent and one task's details open beside them](docs/images/tasks.png)
 
 ## What it's for
 
 Tasks.org is a great way to use CalDAV tasks on Android. Norn is meant to be its counterpart on Windows:
 
 - **Works offline.** Tasks live in a local database, and changes sync when you're connected.
-- **Careful with your data.** Norn never overwrites a change it hasn't seen, keeps what other apps wrote, and completes repeating tasks the way Tasks.org does.
-- **Everything you'd expect:** subtasks, repeats, reminders, priorities, categories, notes, search, undo and keyboard shortcuts.
+- **Careful with your data.** Norn never overwrites a change it hasn't seen, keeps what other apps wrote, and completes repeating tasks so that Tasks.org and other apps agree on what's next.
+- **Everything you'd expect:** lists, subtasks, repeats, reminders, priorities, categories, notes, search, undo and keyboard shortcuts.
 - **Yours.** No Norn account and no telemetry. Free and open source.
-- **Works with AI agents, if you want.** Turn it on, and agents that support MCP, such as Claude Code, can work with your tasks. They can break a project down into tasks and subtasks, and rework the plan later. Norn asks you before they delete anything, or add or change several tasks at once.
+- **Works with AI agents, if you want.** Turn it on, and agents that support MCP, such as Claude Code, can work with your tasks. They can break a project down into tasks and subtasks, and rework the plan later. Norn asks you before they delete anything, and lists every change they make, so you can undo it.
 
 Add a task by typing it the way you'd say it. Norn shows what it understood before you press Enter:
 
 ![Quick add, reading "Pick up seedlings sat 10am #Garden %Errands p3 !1h" as a date, category, priority, reminder and list](docs/images/quick-add.png)
 
-> **Status:** early, but usable every day. Norn is developed and used with Nextcloud, and [tested with Baïkal, Radicale and Stalwart](docs/compatibility.md). Other CalDAV servers should work but haven't been tested, and [reports are welcome](CONTRIBUTING.md#report-a-problem).
+> **Status:** early, but usable every day. Norn is used with Nextcloud every day, and [tested with it, Baïkal, Radicale and Stalwart](docs/compatibility.md). Other CalDAV servers should work but haven't been tested, and [reports are welcome](CONTRIBUTING.md#report-a-problem).
 
 ## Install
 

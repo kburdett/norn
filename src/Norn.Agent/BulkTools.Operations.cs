@@ -1,4 +1,3 @@
-using System.Globalization;
 using ModelContextProtocol;
 using Norn.Core.Ics;
 using Norn.Core.Tasks;
@@ -8,12 +7,12 @@ namespace Norn.Agent;
 
 internal sealed partial class BulkTools
 {
-    /// <summary>A task named in the call, with the items the change touches as they were when the user was asked.</summary>
+    /// <summary>A task named in the call, with the items the change touches, as they are before it.</summary>
     private sealed record Target(StoredItem Item, IReadOnlyList<ItemSnapshot> Snapshot);
 
     /// <summary>
-    /// What one confirmed tool does to the tasks named. It holds only the call's arguments, and looks
-    /// up the rest each time, since the user can take minutes to answer.
+    /// What one tool does to the tasks named. It holds only the call's arguments, and looks up the
+    /// rest each time, since the user can take minutes to answer.
     /// </summary>
     private abstract class Operation
     {
@@ -33,9 +32,6 @@ internal sealed partial class BulkTools
         /// <summary>Why this task can't be changed this way, beyond <see cref="PimStore.WhyAgentCannot"/>; null if it can.</summary>
         public virtual string? WhyNot(PimStore s, Target target) => null;
 
-        /// <summary>What to ask the user.</summary>
-        public abstract AgentConfirmation Ask(PimStore s, string client, IReadOnlyList<Target> targets);
-
         /// <summary>Makes the change.</summary>
         /// <returns>What was done, for the agent and the activity feed: "Deleted “Buy milk”".</returns>
         public abstract string Apply(PimStore s, IReadOnlyList<Target> targets, DateTimeOffset now);
@@ -47,15 +43,17 @@ internal sealed partial class BulkTools
 
         public override AgentUndo Undo => AgentUndo.RestoreDeleted;
 
-        public override AgentConfirmation Ask(PimStore s, string client, IReadOnlyList<Target> targets)
+        /// <summary>What to ask the user.</summary>
+        public static AgentConfirmation Question(string client, IReadOnlyList<Target> targets)
         {
             int subtasks = Subtasks(targets);
             string what = targets.Count == 1 ? "task" : $"{targets.Count} tasks";
             return new AgentConfirmation(client,
                 targets.Count == 1 ? "Delete this task?" : $"Delete {what}?",
-                $"{client} wants to delete {These(targets)} here and on the server"
+                $"{client} wants to delete {(targets.Count == 1 ? "this task" : "these tasks")} here and on the server"
                 + (subtasks == 0 ? "." : $", with {Count(subtasks, "subtask")}.") + " You can undo it in Agent activity.",
-                Lines(targets, withSubtasks: true),
+                [.. targets.Select(t => new AgentConfirmationTask(WriteTools.Titled(t.Item.RawIcs),
+                    t.Item.ListName + (t.Snapshot.Count > 1 ? $" · with {Count(t.Snapshot.Count - 1, "subtask")}" : "")))],
                 $"Delete {what}");
         }
 
@@ -78,13 +76,6 @@ internal sealed partial class BulkTools
                 ? $"{WriteTools.Quoted(target.Item.RawIcs)} is already {TaskTools.StatusName(task.Status)}; leave it out."
                 : null;
 
-        public override AgentConfirmation Ask(PimStore s, string client, IReadOnlyList<Target> targets) =>
-            new(client,
-                $"Complete {Count(targets.Count, "task")}?",
-                $"{client} wants to complete {These(targets)}. Repeating tasks move on to their next date. You can undo it in Agent activity.",
-                Lines(targets, withSubtasks: false),
-                $"Complete {Count(targets.Count, "task")}");
-
         public override string Apply(PimStore s, IReadOnlyList<Target> targets, DateTimeOffset now)
         {
             foreach (Target target in targets) s.CompleteTask(target.Item.Id, now);
@@ -103,18 +94,6 @@ internal sealed partial class BulkTools
         {
             long id = TaskTools.ResolveList(s, list);
             return s.GetTaskLists().First(l => l.Id == id);
-        }
-
-        public override AgentConfirmation Ask(PimStore s, string client, IReadOnlyList<Target> targets)
-        {
-            int subtasks = Subtasks(targets);
-            string listName = TargetList(s).Name;
-            return new AgentConfirmation(client,
-                $"Move {Count(targets.Count, "task")} to “{listName}”?",
-                $"{client} wants to move {These(targets)}"
-                + (subtasks == 0 ? "" : $", with {Count(subtasks, "subtask")},") + $" to “{listName}”. You can undo it in Agent activity.",
-                Lines(targets, withSubtasks: true),
-                $"Move {Count(targets.Count, "task")}");
         }
 
         public override string Apply(PimStore s, IReadOnlyList<Target> targets, DateTimeOffset now)
@@ -140,9 +119,6 @@ internal sealed partial class BulkTools
         private readonly string? _parentUid;
         private readonly string _zone;
 
-        /// <summary>The changes as the dialog lists them ("Due Thu, Dec 24, 2026"), apart from the parent's.</summary>
-        private readonly List<string> _changes = new();
-
         /// <summary>The fields changed, for the activity feed ("due date").</summary>
         private readonly List<string> _fields = new();
 
@@ -159,23 +135,15 @@ internal sealed partial class BulkTools
             _parentUid = parentUid;
             _zone = LocalTimes.IanaId(zone);
 
-            if (_setsDue) Add("due date", _due is null ? "Clear the due date" : $"Due {Moment(_due)}");
-            if (_setsStart) Add("start date", _start is null ? "Clear the start date" : $"Start {Moment(_start)}");
-            if (_setsPriority) Add("priority", $"Priority {TaskTools.PriorityName(_priority)}");
-            if (_add.Length > 0) _changes.Add($"Add the {(_add.Length == 1 ? "category" : "categories")} {string.Join(", ", _add)}");
-            if (_remove.Length > 0) _changes.Add($"Remove the {(_remove.Length == 1 ? "category" : "categories")} {string.Join(", ", _remove)}");
+            if (_setsDue) _fields.Add("due date");
+            if (_setsStart) _fields.Add("start date");
+            if (_setsPriority) _fields.Add("priority");
             if (SetsCategories) _fields.Add("categories");
             if (_parentUid is not null) _fields.Add("parent");
             if (_fields.Count == 0)
             {
                 throw new McpException("Nothing to change: pass at least one of parentUid, due, start, priority, "
                     + "addCategories or removeCategories.");
-            }
-
-            void Add(string field, string change)
-            {
-                _fields.Add(field);
-                _changes.Add(change);
             }
         }
 
@@ -199,21 +167,6 @@ internal sealed partial class BulkTools
             {
                 return e.Message;
             }
-        }
-
-        public override AgentConfirmation Ask(PimStore s, string client, IReadOnlyList<Target> targets)
-        {
-            List<string> changes = [.. _changes];
-            if (_parentUid is not null)
-            {
-                (string? parent, string where) = WriteTools.ResolveParent(s, targets[^1].Item, _parentUid);
-                changes.Insert(0, parent is null ? "Take out from under the parent task" : $"Move {where}");
-            }
-            return new AgentConfirmation(client,
-                $"Change {Count(targets.Count, "task")}?",
-                $"{client} wants to change {These(targets)}:\n• {string.Join("\n• ", changes)}\nYou can undo it in Agent activity.",
-                Lines(targets, withSubtasks: false),
-                $"Change {Count(targets.Count, "task")}");
         }
 
         public override string Apply(PimStore s, IReadOnlyList<Target> targets, DateTimeOffset now)
@@ -248,13 +201,6 @@ internal sealed partial class BulkTools
 
     private static int Subtasks(IReadOnlyList<Target> targets) => targets.Sum(t => t.Snapshot.Count - 1);
 
-    private static string These(IReadOnlyList<Target> targets) => targets.Count == 1 ? "this task" : "these tasks";
-
-    /// <summary>"“Buy milk” · Personal · with 2 subtasks", one per task, for the dialog.</summary>
-    private static List<string> Lines(IReadOnlyList<Target> targets, bool withSubtasks) =>
-        [.. targets.Select(t => $"{WriteTools.Quoted(t.Item.RawIcs)} · {t.Item.ListName}"
-            + (withSubtasks && t.Snapshot.Count > 1 ? $" · with {Count(t.Snapshot.Count - 1, "subtask")}" : ""))];
-
     /// <summary>"“Buy milk”", "2 tasks: “Buy milk” and “Call Mom”", "5 tasks: “A”, “B”, “C” and 2 more".</summary>
     private static string Names(List<string> names)
     {
@@ -266,11 +212,4 @@ internal sealed partial class BulkTools
     private static List<string> Titles(IReadOnlyList<Target> targets) => [.. targets.Select(t => WriteTools.Quoted(t.Item.RawIcs))];
 
     private static string Count(int n, string noun) => n == 1 ? $"1 {noun}" : $"{n} {noun}s";
-
-    /// <summary>"Thu, Dec 24, 2026" or "Thu, Dec 24, 2026, 3:00 PM", in the user's culture.</summary>
-    private static string Moment(TaskDate date)
-    {
-        string day = date.Day.ToString("ddd, MMM d, yyyy", CultureInfo.CurrentCulture);
-        return date.Time is { } time ? $"{day}, {time.ToString("t", CultureInfo.CurrentCulture)}" : day;
-    }
 }

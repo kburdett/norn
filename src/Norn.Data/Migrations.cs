@@ -213,6 +213,18 @@ internal static class Migrations
         // 9: no new columns. Migrator re-parses the tasks whose dates it couldn't fully read before:
         // due dates given as a DURATION, and times in a zone only the item defines.
         "",
+
+        // 10: the highest ID a list has had. SQLite would give it to the next new list once that one
+        // is gone, and undo, agent activity and settings would take the new list for the old one.
+        """
+        CREATE TABLE IF NOT EXISTS last_collection (id INTEGER NOT NULL);
+        INSERT INTO last_collection (id)
+            SELECT MAX(COALESCE((SELECT MAX(id) FROM collections), 0),
+                       COALESCE((SELECT MAX(MAX(COALESCE(calendar_before, 0), calendar_after)) FROM agent_activity_items), 0))
+            WHERE NOT EXISTS (SELECT 1 FROM last_collection);
+        CREATE TRIGGER IF NOT EXISTS collections_last AFTER INSERT ON collections
+            BEGIN UPDATE last_collection SET id = MAX(id, NEW.id); END;
+        """,
     ];
 
     /// <summary>The migration that added <c>tasks.completed_early</c>, which needs existing rows re-parsed.</summary>

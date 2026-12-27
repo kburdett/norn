@@ -59,6 +59,14 @@ public sealed class QuickAddTests : AppTestBase
     });
 
     [Fact]
+    public Task InFocusATaskGoesInFocus() => WithMainAsync(async main =>
+    {
+        Assert.Equal("Focus", (await AddAsync(main, new TaskView.Smart(SmartList.Focus), "Buy milk", "Buy milk")).Categories);
+        await RefreshAsync(main);
+        Assert.Equal(["Buy milk"], Titles(main));
+    });
+
+    [Fact]
     public Task InACategoryATaskGetsIt() => WithMainAsync(async main =>
     {
         TaskView errands = new TaskView.Category("Errands");
@@ -175,6 +183,26 @@ public sealed class QuickAddTests : AppTestBase
             Assert.Equal(["Book hotel #Inbox"], main.PaneSubtasks.Select(r => r.Title));
             await RefreshAsync(main);
             Assert.Equal(1, Row(main, "Book hotel #Inbox").Depth);
+        });
+    }
+
+    [Fact]
+    public Task ASubtaskTakesQuickAddsSyntax()
+    {
+        long parent = AddTask(Work, "Trip");
+        return WithMainAsync(async main =>
+        {
+            await main.ShowAsync(new TaskView.List(Work.Id));
+            main.OpenDetail(parent);
+            main.SubtaskText = "Water plants fri 5pm every week {today} %Home p4 !30m";
+            Assert.Contains("%Home", main.SubtaskPreview, StringComparison.Ordinal);
+            await main.AddSubtaskAsync();
+            StoredTask added = Stored("Water plants");
+            Assert.Equal(("Trip", "Home", 1), (added.ParentUid, added.Categories, added.Priority));
+            Assert.StartsWith("2026-12-04T17:00", added.Due, StringComparison.Ordinal);
+            Assert.StartsWith("2026-12-02", added.Start, StringComparison.Ordinal);
+            Assert.Contains("FREQ=WEEKLY", added.RecurrenceRule, StringComparison.Ordinal);
+            Assert.Single(Store.GetTaskDetail(added.ItemId)!.Task!.Alarms);
         });
     }
 }

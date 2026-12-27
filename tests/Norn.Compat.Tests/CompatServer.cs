@@ -28,6 +28,8 @@ public sealed record CompatServer(string Name, Uri Url, string UserName, string 
         UsesDigest = true,
     };
 
+    public static CompatServer Nextcloud { get; } = new("Nextcloud", new Uri("http://127.0.0.1:8184"), "norn", "http://sabre.io/ns/sync/99999");
+
     public static CompatServer Radicale { get; } = new("Radicale", new Uri("http://127.0.0.1:8182"), "norn",
         "http://radicale.org/ns/sync/" + new string('0', 64))
     {

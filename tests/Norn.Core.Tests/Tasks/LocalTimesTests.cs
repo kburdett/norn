@@ -37,7 +37,8 @@ public class LocalTimesTests
 
     [Fact]
     public void ATaskDueLateInAWeekIsUpcomingAcrossAClockChange() =>
-        Assert.True(SmartLists.Includes(SmartList.Upcoming, true, Moment("2026-11-07T23:30:00", "2026-11-08T04:30:00Z"), null, NewYork("2026-10-31T12:00")));
+        Assert.True(SmartLists.Includes(
+            SmartList.Upcoming, true, false, Moment("2026-11-07T23:30:00", "2026-11-08T04:30:00Z"), null, NewYork("2026-10-31T12:00")));
 
     [Fact]
     public void AUtcTimeWithoutItsInstantIsTheSameForListsAndReminders()

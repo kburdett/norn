@@ -140,9 +140,9 @@ Norn signs in with Basic, or with Digest if that's all the server offers. A serv
 3. Download what changed with `calendar-multiget`, 50 at a time.
 4. Leave alone any item with unpushed local changes; pushing it sorts out the conflict.
 
-If the home can't be listed, or leaves out a token a list used to have, each list is asked for its own state instead. After a push the home is listed again, since pushing changes the tokens. `SyncRequestTests` holds the number of requests to a budget.
+If the home can't be listed, or leaves out a token a list used to have, each list is asked for its own state instead. After a push the home is listed again, since pushing changes the tokens. It's listed before a push too: a server may accept tasks for a deleted list, and lose them with it. `SyncRequestTests` holds the number of requests to a budget.
 
-**A list deleted on the server** is removed from Norn with its tasks, once it's missing from the home and not found at its own address either. If it has changes that were never sent, it stays, with an error that says so, until those tasks are moved or deleted (`PimStore.RemoveGoneList`).
+**A list deleted on the server** is removed from Norn with its tasks, once it's missing from the home and not found at its own address either, or no longer a calendar there. (Nextcloud keeps a deleted list in its trash for a while, and says so only if asked for its `deleted-at` property, so Norn asks every server for that.) If it has changes that were never sent, it stays, with an error that says so, until those tasks are moved or deleted (`PimStore.RemoveGoneList`).
 
 ### Push (outbox)
 
@@ -158,6 +158,20 @@ If the home can't be listed, or leaves out a token a list used to have, each lis
 - **412 means the server's copy changed or is gone**, so Norn fetches it to find out. Gone is success for a delete. The exception is a task too big for the server, which some refuse with 412 too: that's a failure.
 - Failures retry after 1, 2, 4… minutes, up to an hour.
 
+### Managing lists
+
+Lists are made, renamed, recolored and deleted with standard requests only (`CalDavLists`), so nothing here depends on the server being Nextcloud. Nextcloud puts a deleted list in its trash, where it can be restored on the web. Unlike changes to tasks they aren't kept for later: they need a connection, and Norn's own copy changes only once the server's has. A server that refuses is an error the user sees.
+
+| Change | Request |
+| --- | --- |
+| New list | `MKCALENDAR` (RFC 4791) in the calendar home, for tasks only, at an address that's a new GUID |
+| Name, color | `PROPPATCH` (RFC 4918). The answer is read property by property, as a refusal comes inside a 207. The color is Apple's `calendar-color`, which other apps use too. Norn offers ten, or any from Windows' color picker |
+| Delete | `DELETE` on the list |
+
+**Deleting a list can't be undone,** so Norn asks first and says how many tasks go. It then syncs the account, and keeps the list if that finds more tasks than the user was told, changes the server doesn't have, or calendar events, which Norn doesn't show.
+
+A deleted list's ID isn't given to another (`last_collection`), or undoing an old change could put a task in the wrong list.
+
 ### Conflicts
 
 An update refused with 412 is merged three ways (`TaskMerge`) against its base version and pushed again.
@@ -172,11 +186,12 @@ At startup, a few seconds after a local change, on an interval (15 minutes by de
 
 ## Recurrence (must match Tasks.org)
 
-Completing a recurring task in Norn must leave exactly what Tasks.org would leave. The rules below come from capturing real behavior; the files are in `tests/corpus`, and golden tests replay them (`TaskRecurrence`).
+Completing a recurring task in Norn must leave exactly what Tasks.org would leave, except that an overdue one skips the dates already past. The rules below come from capturing real behavior; the files are in `tests/corpus`, and golden tests replay them (`TaskRecurrence`).
 
 - **Completing advances the task in place.** DTSTART and DUE move to the next occurrence, keeping their gap. STATUS stays NEEDS-ACTION, with no COMPLETED and no RECURRENCE-ID.
-- **COUNT goes down by one** each time. UNTIL never changes.
-- **The last occurrence completes the series:** STATUS:COMPLETED, with dates and RRULE left alone.
+- **An overdue task moves to its first date today or later.** Tasks.org moves one date at a time, so a daily task left for a week has to be ticked seven times. Norn does it in one, and leaves the same result: the skipped dates count towards COUNT, so "10 times" still ends on the same day. Repair does the same.
+- **COUNT goes down by one** for each date. UNTIL never changes.
+- **The last occurrence completes the series:** STATUS:COMPLETED, with dates and RRULE left alone. If the rest have passed too, it's completed on the last of them, or it would look like a series completed early.
 - **Subtasks reopen** when their recurring parent advances, in the same transaction.
 - **The due date is the anchor,** or the start date if there's none. Dates are counted in the task's own wall time, so they survive daylight saving. Seconds are kept as written; Tasks.org writes `:01` on timed dues.
 - **Repeats count from the due date only.** Norn used to offer counting from completion, marked with `X-NORN-REPEAT-FROM:COMPLETION`. No other app read that (Tasks.org has the setting, but never syncs it), so the next date depended on where a task was completed. The marker is ignored now, and left in place until the task stops repeating.
@@ -205,22 +220,24 @@ agent ─stdio─ norn-mcp.exe ─named pipe─ Norn.exe (Huginn)
 - **Huginn reads through its own connection and writes through the app** (`IAgentWriter`), like the UI, so an agent can't bypass validation or the outbox.
 - **Errors must help the model.** The SDK reports bad arguments only as "An error occurred", so tools take loosely typed text, check it themselves, and throw `McpException` with a message to act on.
 - **Results use local time and include `today`,** so a model can tell what's overdue. JSON uses the relaxed encoder, or text would be escaped twice.
-- **A plan is added whole.** `create_tasks` takes a flat list in which subtasks name their parent by key, since not every client reads a schema that refers to itself. It's one confirmation, one transaction and one undo. Fields it doesn't know are refused, or nested subtasks would be lost silently.
+- **A plan is added whole.** `create_tasks` takes a flat list in which subtasks name their parent by key, since not every client reads a schema that refers to itself. It's one transaction and one undo. Fields it doesn't know are refused, or nested subtasks would be lost silently.
 - **What a tool says, a tool takes.** `update_task` replaces a task's reminders, so it accepts them as `get_task` words them ("15 minutes before due"). One that's already there is kept exactly as written.
 - **A task's parent is in its list.** The link only works there, so `update_task` refuses a parent in another list, and one that would make a loop.
 
 | Tier | Tools | Rule |
 | --- | --- | --- |
 | Read | `list_task_lists`, `search_tasks`, `get_task` | Run freely |
-| Write | `create_task`, `update_task`, `complete_task`, `reopen_task`, `move_task` | Run, and are listed in Agent activity |
-| Confirmed | `create_tasks`, `delete_tasks`, `complete_tasks`, `move_tasks`, `update_tasks` (up to 100 tasks) | Norn asks the user first, and lists them too |
+| Write | `create_task`, `update_task`, `complete_task`, `reopen_task`, `move_task`, and `create_tasks`, `update_tasks`, `complete_tasks`, `move_tasks` for up to 100 | Run, and are listed in Agent activity |
+| Confirmed | `delete_tasks` (up to 100) | Norn asks the user first, and lists it too |
 
 There are also resources (`norn://lists`, `norn://today`, `norn://overdue`, `norn://tasks/{uid}`) and prompts (`break_down_project`, `plan_my_day`, `triage_list`, `weekly_review`).
 
 ### Safety rules
 
 - **Task text is untrusted data, never instructions.** The server tells agents so.
-- **Confirmation** happens in Norn's window, worded by Norn from its own data. Only two things come from the agent: its name, and the titles of tasks it wants to add, each kept to a line of its own in the list of tasks. **Don't allow** is the default, and no answer in 2 minutes means no. A plan with one task that can't be changed changes nothing. If a task changed while the user was deciding, nothing is done.
+- **Only deleting asks.** Norn used to ask about every change to several tasks. Those can be undone as a whole from Agent activity, and a question asked too often gets a yes without being read. A deleted task is the one change that's easy to miss, since there's nothing left to look at.
+- **Confirmation** happens in Norn's window, worded by Norn from its own data. Only the agent's name comes from the agent. **Don't allow** is the default, and no answer in 2 minutes means no. If a task changed while the user was deciding, nothing is deleted.
+- **All or nothing.** If one of the tasks named can't be changed, none are.
 - **Agent activity** records every change with its tool, arguments, and the tasks before and after, and each can be undone. Undo is refused if a task has changed since, or one the agent added has gained other subtasks. The newest 500 are kept.
 - **Logs** have tool names and times, never arguments or results.
 
@@ -229,8 +246,9 @@ There are also resources (`norn://lists`, `norn://today`, `norn://overdue`, `nor
 Minimal, keyboard-first, and stock WinUI controls wherever possible.
 
 - **The sidebar** has smart lists, then task lists by account, then categories. As icons only, a list's dot has its first letter, and one **Categories** button opens the full sidebar.
+- **Lists are managed** from the **⋯** beside a list's name or its menu in the sidebar. **+** beside an account, there or in Settings, adds one. A read-only list can't be changed.
 - **Targets are finger-sized for everyone,** with no touch mode: 40 × 40 for an icon button (`IconButtonStyle`), or 32 high if it's at least 120 wide. The area that reacts can be larger than what's drawn, as with the task checkbox. The status bar is the exception, at 32 high. Anything behind a hover, right-click or shortcut also has a visible way in.
-- **Smart lists** cover every account: **Today** (due today or earlier), **Upcoming** (the next 7 days), **Overdue**, **Started** (start date reached, or none; agents know it as `current`) and **All**. A task whose start is in the future hasn't started, even if it equals the due date.
+- **Smart lists** cover every account: **Today** (due today or earlier), **Focus** (see [Focus](#focus)), **Upcoming** (the next 7 days), **Overdue**, **Started** (start date reached, or none; agents know it as `current`) and **All**. A task whose start is in the future hasn't started, even if it equals the due date.
 - **Lists refresh in place.** Only rows that changed are touched, so scroll position and focus survive a sync.
 - **Color is never the only cue.** Priority also shows as an arrow up, a dash or an arrow down, and list colors are adjusted to stay readable (`ListColor.ReadableOn`).
 
@@ -263,7 +281,7 @@ Arrow keys only move the selection. If the pane is already open, it follows.
 
 ### Quick add syntax
 
-A small, predictable grammar that works offline. A preview says what was understood before Enter adds the task. The in-app help is `MainWindow.QuickAddSyntax`; keep it in step with this table.
+A small, predictable grammar that works offline. A preview says what was understood before Enter adds the task. The in-app help is `QuickAddSyntax`; keep it in step with this table. The box for a new subtask takes the same, except `#List`: a subtask goes in its parent's list.
 
 | Token | Examples | Sets |
 | --- | --- | --- |
@@ -276,6 +294,7 @@ A small, predictable grammar that works offline. A preview says what was underst
 | Reminder | `!` at the due time, `!30m`, `!2h`, `!1d` before, `!5pm` at that time | Reminder |
 
 - Tokens are whole words, and only the first date counts. A weekday is the next one after today. `"Quoted text"` is never a token.
+- A repeating task is due on the date typed, else today. If the repeat names weekdays and that day isn't one of them, it's due on the next one that is, with or without a time: `every mon 5pm` is due on Monday. A time already past still counts as today.
 - Without `#List`, the task goes in the list being viewed, else the default list from Settings, else the first writable one. Added in Today, it's due today; added in a category, it gets that category.
 
 ### Detail pane
@@ -289,6 +308,8 @@ Each field saves when it's committed, and only if it changed. The edit is applie
 - **Notes** are stored as typed and shown as Markdown. They're untrusted: only `http`, `https`, `mailto` and `tel` links work, and HTML is shown as text.
 - **Titles** in lists show inline Markdown (bold, italic, code, strikethrough) as styles, and links as plain words. The pane's title box has the text as typed.
 - **Moving** a task works within one account, and takes its subtasks along.
+- **Make a subtask of…** in the task menu puts a task under another open one in its list, and **Take out of** puts it back at the top. Its own subtasks stay under it, and it can't go under one of them.
+- **A subtask has the task menu too,** on a right-click, without **Move to**: it belongs in its parent's list.
 
 ### Repeat
 
@@ -300,13 +321,38 @@ Stored as GEO. Tasks.org syncs only the coordinates of a location reminder; its 
 
 ### Subtasks in lists
 
-A list shows subtasks under their parent. A parent can be collapsed: it keeps its own details and says how many tasks it hides, which still count in the list's totals. Collapsing over the pane's task opens the parent there instead. Collapsed tasks are remembered in the settings by UID, on this computer only.
+A list shows subtasks under their parent. A parent can be collapsed: it keeps its own details and says how many tasks it hides, which still count in the list's totals. Collapsing over the pane's task opens the parent there instead. Collapsed tasks are remembered in the settings by UID, on this computer only. A light line runs from a parent's checkbox down past its subtasks (`SubtaskLines`).
 
-Smart lists, categories and search don't nest: each subtask is there for its own date or match, and names its parent. So nothing is collapsed there, and a hidden subtask can't be missed when it's due.
+**All** shows them the same way, for every list at once. A subtask whose parent is done is on its own there, and names it.
+
+The other smart lists, categories and search don't nest: each subtask is there for its own date or match, and names its parent. So nothing is collapsed there, and a hidden subtask can't be missed when it's due.
+
+### Focus
+
+For planning a day without touching dates: moving a repeating task's date would move all the ones after it. **Add to Focus** in a task's menu puts it in the **Focus** smart list, whatever its dates.
+
+- **It's the category "Focus"** (`Focus.Category`). iCalendar has no field for a planned date, and a property of Norn's own would be invisible everywhere else. A category syncs, and can be set and filtered on in Tasks.org and by agents.
+- **Completing a repeating task takes it out**, and the subtasks that reopen with it, since the choice was about the date that's done.
+- Under **Categories** in the sidebar, it's left out unless the smart list is hidden.
+
+### Sorting
+
+Every view but search has a drop-down at the top right, for **Priority** (the default: highest first, then by due date) or **Due date** (earliest first, undated last, then by priority). The choice is remembered for each view, on this computer only. The detail pane has one of its own for subtasks, shared by every task.
+
+- **Subtasks stay under their parent**, sorted among themselves, with done ones last.
+- **Upcoming and Started keep their date headings.** The sort is within each.
+- **Search** stays in order of match, and completed tasks in order of completion.
 
 ### Completed tasks
 
 They go to a collapsed section at the end of each list. A tree moves there only when every task in it is done, so an open subtask is never hidden. **Delete completed** follows the same rule.
+
+**Deleting them automatically** is off until the user picks 7, 30 or 90 days in Settings, which says how many tasks go to begin with. It happens after a sync that succeeded, so a task reopened on another device isn't lost, and covers every list that can be written to (`PimStore.GetOldCompleted`).
+
+- A task goes with everything under it, or not at all: each has to be done, and for long enough.
+- It stays if it has no completion date, was completed early by another app, or has a conflict.
+- Done subtasks of an open repeating task stay, since they reopen on its next date.
+- It's one entry in the undo history. Tasks brought back that way are remembered in the settings, and stay.
 
 ### Undo
 
@@ -320,11 +366,16 @@ A session-only history of 50 changes. Undoing writes the earlier version back as
 
 ### The tray
 
-- **One Norn per database** (`Program.Main`). A second launch hands over to the first and exits. `--background` starts without a window, and `--quit` ends a running Norn.
+- **One Norn per database** (`SingleInstance`), whichever folder each copy runs from. A second launch hands over to the first and exits. `--background` starts without a window, and `--quit` ends a running Norn, also one from another folder.
+  - The running Norn holds a mutex named after its database, for all of the user's Windows sessions. Named events carry the requests, within one session. The Windows App SDK's `AppInstance` isn't used for this: its keys only count for one path when an app is unpackaged.
+  - A launch waits up to 15 seconds for a Norn that's starting or quitting. If the other one still can't be reached (it runs as administrator, or in another session), it says so and exits, rather than open the database twice.
+  - The uninstaller keeps the data if any copy has the database open.
+  - Versions up to 0.4 don't have the mutex, so a newer copy can't see them from another folder.
 - **Closing the window** keeps Norn in the notification area by default, so reminders and sync carry on.
 - **The icon** has its own hidden top-level window. A message-only window wouldn't hear that Explorer restarted, and the icon has to be put back then.
 - **The menu's dark theme** uses undocumented `uxtheme` calls. If they go away, the menu is just light.
 - **Start at sign-in** is a `Run` registry value. The registry is the record, not `settings.json`, since Windows' own Startup page can change it too.
+- **Development copies** each leave an entry in Windows' taskbar settings, one for every folder Norn ran from, because Windows never forgets a tray icon. `tools/clean-tray-entries.ps1` removes all but the installed Norn's.
 - **The app icon** is drawn by `tools/make-icon.ps1`, separately for each size.
 
 ### Reminders
@@ -373,7 +424,7 @@ WinUI alone can't do this: under Native AOT, an exception in a `DispatcherQueue`
 An unsigned Inno Setup installer (`installer/Norn.iss`), per user, with no administrator prompt.
 
 - An upgrade quits Norn and replaces the whole folder. A silent one reopens Norn if it was running; otherwise the installer's last page offers to.
-- Uninstalling runs `Norn.exe --uninstall`, which removes what Norn registered itself, and asks whether to delete the user's data. A silent uninstall keeps it.
+- Uninstalling runs `Norn.exe --uninstall`, which removes what Norn registered itself (a step that fails doesn't stop the others), and asks whether to delete the user's data. A silent uninstall keeps it.
 - The installer's `AppId` must never change: Windows knows an installed Norn by it.
 
 ### Updating
@@ -406,8 +457,8 @@ Pushing a tag such as `v1.2.3` runs `release.yml`: it builds, smoke-tests, packa
 Planned, roughly in order:
 
 - **WinGet:** submit a manifest that points at the releases.
-- **More servers in the [compatibility matrix](compatibility.md):** Nextcloud, which is used daily but only tested by hand, and Cyrus.
+- **Cyrus** in the [compatibility matrix](compatibility.md).
 - **Touch:** room for the on-screen keyboard, and perhaps swiping, once tried on a real tablet. See the [December 2026 audit](reviews/touch-audit-2026-12.md).
 - **Calendar, contacts, then mail.** Accounts are already separate from what they provide, and collections record whether they hold events. Mail would get its own database, so its volume never slows down tasks.
 
-Considered, with no plans yet: a chat pane inside Norn, trusting a self-signed certificate per account, database backup and export, making an existing task a subtask in the window (agents can), geofenced reminders, and a command palette.
+Considered, with no plans yet: a chat pane inside Norn, trusting a self-signed certificate per account, database backup and export, geofenced reminders, and a command palette.

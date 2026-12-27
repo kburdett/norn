@@ -7,6 +7,7 @@ public sealed class TestedVersionsTests
 {
     [Theory]
     [InlineData("Ba\u00efkal", "baikal/Dockerfile", @"BAIKAL_VERSION=([\d.]+)")]
+    [InlineData("Nextcloud", "nextcloud/Dockerfile", @"nextcloud:([\d.]+)-apache")]
     [InlineData("Radicale", "compose.yaml", @"kozea/radicale:([\d.]+)")]
     [InlineData("Stalwart", "stalwart/Dockerfile", @"stalwartlabs/stalwart:v([\d.]+)")]
     public async Task TheDocNamesTheTestedVersion(string server, string file, string pattern)

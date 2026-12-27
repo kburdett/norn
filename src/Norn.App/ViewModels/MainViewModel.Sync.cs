@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Norn.App.Services;
+using Norn.Data;
 using Norn.Sync;
 
 namespace Norn.App.ViewModels;
@@ -23,9 +24,50 @@ public sealed partial class MainViewModel
         // 15 minutes. Startup and manual syncs may also have found new or renamed lists.
         bool manual = run.Trigger == SyncTrigger.Manual;
         bool reload = manual || run.Trigger == SyncTrigger.Startup || run.Result is not { Changes: 0 };
-        if (!reload) return;
+        if (reload)
+        {
+            await LoadAsync();
+            if (_detached) return;
+            RefreshDetail();
+        }
+        // After a sync, so that a task reopened on another device isn't deleted.
+        if (run.Succeeded) await DeleteOldCompletedAsync();
+    }
+
+    /// <summary>Deletes tasks completed long enough ago, if the user has turned that on (design: "Completed tasks").</summary>
+    private async Task DeleteOldCompletedAsync()
+    {
+        if (_settings.DeleteCompletedAfterDays is not { } days || days <= 0) return;
+        IReadOnlyList<ItemSnapshot> deleted;
+        try
+        {
+            deleted = await Accounts.DeleteOldCompletedAsync(days, _settings.KeptCompleted.ToList());
+        }
+        catch (Exception ex) when (IsEditFailure(ex))
+        {
+            LogEditFailure(0, ex); // the next sync tries again
+            return;
+        }
+        if (_detached || deleted.Count == 0) return;
+        _scheduler.Request(SyncTrigger.LocalChange);
         await LoadAsync();
-        if (!_detached) RefreshDetail();
+        if (_detached) return;
+        if (Detail is { } pane && deleted.Any(d => d.ItemId == pane.ItemId)) Detail = null;
+        Record($"Deleted {Phrases.Count(deleted.Count, "task")} completed over {days} days ago", null, async () =>
+        {
+            // First, so that a sync finishing meanwhile doesn't delete them again.
+            KeepCompleted(deleted.Select(d => d.Uid).OfType<string>());
+            await Accounts.RestoreDeletedAsync(deleted);
+        });
+    }
+
+    /// <summary>Tasks that were brought back aren't deleted on their own again. Those that are gone are forgotten.</summary>
+    private void KeepCompleted(IEnumerable<string> uids)
+    {
+        HashSet<string> known = _shown.Tasks.Select(t => t.Uid).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        _settings.KeptCompleted.RemoveAll(u => !known.Contains(u));
+        _settings.KeptCompleted.AddRange(uids.Except(_settings.KeptCompleted, StringComparer.Ordinal).ToList());
+        _settings.Save();
     }
 
     // ---- Status bar ----

@@ -107,10 +107,11 @@ public static class CalDavPuller
             CalDavChanges changes = await CalDavCalendarSync.SyncCollectionAsync(
                 client, calendarUrl, calendar.SyncToken, cancellationToken).ConfigureAwait(false);
 
-            // "Nothing since your token", though the list's token isn't that one: the server is
+            // "Nothing since your token", though the list's token isn't that one: the server may be
             // behind Norn, having been restored from a backup. SabreDAV and Stalwart say so until
-            // they've caught up, and what happened meanwhile would be missed. List everything.
-            if (changes is { IsFullSync: false, Changed.Count: 0, Deleted.Count: 0 } && changes.SyncToken == calendar.SyncToken)
+            // they've caught up, with Norn's token or (Nextcloud) their own, and what happened
+            // meanwhile would be missed. List everything.
+            if (changes is { IsFullSync: false, Changed.Count: 0, Deleted.Count: 0 })
                 changes = await CalDavCalendarSync.SyncCollectionAsync(client, calendarUrl, syncToken: null, cancellationToken).ConfigureAwait(false);
 
             // A full sync lists every member: anything Norn has that isn't listed was deleted.

@@ -14,6 +14,7 @@ internal sealed class OtherApp : IDisposable
 {
     private static readonly XNamespace s_d = "DAV:";
     private static readonly XNamespace s_c = "urn:ietf:params:xml:ns:caldav";
+    private static readonly XNamespace s_nc = "http://nextcloud.com/ns"; // it says a list is deleted only if asked for deleted-at
     private static readonly XNamespace s_apple = "http://apple.com/ns/ical/";
 
     private readonly HttpClient _http;
@@ -68,12 +69,38 @@ internal sealed class OtherApp : IDisposable
             new XElement(s_apple + "calendar-color", color),
             new XElement(s_c + "supported-calendar-component-set", new XElement(s_c + "comp", new XAttribute("name", "VTODO")))))).ToString());
 
+    /// <summary>Makes a list for tasks and events.</summary>
+    public async Task<string> CreateCalendarAsync(string path, string name)
+    {
+        await SendAsync("MKCALENDAR", path, new XElement(s_c + "mkcalendar",
+            new XElement(s_d + "set", new XElement(s_d + "prop",
+                new XElement(s_d + "displayname", name),
+                new XElement(s_c + "supported-calendar-component-set",
+                    new XElement(s_c + "comp", new XAttribute("name", "VTODO")),
+                    new XElement(s_c + "comp", new XAttribute("name", "VEVENT")))))).ToString());
+        return path;
+    }
+
     public Task RenameListAsync(string path, string name) => SendAsync("PROPPATCH", path, new XElement(s_d + "propertyupdate",
         new XElement(s_d + "set", new XElement(s_d + "prop", new XElement(s_d + "displayname", name)))).ToString());
 
     public Task PutAsync(string path, string ics) => SendAsync("PUT", path, ics, "text/calendar");
 
     public Task DeleteAsync(string path) => SendAsync("DELETE", path);
+
+    /// <summary>There's a calendar at <paramref name="path"/>, and it isn't in the server's trash (Nextcloud).</summary>
+    public async Task<bool> HasListAsync(string path)
+    {
+        using HttpRequestMessage request = new(new HttpMethod("PROPFIND"), path);
+        request.Headers.Add("Depth", "0");
+        request.Content = new StringContent(new XElement(s_d + "propfind",
+            new XElement(s_d + "prop", new XElement(s_d + "resourcetype"), new XElement(s_nc + "deleted-at"))).ToString(), Encoding.UTF8, "application/xml");
+        using HttpResponseMessage response = await _http.SendAsync(request, TestContext.Current.CancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound) return false;
+        response.EnsureSuccessStatusCode();
+        string answer = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        return XElement.Parse(answer).Descendants(s_c + "calendar").Any();
+    }
 
     /// <summary>What the server has at <paramref name="path"/>, or null if nothing.</summary>
     public async Task<string?> GetAsync(string path)

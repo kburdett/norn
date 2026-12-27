@@ -18,6 +18,16 @@ services:
       timeout: 5s
       retries: 30
 
+  nextcloud:
+    build: nextcloud
+    ports: ["127.0.0.1:8184:80"]
+    tmpfs: ["/var/www/html"] # unused, but the image asks for a volume there, which `down` would leave behind
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-u", "norn:norn-compat", "-X", "PROPFIND", "-H", "Depth: 0", "-o", "/dev/null", "http://127.0.0.1/remote.php/dav/calendars/norn/"]
+      interval: 2s
+      timeout: 10s
+      retries: 30
+
   radicale:
     image: ghcr.io/kozea/radicale:3.9.4
     command: ["--config", "/etc/radicale/config"]

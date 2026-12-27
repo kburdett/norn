@@ -39,6 +39,9 @@ public sealed partial class DetailPane : UserControl
     /// <summary>The "⋯" button: the window answers with <see cref="ShowMenu"/>.</summary>
     public event EventHandler? MenuRequested;
 
+    /// <summary>A right-click on a subtask (also Shift+F10, the Menu key, or press and hold): the window shows its menu.</summary>
+    public event EventHandler<SubtaskMenuRequest>? SubtaskMenuRequested;
+
     /// <summary>"Delete task": the window asks first.</summary>
     public event EventHandler? DeleteRequested;
 
@@ -67,6 +70,7 @@ public sealed partial class DetailPane : UserControl
     private bool IsTyping()
     {
         if (ViewModel.Detail is not { IsEditable: true } detail || XamlRoot is not { } root) return false;
+        if (_notesMenu is not null) return true;
         object? focused = FocusManager.GetFocusedElement(root);
         return ReferenceEquals(focused, NotesBox) || (ReferenceEquals(focused, DetailTitle) && detail.IsNewTitle(DetailTitle.Text));
     }
@@ -164,26 +168,63 @@ public sealed partial class DetailPane : UserControl
         FocusTitle(FocusState.Programmatic); // the link that had it is gone
     }
 
+    private void OnSubtaskSortChosen(object? sender, TaskSort sort) => ViewModel.SortSubtasks(sort);
+
     private async void OnSubtaskCheckClick(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not TaskRowViewModel row) return;
         if (sender is Control control) control.IsEnabled = false; // no double toggles while it saves
         await ViewModel.ToggleCompletedAsync(row, fromList: false);
-        // Its row was replaced by one that looks different: put the focus back on the checkbox.
+        FocusSubtask(row.ItemId);
+    }
+
+    private void OnSubtaskContextRequested(UIElement sender, ContextRequestedEventArgs args)
+    {
+        if (args.OriginalSource is not FrameworkElement { DataContext: TaskRowViewModel row } element) return;
+        args.Handled = true;
+        FlyoutShowOptions where = new();
+        if (args.TryGetPosition(element, out Point at)) where.Position = at; // none from the keyboard: beside the row
+        SubtaskMenuRequested?.Invoke(this, new SubtaskMenuRequest(row, element, where));
+    }
+
+    /// <summary>Goes to a subtask, as a click on its name does.</summary>
+    public void OpenSubtask(TaskRowViewModel row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        Open(row.ItemId);
+    }
+
+    /// <summary>After an edit replaced its row: the focus goes back to a subtask, or if it's gone, to the box for a new one.</summary>
+    public void FocusSubtask(long itemId) =>
         DispatcherQueue.Run(DispatcherQueuePriority.Low, () =>
         {
             SubtaskList.UpdateLayout(); // the new row has no checkbox until it's laid out
-            int index = ViewModel.PaneSubtasks.ToList().FindIndex(t => t.ItemId == row.ItemId);
-            if (index >= 0 && SubtaskList.ContainerFromIndex(index) is { } container && VisualTree.FindCheckBox(container) is { } box)
+            int index = ViewModel.PaneSubtasks.ToList().FindIndex(t => t.ItemId == itemId);
+            if (index < 0) SubtaskBox.Focus(FocusState.Programmatic);
+            else if (SubtaskList.ContainerFromIndex(index) is { } container && VisualTree.FindCheckBox(container) is { } box)
                 box.Focus(FocusState.Programmatic);
         });
-    }
 
     private async void OnSubtaskBoxKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (e.Key == VirtualKey.F1)
+        {
+            e.Handled = true;
+            ShowSubtaskHelp(SubtaskHelp.Visibility != Visibility.Visible);
+        }
         if (e.Key != VirtualKey.Enter) return;
         e.Handled = true;
         await ViewModel.AddSubtaskAsync(); // focus stays in the box, ready for the next one
+    }
+
+    private void OnSubtaskHelpClick(object sender, RoutedEventArgs e) => ShowSubtaskHelp(SubtaskHelpButton.IsChecked == true);
+
+    private void ShowSubtaskHelp(bool show)
+    {
+        if (show) QuickAddSyntax.Fill(SubtaskHelp, forSubtask: true);
+        SubtaskHelp.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        SubtaskHelpButton.IsChecked = show;
+        SubtaskBox.Focus(FocusState.Programmatic); // keep typing where you were
     }
 
     private async void OnAddSubtaskClick(object sender, RoutedEventArgs e)
@@ -508,11 +549,37 @@ public sealed partial class DetailPane : UserControl
     {
         if (ViewModel.Detail is not { } detail || sender is not TextBox box) return;
 
+        // The box's own menu (Copy, Paste, spelling) took the focus, and gives it back when it closes. Saving
+        // now would lose the selection it acts on.
+        if (_notesMenu is not null) return;
+
         // Switching to another window also raises LostFocus, though the box keeps focus within
         // Norn: save, but stay in the box so editing carries on on return.
         bool stillFocused = ReferenceEquals(FocusManager.GetFocusedElement(box.XamlRoot), box);
         await detail.CommitDescriptionAsync(box.Text, keepEditing: stillFocused);
         ViewModel.ShowStaleDetail();
+    }
+
+    /// <summary>The notes' box's own menu, from just before it opens (it isn't open yet when it takes the focus) until it closes.</summary>
+    private FlyoutBase? _notesMenu;
+
+    private void OnNotesMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (_notesMenu is not null) _notesMenu.Closed -= OnNotesMenuClosed;
+        _notesMenu = NotesBox.ContextFlyout;
+        if (_notesMenu is not null) _notesMenu.Closed += OnNotesMenuClosed;
+    }
+
+    /// <summary>Back to typing; or if the focus went elsewhere, this is where it left the box.</summary>
+    private void OnNotesMenuClosed(object? sender, object e)
+    {
+        if (_notesMenu is not null) _notesMenu.Closed -= OnNotesMenuClosed;
+        _notesMenu = null;
+        DispatcherQueue.Run(DispatcherQueuePriority.Low, () =>
+        {
+            if (ViewModel.Detail is not { IsEditingNotes: true } || NotesBox.XamlRoot is not { } root) return;
+            if (!ReferenceEquals(FocusManager.GetFocusedElement(root), NotesBox)) OnDetailDescriptionLostFocus(NotesBox, new RoutedEventArgs());
+        });
     }
 
     private async void OnPriorityChecked(object sender, RoutedEventArgs e)
@@ -553,6 +620,11 @@ public sealed partial class DetailPane : UserControl
         }
     }
 
+    private async void OnDueTodayClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.Detail is { } detail) await MoveDueAsync(detail, detail.Today);
+    }
+
     private async void OnDueTomorrowClick(object sender, RoutedEventArgs e)
     {
         if (ViewModel.Detail is { } detail) await MoveDueAsync(detail, detail.Tomorrow);
@@ -567,6 +639,20 @@ public sealed partial class DetailPane : UserControl
     {
         Task saving = detail.MoveDueToAsync(day);
         ShowInCalendar(DueCalendar, detail.DueDate); // set already; saving takes a moment longer
+        await saving;
+    }
+
+    private async void OnStartAtDueClick(object sender, RoutedEventArgs e) => await MoveStartAsync(d => d.StartWhenDueAsync());
+
+    private async void OnStartDayBeforeClick(object sender, RoutedEventArgs e) => await MoveStartAsync(d => d.StartDayBeforeAsync());
+
+    private async void OnStartTodayClick(object sender, RoutedEventArgs e) => await MoveStartAsync(d => d.StartTodayAsync());
+
+    private async Task MoveStartAsync(Func<TaskDetailViewModel, Task> move)
+    {
+        if (ViewModel.Detail is not { } detail) return;
+        Task saving = move(detail);
+        ShowInCalendar(StartCalendar, detail.StartDate); // set already; saving takes a moment longer
         await saving;
     }
 
@@ -598,3 +684,8 @@ public sealed partial class DetailPane : UserControl
         if (ViewModel.Detail is { } detail) await detail.PickStartTimeAsync(args.NewTime);
     }
 }
+
+/// <summary>A subtask's menu was asked for in the pane.</summary>
+/// <param name="Element">What it's for, on screen.</param>
+/// <param name="Where">Where on it: the pointer, or beside it from the keyboard.</param>
+public sealed record SubtaskMenuRequest(TaskRowViewModel Row, FrameworkElement Element, FlyoutShowOptions Where);

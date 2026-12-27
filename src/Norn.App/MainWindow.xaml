@@ -28,18 +28,23 @@
     <TitleBar x:Name="AppTitleBar" Title="Norn" IsBackButtonVisible="False" IsPaneToggleButtonVisible="True"
               PaneToggleRequested="OnPaneToggleRequested" SizeChanged="OnTitleBarSizeChanged">
       <TitleBar.Resources>
-        <!-- The template centers its content; the search box should fill the bar instead. -->
+        <!-- The template centers its content in what's left beside the title; AlignSearchBox centers the search box in the window. -->
         <HorizontalAlignment x:Key="TitleBarContentHorizontalAlignment">Stretch</HorizontalAlignment>
+        <!-- Add task goes right beside the window buttons: there's room to drag the window by on both sides of the search box. -->
+        <x:Double x:Key="TitleBarMinDragRegionWidth">8</x:Double>
+        <Thickness x:Key="TitleBarCompactContentMargin">0</Thickness>
       </TitleBar.Resources>
       <TitleBar.Content>
-        <!-- Full-text search (design: Ctrl+F), then Add task. Starts where the sidebar ends and runs
-             to the window buttons (the left margin is set in code, as the sidebar opens and closes). -->
-        <Grid x:Name="TitleContent" ColumnSpacing="4" Margin="0,0,4,0">
+        <!-- Full-text search (design: Ctrl+F) in the middle of the window, and Add task at the end. In a
+             small window the search box gives way: the last star column only gets what's over its widest. -->
+        <Grid x:Name="TitleContent">
           <Grid.ColumnDefinitions>
+            <ColumnDefinition x:Name="BeforeSearch" Width="16" />
+            <ColumnDefinition x:Name="SearchColumn" Width="1000*" MaxWidth="480" />
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
-          <AutoSuggestBox x:Name="SearchBox" HorizontalAlignment="Stretch"
+          <AutoSuggestBox x:Name="SearchBox" Grid.Column="1" HorizontalAlignment="Stretch"
                           PlaceholderText="Search tasks (Ctrl+F)" QueryIcon="Find"
                           Visibility="{x:Bind local:Bind.CollapsedIf(ViewModel.IsFirstRun), Mode=OneWay}"
                           AutomationProperties.Name="Search tasks" KeyboardAcceleratorPlacementMode="Hidden"
@@ -51,7 +56,7 @@
 
           <!-- Quick add (design: "Quick add syntax"): this button or Ctrl+N opens a flyout under
                it, with the box and a line saying what was understood. Enter or Add adds, and keeps it open. -->
-          <Button x:Name="QuickAddButton" Grid.Column="1" Click="OnQuickAddClick" Padding="10,6"
+          <Button x:Name="QuickAddButton" Grid.Column="3" Margin="16,0,0,0" Click="OnQuickAddClick" Padding="10,6"
                   Background="Transparent" BorderThickness="0"
                   Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.CanQuickAdd), Mode=OneWay}"
                   ToolTipService.ToolTip="Add a task (Ctrl+N)" AutomationProperties.Name="Add task">
@@ -138,6 +143,16 @@
                    TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
         <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.Subheading, Mode=OneWay}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                    Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        <StackPanel Grid.RowSpan="2" Grid.Column="1" Margin="16,0,0,0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+          <local:SortButton VerticalAlignment="Center"
+                            Sort="{x:Bind ViewModel.Sort, Mode=OneWay}" SortChosen="OnSortChosen"
+                            Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.CanSort), Mode=OneWay}" />
+          <Button Style="{StaticResource QuietIconButtonStyle}" Click="OnListMenuClick"
+                  ToolTipService.ToolTip="Edit or delete this list" AutomationProperties.Name="List options"
+                  Visibility="{x:Bind local:Bind.VisibleIfAny(ViewModel.ManagedList), Mode=OneWay}">
+            <FontIcon Glyph="&#xE712;" FontSize="16" />
+          </Button>
+        </StackPanel>
 
         <!-- Accounts that can't sign in: nothing of theirs syncs until the user fixes it, so it's said
              here. Trouble that passes on its own (the network) stays in the status bar. -->
@@ -187,7 +202,8 @@
                   Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.CanFillList), Mode=OneWay}" />
         </StackPanel>
 
-        <ListView x:Name="TaskList" Grid.Row="3" Grid.ColumnSpan="2" Margin="-12,12,-12,0" SelectionMode="Single"
+        <!-- Runs to the edge, so its scroll bar does; its padding keeps the rows where the rest is (ArrangeForWidth). -->
+        <ListView x:Name="TaskList" Grid.Row="3" Grid.ColumnSpan="2" Margin="-12,12,-32,0" Padding="0,0,20,0" SelectionMode="Single"
                   IsItemClickEnabled="True" ItemClick="OnTaskClick" ContextRequested="OnTaskContextRequested"
                   PreviewKeyDown="OnTaskListKeyDown"
                   SelectionChanged="OnTaskSelectionChanged" ItemsSource="{x:Bind ViewModel.Tasks}" AutomationProperties.Name="Tasks">
@@ -236,6 +252,8 @@
                   <ColumnDefinition Width="*" />
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
+
+                <local:SubtaskLines Grid.ColumnSpan="3" Depth="{x:Bind Depth}" HasSubtasksBelow="{x:Bind ShowsSubtasks}" />
 
                 <!-- Completes (a repeating task moves on to its next date) or unchecks. Space toggles it.
                      Its ring is the priority's color. The margin lets it reach into the space around it. -->
@@ -324,7 +342,8 @@
                        Visibility="Collapsed" />
       <!-- In a small window it goes over the list instead (MainWindow.Layout.cs). -->
       <local:DetailPane x:Name="DetailPane" Grid.Column="1" Width="380"
-                        CloseRequested="OnDetailCloseRequested" MenuRequested="OnDetailMenuRequested" DeleteRequested="OnDetailDeleteRequested" TaskOpened="OnDetailTaskOpened"
+                        CloseRequested="OnDetailCloseRequested" MenuRequested="OnDetailMenuRequested"
+                        SubtaskMenuRequested="OnSubtaskMenuRequested" DeleteRequested="OnDetailDeleteRequested" TaskOpened="OnDetailTaskOpened"
                         Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.HasDetail), Mode=OneWay}" />
       </Grid>
       </local:Sidebar.Body>

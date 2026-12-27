@@ -49,6 +49,9 @@ internal static partial class LogMessages
     [LoggerMessage(Level = LogLevel.Information, Message = "Removed account {Account}")]
     public static partial void AccountRemoved(this ILogger logger, long account);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "{What} list {List} of account {Account}")]
+    public static partial void ListManaged(this ILogger logger, string what, long? list, long account);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "A password account {Account} no longer uses is still in Credential Manager")]
     public static partial void PasswordLeftBehind(this ILogger logger, long account, Exception exception);
 

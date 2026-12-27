@@ -35,6 +35,17 @@ internal sealed record DavResult(HttpStatusCode StatusCode, Uri Url, string Body
         }
     }
 
+    /// <summary>
+    /// Fails unless the server did it all. A 207 isn't that, for a request that isn't answered with
+    /// one when it works: it lists what went wrong.
+    /// </summary>
+    /// <exception cref="CalDavException">It didn't; the message says why.</exception>
+    public void EnsureDone(string action)
+    {
+        if (StatusCode == HttpStatusCode.Unauthorized && SentCredentials) throw LoginFailed();
+        if (!IsSuccess || StatusCode == HttpStatusCode.MultiStatus) throw new CalDavException($"{Describe(action)} ({Address}).", StatusCode);
+    }
+
     /// <summary>The error when the server refused the user name and password it was sent.</summary>
     public CalDavException LoginFailed() =>
         new($"Login failed at {CalDavClient.Origin(Url)}. "
@@ -54,6 +65,8 @@ public sealed class CalDavClient : IDisposable
     private const int MaxRedirects = 5;
     private static readonly HttpMethod s_propfindMethod = new("PROPFIND");
     private static readonly HttpMethod s_reportMethod = new("REPORT");
+    private static readonly HttpMethod s_proppatchMethod = new("PROPPATCH");
+    private static readonly HttpMethod s_mkcalendarMethod = new("MKCALENDAR");
 
     private readonly HttpClient _http;
     private readonly AuthenticationHeaderValue _basic;
@@ -97,6 +110,16 @@ public sealed class CalDavClient : IDisposable
 
     internal Task<DavResult> ReportAsync(Uri url, int depth, string body, CancellationToken cancellationToken) =>
         SendAsync(s_reportMethod, url, body, depth, cancellationToken);
+
+    internal Task<DavResult> ProppatchAsync(Uri url, string body, CancellationToken cancellationToken) =>
+        SendAsync(s_proppatchMethod, url, body, depth: null, cancellationToken);
+
+    internal Task<DavResult> MakeCalendarAsync(Uri url, string body, CancellationToken cancellationToken) =>
+        SendAsync(s_mkcalendarMethod, url, body, depth: null, cancellationToken);
+
+    /// <summary>Deletes a collection, with everything in it.</summary>
+    internal Task<DavResult> DeleteCollectionAsync(Uri url, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Delete, url, body: null, depth: null, cancellationToken);
 
     /// <summary>
     /// Uploads a calendar object. With <paramref name="ifMatch"/> only if the server still has

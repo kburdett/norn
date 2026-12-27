@@ -118,6 +118,21 @@ public sealed partial class MainViewModel
         await EditRowAsync(row, $"Changed the priority of “{row.Title}”", (raw, now) => TaskEdits.SetPriority(raw, Priority.ToRfc(level), now), fromList);
     }
 
+    /// <summary>The task is in the Focus list.</summary>
+    public bool IsInFocus(TaskRowViewModel row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return _shown.Tasks.FirstOrDefault(t => t.ItemId == row.ItemId) is { InFocus: true };
+    }
+
+    /// <summary>Picks the task to do next, whatever its dates, or takes it out again (design: "Focus").</summary>
+    public Task SetFocusAsync(TaskRowViewModel row, bool inFocus, bool fromList = true)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return EditRowAsync(row, inFocus ? $"Added “{row.Title}” to Focus" : $"Removed “{row.Title}” from Focus",
+            (raw, now) => TaskEdits.SetFocus(raw, inFocus, now), fromList);
+    }
+
     /// <summary>The lists a task can move to: the others in its account that can be written to.</summary>
     public IReadOnlyList<TaskListViewModel> MoveTargets(TaskRowViewModel row)
     {
@@ -144,10 +159,10 @@ public sealed partial class MainViewModel
     public int CountSubtasks(long itemId) => _store.CountSubtasks(itemId);
 
     /// <summary>Deletes a task and its subtasks; the pane closes if it was showing one of them.</summary>
-    public async Task DeleteTaskAsync(long itemId, string title)
+    public async Task DeleteTaskAsync(long itemId, string title, bool fromList = true)
     {
         IReadOnlyList<ItemSnapshot> before = _store.Snapshot(itemId, withSubtasks: true);
-        if (await EditAsync(itemId, "Couldn't delete the task", id => Accounts.DeleteTaskAsync(id), fromList: true))
+        if (await EditAsync(itemId, "Couldn't delete the task", id => Accounts.DeleteTaskAsync(id), fromList))
         {
             if (Detail is { } pane && _store.GetTaskDetail(pane.ItemId) is null) Detail = null;
             Record($"Deleted “{title}”" + (before.Count > 1 ? $" and {before.Count - 1} subtask(s)" : ""), itemId,

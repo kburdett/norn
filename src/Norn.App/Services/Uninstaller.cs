@@ -17,14 +17,28 @@ internal static class Uninstaller
     public const string Uninstall = "--uninstall";
     public const string DeleteData = "--delete-data";
 
-    /// <param name="unregister">Takes back what's registered with Windows.</param>
+    /// <param name="unregister">Each takes back something registered with Windows. One that fails doesn't stop the others, or the data going.</param>
     /// <param name="deleteData">Delete passwords and files too.</param>
     /// <param name="inUse">Another Norn has this database open: its data is left alone.</param>
-    public static void Run(Action unregister, bool deleteData, bool inUse, string database, Func<ICredentialStore> credentials)
+    public static void Run(Action[] unregister, bool deleteData, bool inUse, string database, Func<ICredentialStore> credentials)
     {
         ArgumentNullException.ThrowIfNull(unregister);
-        unregister();
+        foreach (Action step in unregister) TryUnregister(step);
         if (deleteData && !inUse) Delete(Path.GetFullPath(database), credentials);
+    }
+
+    private static void TryUnregister(Action step)
+    {
+        try
+        {
+            step();
+        }
+#pragma warning disable CA1031, RCS1075 // Windows fails in many ways here, and there's nothing more to do from an uninstaller.
+        catch (Exception)
+#pragma warning restore CA1031, RCS1075
+        {
+            // Left behind, or never there: a Norn that was never opened has no notifications to unregister.
+        }
     }
 
     private static void Delete(string database, Func<ICredentialStore> openCredentials)

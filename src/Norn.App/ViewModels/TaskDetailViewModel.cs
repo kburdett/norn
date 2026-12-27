@@ -80,7 +80,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     /// <summary>The user's time zone: the pane shows and takes every time in it, whatever zone the task is written in.</summary>
     private TimeZoneInfo Zone => _clock.LocalTimeZone;
 
-    private DateOnly Today => DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
+    public DateOnly Today => DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
 
     /// <summary>One reminder in words; a relative one says when its date is missing, since it can't fire then.</summary>
     public string DescribeReminder(TaskAlarm reminder)
@@ -350,11 +350,11 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     public partial int PriorityLevel { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasDueDate), nameof(DueText))]
+    [NotifyPropertyChangedFor(nameof(HasDueDate), nameof(DueText), nameof(StartAtDueLabel))]
     public partial DateTimeOffset? DueDate { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasDueTime), nameof(DueText))]
+    [NotifyPropertyChangedFor(nameof(HasDueTime), nameof(DueText), nameof(StartAtDueLabel))]
     public partial TimeSpan? DueTime { get; set; }
 
     [ObservableProperty]
@@ -535,6 +535,25 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         if (due == _due) return Task.CompletedTask;
         Problem = "";
         return SaveDueAsync(due, start);
+    }
+
+    /// <summary>The start picker's first quick choice: "Due time", or "Due date" for a task due all day.</summary>
+    public string StartAtDueLabel => HasDueDate && !HasDueTime ? "Due date" : "Due time";
+
+    /// <summary>Starts when it's due.</summary>
+    public Task StartWhenDueAsync() => StartAtAsync(_due);
+
+    /// <summary>Starts the day before it's due, at the same time if it has one.</summary>
+    public Task StartDayBeforeAsync() => StartAtAsync(_due is { } due ? due with { Day = due.Day.AddDays(-1) } : null);
+
+    /// <summary>Starts today, keeping the start's own time.</summary>
+    public Task StartTodayAsync() => StartAtAsync(new TaskDate(Today, _start?.Time));
+
+    private Task StartAtAsync(TaskDate? start)
+    {
+        if (start is null) return Task.CompletedTask;
+        (DateTimeOffset? date, TimeSpan? time) = ToPickers(start);
+        return CommitStartAsync(date, time);
     }
 
     private const string NeedsDate = "A repeating task needs a date. Set Repeat to “Don't repeat” first.";

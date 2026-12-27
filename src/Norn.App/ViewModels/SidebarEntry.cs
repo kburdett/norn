@@ -9,7 +9,8 @@ namespace Norn.App.ViewModels;
 public closed record SidebarEntry
 {
     /// <summary>An account's name, or "Categories".</summary>
-    public sealed record Header(string Text) : SidebarEntry;
+    /// <param name="AccountId">The account, which a list can be added to; null for "Categories".</param>
+    public sealed record Header(string Text, long? AccountId = null) : SidebarEntry;
 
     /// <summary>The narrow sidebar's one entry for every category.</summary>
     public sealed record AllCategories : SidebarEntry;
@@ -42,22 +43,24 @@ public closed record SidebarEntry
                 if (!hidden.Contains(kind)) entries.Add(new View(new TaskView.Smart(kind), kind.ToString(), count));
         }
 
-        string? account = null;
+        long? account = null;
         foreach (TaskListViewModel list in main.Lists)
         {
-            if (list.AccountName != account)
+            if (list.AccountId != account)
             {
-                account = list.AccountName;
-                entries.Add(new Header(account));
+                account = list.AccountId;
+                entries.Add(new Header(list.AccountName, account));
             }
             entries.Add(new View(new TaskView.List(list.Id), list.Name, list.OpenTasks) { Color = list.Color, IsReadOnly = list.IsReadOnly });
         }
 
-        if (main.Categories.Count > 0)
+        // Focus has its own entry at the top, unless that's hidden.
+        List<(string Name, int Count)> categories = main.Categories.Where(c => hidden.Contains(SmartList.Focus) || !Focus.Is(c.Name)).ToList();
+        if (categories.Count > 0)
         {
             entries.Add(new AllCategories());
             entries.Add(new Header("Categories"));
-            foreach ((string name, int count) in main.Categories) entries.Add(new View(new TaskView.Category(name), name, count));
+            foreach ((string name, int count) in categories) entries.Add(new View(new TaskView.Category(name), name, count));
         }
         return entries;
     }

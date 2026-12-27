@@ -1,0 +1,26 @@
+<UserControl
+    x:Class="Norn.App.AgentQuestion"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Norn.App">
+
+  <!-- What an agent wants to delete (design: "Huginn", safety rules): who asks, then the tasks, one to a row. -->
+  <StackPanel Spacing="12" MinWidth="400">
+    <TextBlock Text="{x:Bind Message}" TextWrapping="Wrap" />
+    <Border CornerRadius="8" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+      <ScrollViewer MaxHeight="320">
+        <ItemsControl ItemsSource="{x:Bind Tasks}" IsTabStop="False" Padding="0,4" AutomationProperties.Name="Tasks">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="local:AgentQuestionTask">
+              <StackPanel Padding="16,8" Spacing="2">
+                <TextBlock local:TitleText.Title="{x:Bind Title}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{x:Bind Detail}" TextTrimming="CharacterEllipsis"
+                           Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="NoWrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Border>
+  </StackPanel>
+</UserControl>

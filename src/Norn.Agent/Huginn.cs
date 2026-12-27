@@ -31,11 +31,10 @@ public sealed class Huginn : IAsyncDisposable
         "These tools read and change the user's tasks. Every change is listed in Norn's agent activity, where the user can see and undo it; "
         + "deleting tasks isn't possible. Make the changes the user asked for, and say what you changed. ";
 
-    private const string ConfirmedTools =
+    private const string DeletingTools =
         "These tools read and change the user's tasks. Every change is listed in Norn's agent activity, where the user can see and undo it. "
-        + "Deleting tasks, and adding or changing several at once, needs the user's permission: "
-        + "Norn asks them in its window and the tool waits for the answer. "
-        + "If they don't allow it, nothing changes; don't ask again unless they say so. Make the changes the user asked for, and say what you changed. ";
+        + "Deleting tasks needs the user's permission: Norn asks them in its window and the tool waits for the answer. "
+        + "If they don't allow it, nothing is deleted; don't ask again unless they say so. Make the changes the user asked for, and say what you changed. ";
 
     private const string Conventions =
         "A project is a task with subtasks, which can have subtasks of their own. "
@@ -63,7 +62,7 @@ public sealed class Huginn : IAsyncDisposable
     /// <param name="database">The database to read (Norn's own).</param>
     /// <param name="pipeName">Normally <see cref="HuginnPipe.NameFor"/> of the database.</param>
     /// <param name="writer">How agents change tasks (the app's writer); without one, agents can only read.</param>
-    /// <param name="confirmer">How the user allows deletes and bulk changes; without one (or a writer), agents can't make them.</param>
+    /// <param name="confirmer">How the user allows deletes; without one (or a writer), agents get no tools for several tasks at once.</param>
     public Huginn(string database, string pipeName, TimeProvider clock, IAgentWriter? writer = null, IAgentConfirmer? confirmer = null, ILogger? logger = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(database);
@@ -135,7 +134,7 @@ public sealed class Huginn : IAsyncDisposable
     {
         TaskTools tools = new(store, _clock);
         WriteTools? writes = _writer is null ? null : new WriteTools(_writer, _clock, _logger);
-        BulkTools? confirmed = _writer is null || _confirmer is null ? null : new BulkTools(store, _writer, _confirmer, _clock, _logger);
+        BulkTools? bulk = _writer is null || _confirmer is null ? null : new BulkTools(store, _writer, _confirmer, _clock, _logger);
         return new McpServerOptions
         {
             ServerInfo = new Implementation
@@ -144,10 +143,10 @@ public sealed class Huginn : IAsyncDisposable
                 Title = "Norn",
                 Version = typeof(Huginn).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0",
             },
-            ServerInstructions = About + (confirmed is not null ? ConfirmedTools : writes is not null ? ReadWriteTools : ReadOnlyTools) + Conventions,
-            ToolCollection = [.. tools.Tools(), .. writes?.Tools() ?? [], .. confirmed?.Tools() ?? []],
+            ServerInstructions = About + (bulk is not null ? DeletingTools : writes is not null ? ReadWriteTools : ReadOnlyTools) + Conventions,
+            ToolCollection = [.. tools.Tools(), .. writes?.Tools() ?? [], .. bulk?.Tools() ?? []],
             ResourceCollection = [.. tools.Resources()],
-            PromptCollection = [.. new TaskPrompts(store, tools, _clock, canWrite: writes is not null, canConfirm: confirmed is not null).Prompts()],
+            PromptCollection = [.. new TaskPrompts(store, tools, _clock, canWrite: writes is not null, canChangeSeveral: bulk is not null).Prompts()],
         };
     }
 

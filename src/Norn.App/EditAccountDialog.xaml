@@ -2,6 +2,7 @@
     x:Class="Norn.App.EditAccountDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Style="{StaticResource DefaultContentDialogStyle}"
     Title="Edit account"
     PrimaryButtonText="Save"
     CloseButtonText="Cancel"

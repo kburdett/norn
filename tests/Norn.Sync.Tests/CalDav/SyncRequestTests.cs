@@ -81,17 +81,19 @@ public sealed class SyncRequestTests : IAsyncDisposable
         Assert.Equal(["home"], await Sync(s_interval));
     }
 
+    /// <summary>
+    /// Before the push too: a server may take tasks for a deleted list, and at startup a refused
+    /// sign-in then stops before it.
+    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AfterAnEditTheListsAreAskedForAfterThePush(bool startup)
+    public async Task AfterAnEditTheListsAreAskedForBeforeAndAfterThePush(bool startup)
     {
         await Sync(s_startup);
         _store.RecordLocalCreate(List().Id, "new", TaskEdits.NewTask("new", "New", _clock.GetUtcNow()));
 
-        // At startup the lists are refreshed first too, so a refused sign-in stops before the push.
-        string[] first = startup ? ["home"] : [];
-        Assert.Equal([.. first, "PUT new.ics", "home", "sync-collection"], (await Sync(startup ? s_startup : s_interval)).Where(r => r != "multiget 0"));
+        Assert.Equal(["home", "PUT new.ics", "home", "sync-collection"], (await Sync(startup ? s_startup : s_interval)).Where(r => r != "multiget 0"));
 
         Assert.Equal(["home"], await Sync(s_interval)); // its own change isn't news
     }

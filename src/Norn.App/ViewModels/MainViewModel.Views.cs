@@ -1,4 +1,5 @@
 using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Norn.Core.Tasks;
 using Norn.Data;
 
@@ -33,6 +34,7 @@ public sealed partial class MainViewModel
         List<TaskListRow> rows = new();
         _deletableCompleted = [];
         CanFillList = false;
+        Sort = SortOf(SortKey(view));
 
         switch (view)
         {
@@ -40,7 +42,8 @@ public sealed partial class MainViewModel
             {
                 // Finished trees go to a collapsible section at the bottom (design: "Completed tasks").
                 TaskListViewModel? list = Lists.FirstOrDefault(l => l.Id == listId);
-                List<StoredTask> tasks = _shown.Tasks.Where(t => t.CalendarId == listId).ToList();
+                List<StoredTask> tasks = Sorted(_shown.Tasks.Where(t => t.CalendarId == listId), Sort)
+                    .OrderBy(t => !t.NeedsDoing).ToList(); // a done subtask after its open siblings
                 CompletedSplit<StoredTask> split = CompletedSection.Split(tasks, t => t.Uid, t => t.ParentUid, t => !t.NeedsDoing, t => t.CompletedUtc);
                 ShowTree(rows, split.Open, now, _clock.LocalTimeZone, culture);
                 if (split.Completed.Count > 0 || split.Deletable.Count > 0)
@@ -61,16 +64,17 @@ public sealed partial class MainViewModel
             }
             case TaskView.Smart(var kind):
             {
-                IEnumerable<StoredTask> tasks = SmartLists.Order(
-                    _shown.Tasks.Where(t => SmartLists.Includes(kind, t.NeedsDoing, Due(t), Start(t), now)),
-                    t => Due(t), t => t.Summary);
-                int shown = kind is SmartList.Upcoming or SmartList.Started or SmartList.All
-                    ? ShowByDate(rows, tasks, now, _clock.LocalTimeZone, culture)
-                    : ShowMixed(rows, tasks, now, _clock.LocalTimeZone, culture);
+                List<StoredTask> shown = Sorted(
+                    _shown.Tasks.Where(t => SmartLists.Includes(kind, t.NeedsDoing, t.InFocus, Due(t), Start(t), now)), Sort).ToList();
+                if (kind == SmartList.All)
+                    ShowTree(rows, TaskTree.Flatten(shown, UidInList, ParentUidInList), now, _clock.LocalTimeZone, culture, showList: true);
+                else if (kind is SmartList.Upcoming or SmartList.Started) ShowByDate(rows, shown, now, _clock.LocalTimeZone, culture);
+                else ShowMixed(rows, shown, now, _clock.LocalTimeZone, culture);
                 Heading = kind.ToString();
-                Subheading = Phrases.Count(shown, "open task") + kind switch
+                Subheading = Phrases.Count(shown.Count, "open task") + kind switch
                 {
                     SmartList.Today => " due today or earlier",
+                    SmartList.Focus => " picked to do next",
                     SmartList.Upcoming => $" due in the next {SmartLists.UpcomingDays} days",
                     SmartList.Overdue => " past due",
                     SmartList.Started => " that have started (or have no start date)",
@@ -80,6 +84,7 @@ public sealed partial class MainViewModel
                 EmptyMessage = rows.Count > 0 ? null : kind switch
                 {
                     SmartList.Today => "Nothing due today.",
+                    SmartList.Focus => "Nothing in Focus. To plan a task without changing its dates, choose Add to Focus in its menu.",
                     SmartList.Upcoming => "Nothing due in the next week.",
                     SmartList.Overdue => "Nothing overdue.",
                     SmartList.Started => "No open tasks have started yet.",
@@ -89,10 +94,9 @@ public sealed partial class MainViewModel
             }
             case TaskView.Category(var name):
             {
-                IEnumerable<StoredTask> tasks = SmartLists.Order(
-                    _shown.Tasks.Where(t => t.NeedsDoing && t.Categories.Split('\n').Contains(name, StringComparer.OrdinalIgnoreCase)),
-                    t => Due(t), t => t.Summary);
-                ShowMixed(rows, tasks, now, _clock.LocalTimeZone, culture);
+                ShowMixed(rows, Sorted(
+                    _shown.Tasks.Where(t => t.NeedsDoing && t.Categories.Split('\n').Contains(name, StringComparer.OrdinalIgnoreCase)), Sort),
+                    now, _clock.LocalTimeZone, culture);
                 Heading = $"%{name}"; // as quick add writes it
                 Subheading = Phrases.Count(rows.Count, "open task");
                 EmptyMessage = rows.Count == 0 ? "No open tasks with this category." : null;
@@ -108,6 +112,8 @@ public sealed partial class MainViewModel
                 break;
             }
         }
+        CanSort = view is not TaskView.Search && rows.Count > 0;
+        ManagedList = view is TaskView.List(var shownId) ? Lists.FirstOrDefault(l => l.Id == shownId && !l.IsReadOnly) : null;
         ReplaceRows(rows);
         QuickAddPreview = PreviewFor(QuickAddText); // the view decides the default list
     }
@@ -122,33 +128,94 @@ public sealed partial class MainViewModel
         else if (CurrentView is TaskView.Search && _viewBeforeSearch is { } previous) await ShowAsync(previous);
     }
 
-    /// <summary>One list's tasks, subtasks under their parents unless those are collapsed.</summary>
-    private void ShowTree(List<TaskListRow> rows, IReadOnlyList<(StoredTask, int)> tree, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture)
+    /// <summary>
+    /// Subtasks under their parents, unless those are collapsed. With tasks from any list
+    /// (<paramref name="showList"/>), each names its list, and its parent if that isn't shown (it's done).
+    /// </summary>
+    private void ShowTree(
+        List<TaskListRow> rows, IReadOnlyList<(StoredTask, int)> tree, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture, bool showList = false)
     {
         foreach (TreeRow<StoredTask> row in TaskTree.Collapse(tree, t => t.Uid is { } uid && _settings.CollapsedTasks.Contains(uid)))
-            rows.Add(new TaskRowViewModel(row.Item, row.Depth, now, zone, culture, subtasks: row.Subtasks, isCollapsed: row.IsCollapsed));
+        {
+            string? parent = showList && row.Depth == 0 ? ParentOf(row.Item)?.Summary : null;
+            rows.Add(new TaskRowViewModel(row.Item, row.Depth, now, zone, culture, showList, parent, row.Subtasks, row.IsCollapsed));
+        }
     }
 
+    /// <summary>A UID that's only the same within one list: two lists can hold copies of the same task.</summary>
+    private static string? UidInList(StoredTask task) => task.Uid is { } uid ? $"{task.CalendarId} {uid}" : null;
+
+    private static string? ParentUidInList(StoredTask task) => task.ParentUid is { } uid ? $"{task.CalendarId} {uid}" : null;
+
     /// <summary>Tasks from any list, each naming its list and, for a subtask, its parent, which may be far away or not there.</summary>
-    /// <returns>How many.</returns>
-    private int ShowMixed(List<TaskListRow> rows, IEnumerable<StoredTask> tasks, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture)
+    private void ShowMixed(List<TaskListRow> rows, IEnumerable<StoredTask> tasks, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture)
     {
-        int before = rows.Count;
         foreach (StoredTask task in tasks) rows.Add(new TaskRowViewModel(task, 0, now, zone, culture, showList: true, ParentOf(task)?.Summary));
-        return rows.Count - before;
     }
 
     /// <summary>The same, under a heading for each part of the calendar that has any.</summary>
-    /// <returns>How many tasks.</returns>
-    private int ShowByDate(List<TaskListRow> rows, IEnumerable<StoredTask> tasks, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture)
+    private void ShowByDate(List<TaskListRow> rows, IEnumerable<StoredTask> tasks, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture)
     {
-        int shown = 0;
         foreach (IGrouping<DateGroup, StoredTask> group in tasks.GroupBy(t => DateGroups.Of(Due(t), now)).OrderBy(g => g.Key))
         {
             rows.Add(new DateHeaderRow(group.Key, group.Count()));
-            shown += ShowMixed(rows, group, now, zone, culture);
+            ShowMixed(rows, group, now, zone, culture);
         }
-        return shown;
+    }
+
+    // ---- Sorting (design: "Sorting") ----
+
+    /// <summary>What the view shown is sorted by.</summary>
+    [ObservableProperty]
+    public partial TaskSort Sort { get; private set; }
+
+    /// <summary>There's something to sort. A search is in order of match instead.</summary>
+    [ObservableProperty]
+    public partial bool CanSort { get; private set; }
+
+    /// <summary>What the pane's subtasks are sorted by, for every task.</summary>
+    [ObservableProperty]
+    public partial TaskSort SubtaskSort { get; private set; }
+
+    private const string SubtasksSortKey = "subtasks";
+
+    /// <summary>A view's name in the settings.</summary>
+    private static string SortKey(TaskView view) => view switch
+    {
+        TaskView.List(var id) => $"list:{id}",
+        TaskView.Smart(var kind) => $"smart:{kind}",
+        TaskView.Category(var name) => $"category:{name}",
+        _ => "",
+    };
+
+    private TaskSort SortOf(string key) =>
+        _settings.SortedByDueDate.Contains(key, StringComparer.OrdinalIgnoreCase) ? TaskSort.DueDate : TaskSort.Priority;
+
+    private void SaveSort(string key, TaskSort sort)
+    {
+        _settings.SortedByDueDate.RemoveAll(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+        if (sort == TaskSort.DueDate) _settings.SortedByDueDate.Add(key);
+        _settings.Save();
+    }
+
+    private IEnumerable<StoredTask> Sorted(IEnumerable<StoredTask> tasks, TaskSort sort) =>
+        TaskSorts.Order(tasks, sort, t => Priority.Level(t.Priority), Due, t => t.Summary);
+
+    /// <summary>Sorts the view shown, and remembers it for that view.</summary>
+    public async Task SortAsync(TaskSort sort)
+    {
+        if (!CanSort || Sort == sort || CurrentView is not { } view || !Equals(_rowsView, view)) return;
+        SaveSort(SortKey(view), sort);
+        _rowsView = null; // most rows move: replace them in place rather than move each
+        await ShowAsync(view);
+    }
+
+    /// <summary>Sorts the pane's subtasks, for this task and every other.</summary>
+    public void SortSubtasks(TaskSort sort)
+    {
+        if (SubtaskSort == sort) return;
+        SaveSort(SubtasksSortKey, sort);
+        ShowFamily();
     }
 
     // ---- Collapsing (design: "Subtasks in lists") ----

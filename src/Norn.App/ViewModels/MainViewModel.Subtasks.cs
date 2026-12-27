@@ -41,6 +41,9 @@ public sealed partial class MainViewModel
     public partial bool ShowsSubtasks { get; private set; }
 
     [ObservableProperty]
+    public partial bool CanSortSubtasks { get; private set; }
+
+    [ObservableProperty]
     public partial string SubtaskText { get; set; } = "";
 
     /// <summary>What was understood of <see cref="SubtaskText"/>, as quick add says it.</summary>
@@ -72,8 +75,10 @@ public sealed partial class MainViewModel
     {
         StoredTask? task = PaneTask;
         PaneParent = task is null ? null : ParentOf(task);
-        List<TaskRowViewModel> rows = task?.Uid is not { } uid ? [] : _shown.Tasks
-            .Where(t => t.ParentUid == uid && t.CalendarId == task.CalendarId && t.ItemId != task.ItemId)
+        SubtaskSort = SortOf(SubtasksSortKey);
+        List<TaskRowViewModel> rows = task?.Uid is not { } uid ? [] : Sorted(
+                _shown.Tasks.Where(t => t.ParentUid == uid && t.CalendarId == task.CalendarId && t.ItemId != task.ItemId), SubtaskSort)
+            .OrderBy(t => !t.NeedsDoing)
             .Select(Row)
             .ToList();
         for (int i = 0; i < rows.Count; i++)
@@ -83,7 +88,68 @@ public sealed partial class MainViewModel
         }
         while (PaneSubtasks.Count > rows.Count) PaneSubtasks.RemoveAt(PaneSubtasks.Count - 1);
         ShowsSubtasks = rows.Count > 0 || Detail is { IsEditable: true };
+        CanSortSubtasks = rows.Count > 1;
     }
+
+    // ---- Making a task a subtask, and back ----
+
+    /// <summary>A task another can go under. <paramref name="Text"/> is its title, and its own parent's.</summary>
+    public sealed record ParentChoice(long ItemId, string Title, string Text);
+
+    /// <summary>The open tasks in its list that a task can go under, by title: not its own subtasks, nor the one it's under.</summary>
+    public IReadOnlyList<ParentChoice> ParentChoices(TaskRowViewModel row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        if (_shown.Tasks.FirstOrDefault(t => t.ItemId == row.ItemId) is not { } task) return [];
+        StoredTask? parent = ParentOf(task);
+        return _shown.Tasks
+            .Where(t => t.CalendarId == task.CalendarId && t is { NeedsDoing: true, Uid: not null, ParseError: null }
+                && t.ItemId != parent?.ItemId && !IsUnder(t))
+            .Select(t => (Title: Title(t), Parent: ParentOf(t) is { } above ? Title(above) : null, t.ItemId))
+            .Select(t => new ParentChoice(t.ItemId, t.Title, t.Parent is null ? t.Title : $"{t.Title} (part of “{t.Parent}”)"))
+            .OrderBy(c => c.Text, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+
+        static string Title(StoredTask t) => TaskTitle.Plain(TaskTitle.Of(t.Summary));
+
+        // The task itself, or anything under it. Links from a server can form a loop, so each is looked at once.
+        bool IsUnder(StoredTask other)
+        {
+            HashSet<long> seen = [];
+            for (StoredTask? at = other; at is not null && seen.Add(at.ItemId); at = ParentOf(at))
+                if (at.ItemId == task.ItemId || (at.Uid is not null && at.Uid == task.Uid)) return true;
+            return false;
+        }
+    }
+
+    /// <summary>The choices with every word of <paramref name="query"/> in them.</summary>
+    public static IReadOnlyList<ParentChoice> Matching(IReadOnlyList<ParentChoice> choices, string query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        string[] words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return choices.Where(c => words.All(w => c.Text.Contains(w, StringComparison.CurrentCultureIgnoreCase))).ToList();
+    }
+
+    /// <summary>The title of the task a row is a subtask of; null if it isn't one.</summary>
+    public string? ParentTitleOf(TaskRowViewModel row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return _shown.Tasks.FirstOrDefault(t => t.ItemId == row.ItemId) is { } task && ParentOf(task) is { } parent
+            ? TaskTitle.Plain(TaskTitle.Of(parent.Summary)) : null;
+    }
+
+    /// <summary>Puts a task, with its own subtasks, under another in its list; or at the top of the list, with null.</summary>
+    public async Task SetParentAsync(TaskRowViewModel row, ParentChoice? parent, bool fromList = true)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        string? from = ParentTitleOf(row);
+        IReadOnlyList<ItemSnapshot> before = _store.Snapshot(row.ItemId, withSubtasks: false);
+        if (!await EditAsync(row.ItemId, "Couldn't move the task", id => Accounts.SetParentAsync(id, parent?.ItemId), fromList)) return;
+        RecordEdit(parent is null ? $"Took “{row.Title}” out of “{from}”" : $"Put “{row.Title}” under “{parent.Title}”", row.ItemId, before);
+        RefreshDetail();
+    }
+
+    // ---- Adding ----
 
     /// <summary>Enter in the subtask box: adds it under the pane's task. The box is cleared at once, as for <see cref="QuickAddAsync"/>.</summary>
     public async Task AddSubtaskAsync()

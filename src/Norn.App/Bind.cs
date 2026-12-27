@@ -18,6 +18,9 @@ internal static class Bind
 
     public static Visibility VisibleIf(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>Visible when there is one.</summary>
+    public static Visibility VisibleIfAny(object? value) => VisibleIf(value is not null);
+
     public static Visibility CollapsedIf(bool value) => value ? Visibility.Collapsed : Visibility.Visible;
 
     public static bool Not(bool value) => !value;

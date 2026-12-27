@@ -14,7 +14,8 @@
          above it; it shows the same selected look (highlight and accent bar) while the page is open. -->
     <NavigationView.PaneFooter>
       <!-- The line keeps the footer from reading as one more list, above all when the lists scroll. -->
-      <Grid x:Name="PaneFooterPanel" Margin="4,4,4,8" Padding="0,8,0,0"
+      <!-- The bottom margin makes 8 with what NavigationView leaves below, as above the button. -->
+      <Grid x:Name="PaneFooterPanel" Margin="4,4,4,1" Padding="0,8,0,0"
             BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
         <Button x:Name="SettingsButton" Click="OnSettingsClick" Background="Transparent" BorderThickness="0"
                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,8"

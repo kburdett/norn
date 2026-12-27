@@ -58,7 +58,7 @@ public partial class App : Application
     /// <summary>
     /// Norn couldn't start (a database from a newer version of Norn, a damaged or locked database,
     /// no tray icon). Carrying on would leave it running with no window and no icon, holding the
-    /// single-instance key so every later launch went to it; so it says why, and exits.
+    /// database so no later launch could start; so it says why, and exits.
     /// </summary>
     private static void FailStartup(Exception exception)
     {

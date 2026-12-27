@@ -23,23 +23,28 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
               <StackPanel Spacing="2" VerticalAlignment="Center">
                 <TextBlock Text="{x:Bind Name}" />
                 <TextBlock Text="{x:Bind Summary}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
               </StackPanel>
-              <Button Grid.Column="1" Click="OnEditClick" VerticalAlignment="Center" Style="{StaticResource IconButtonStyle}"
+              <Button Grid.Column="1" Click="OnNewListClick" VerticalAlignment="Center" Style="{StaticResource IconButtonStyle}"
+                      ToolTipService.ToolTip="New list" AutomationProperties.Name="{x:Bind NewListName}">
+                <FontIcon Glyph="&#xE710;" FontSize="16" />
+              </Button>
+              <Button Grid.Column="2" Click="OnEditClick" VerticalAlignment="Center" Style="{StaticResource IconButtonStyle}"
                       ToolTipService.ToolTip="Edit: display name, user name, password, or test the connection"
                       AutomationProperties.Name="{x:Bind EditName}">
                 <FontIcon Glyph="&#xE70F;" FontSize="16" />
               </Button>
               <!-- CloudDownload, not a refresh arrow: it downloads everything again, and arrows would look like Sync. -->
-              <Button Grid.Column="2" Click="OnRebuildClick" VerticalAlignment="Center" Style="{StaticResource IconButtonStyle}"
+              <Button Grid.Column="3" Click="OnRebuildClick" VerticalAlignment="Center" Style="{StaticResource IconButtonStyle}"
                       ToolTipService.ToolTip="Rebuild from server: throw away Norn's copy of this account and download it again"
                       AutomationProperties.Name="{x:Bind RebuildName}">
                 <FontIcon Glyph="&#xEBD3;" FontSize="16" />
               </Button>
-              <Button Grid.Column="3" Click="OnRemoveClick" VerticalAlignment="Center" Style="{StaticResource IconButtonStyle}"
+              <Button Grid.Column="4" Click="OnRemoveClick" VerticalAlignment="Center" Style="{StaticResource IconButtonStyle}"
                       ToolTipService.ToolTip="Remove this account from Norn (nothing on the server changes)"
                       AutomationProperties.Name="{x:Bind RemoveName}">
                 <FontIcon Glyph="&#xE74D;" FontSize="16" />
@@ -78,6 +83,27 @@
           </ComboBox>
         </Grid>
       </StackPanel>
+
+      <!-- Completed tasks -->
+      <TextBlock Text="Completed tasks" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,16,0,0" />
+      <Grid Padding="16" CornerRadius="8" ColumnSpacing="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <StackPanel Spacing="2" VerticalAlignment="Center">
+          <TextBlock Text="Delete completed tasks" TextWrapping="Wrap" />
+          <TextBlock Text="From every list, here and on the server, once their subtasks are done too. This happens after a sync." TextWrapping="Wrap"
+                     Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </StackPanel>
+        <ComboBox x:Name="DeleteCompletedBox" Grid.Column="1" MinWidth="140" VerticalAlignment="Center" AutomationProperties.Name="Delete completed tasks"
+                  SelectedIndex="{x:Bind ViewModel.DeleteCompletedIndex, Mode=OneTime}" SelectionChanged="OnDeleteCompletedChanged">
+          <ComboBoxItem Content="Never" />
+          <ComboBoxItem Content="After 7 days" />
+          <ComboBoxItem Content="After 30 days" />
+          <ComboBoxItem Content="After 90 days" />
+        </ComboBox>
+      </Grid>
 
       <!-- Sidebar -->
       <TextBlock Text="Sidebar" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,16,0,0" />
@@ -157,7 +183,7 @@
         </Grid.RowDefinitions>
         <StackPanel Spacing="2" VerticalAlignment="Center">
           <TextBlock Text="Let AI agents use your tasks" TextWrapping="Wrap" />
-          <TextBlock Text="Agents that support MCP, such as Claude, can find, add and change your tasks while Norn is running. Before deleting tasks, or adding or changing several at once, Norn asks you. Their changes appear under Agent activity in the status bar, each with its own Undo. Only programs running as you can connect." TextWrapping="Wrap"
+          <TextBlock Text="Agents that support MCP, such as Claude, can find, add and change your tasks while Norn is running. Norn asks you before they delete any. Their changes appear under Agent activity in the status bar, each with its own Undo. Only programs running as you can connect." TextWrapping="Wrap"
                      Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </StackPanel>
         <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ViewModel.AgentAccess, Mode=TwoWay}" AutomationProperties.Name="Let AI agents use your tasks" />

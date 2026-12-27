@@ -148,6 +148,44 @@ public class QuickAddTests
         Assert.Equal(result.Due, result.Start);
     }
 
+    [Theory]
+    [InlineData("every mon", 7)]
+    [InlineData("every tue", 1)] // today is one of its days, even if the time has passed: so is a plain "5pm"
+    [InlineData("every mon, thu", 3)]
+    [InlineData("every weekend", 5)]
+    [InlineData("every other fri", 4)]
+    [InlineData("every day", 1)]
+    [InlineData("every week", 1)]
+    public void ARepeatWithATimeAndNoDateIsDueOnTheFirstOfItsDays(string phrase, int day)
+    {
+        TaskDate expected = new(new DateOnly(2026, 12, day), new TimeOnly(17, 0));
+        foreach (string text in new[] { $"Standup {phrase} 5pm", $"Standup 5pm {phrase}" })
+        {
+            QuickAddResult result = Parse(text);
+            Assert.Equal("Standup", result.Title);
+            Assert.Equal(expected, result.Due);
+            Assert.Equal(expected, result.Start);
+        }
+    }
+
+    [Theory]
+    [InlineData("tomorrow", 7)]
+    [InlineData("dec 7", 7)]
+    [InlineData("dec 9", 14)]
+    public void ATypedDateMovesToTheNextOfTheRepeatsDaysWithOrWithoutATime(string date, int day)
+    {
+        Assert.Equal(Day(12, day), Parse($"Standup every mon {date}").Due);
+        Assert.Equal(new TaskDate(new DateOnly(2026, 12, day), new TimeOnly(17, 0)), Parse($"Standup every mon {date} 5pm").Due);
+    }
+
+    [Fact]
+    public void ATypedStartDateStaysWhenTheDueDateMovesToARepeatDay()
+    {
+        QuickAddResult result = Parse("Standup {dec 2} every mon 5pm");
+        Assert.Equal(Day(12, 2), result.Start);
+        Assert.Equal(new TaskDate(new DateOnly(2026, 12, 7), new TimeOnly(17, 0)), result.Due);
+    }
+
     [Fact]
     public void EveryWithAnExclamationMarkIsJustWords()
     {

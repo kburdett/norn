@@ -134,9 +134,11 @@
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="*" />
                       <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <Button Content="Tomorrow" HorizontalAlignment="Stretch" Click="OnDueTomorrowClick" AutomationProperties.Name="Due tomorrow" />
-                    <Button x:Name="DueNextWeek" Grid.Column="1" Content="Next week" HorizontalAlignment="Stretch" Click="OnDueNextWeekClick"
+                    <Button Content="Today" HorizontalAlignment="Stretch" Click="OnDueTodayClick" AutomationProperties.Name="Due today" />
+                    <Button Grid.Column="1" Content="Tomorrow" HorizontalAlignment="Stretch" Click="OnDueTomorrowClick" AutomationProperties.Name="Due tomorrow" />
+                    <Button x:Name="DueNextWeek" Grid.Column="2" Content="Next week" HorizontalAlignment="Stretch" Click="OnDueNextWeekClick"
                             AutomationProperties.Name="Due next week" />
                   </Grid>
                   <CalendarView x:Name="DueCalendar" SelectionMode="Single" SelectedDatesChanged="OnDueCalendarChanged" />
@@ -169,6 +171,21 @@
             <DropDownButton.Flyout>
               <Flyout x:Name="StartFlyout" Placement="BottomEdgeAlignedLeft" Opening="OnDateFlyoutOpening">
                 <StackPanel Spacing="8">
+                  <!-- From the due date. They leave the flyout open, for a time. -->
+                  <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button Content="{x:Bind ViewModel.Detail.StartAtDueLabel, Mode=OneWay}" HorizontalAlignment="Stretch" Padding="4,5" Click="OnStartAtDueClick"
+                            AutomationProperties.Name="{x:Bind local:Bind.Prefix('Start at the ', ViewModel.Detail.StartAtDueLabel), Mode=OneWay}"
+                            IsEnabled="{x:Bind ViewModel.Detail.HasDueDate, Mode=OneWay, FallbackValue=False}" />
+                    <Button Grid.Column="1" Content="Day before" HorizontalAlignment="Stretch" Padding="4,5" Click="OnStartDayBeforeClick"
+                            AutomationProperties.Name="Start the day before it's due"
+                            IsEnabled="{x:Bind ViewModel.Detail.HasDueDate, Mode=OneWay, FallbackValue=False}" />
+                    <Button Grid.Column="2" Content="Today" HorizontalAlignment="Stretch" Padding="4,5" Click="OnStartTodayClick" AutomationProperties.Name="Start today" />
+                  </Grid>
                   <CalendarView x:Name="StartCalendar" SelectionMode="Single" SelectedDatesChanged="OnStartCalendarChanged" />
                   <TimePicker MinWidth="0" HorizontalAlignment="Stretch" SelectedTime="{x:Bind ViewModel.Detail.StartTime, Mode=OneWay}"
                               SelectedTimeChanged="OnStartTimeChanged" AutomationProperties.Name="Start time"
@@ -286,8 +303,13 @@
 
         <!-- Subtasks: tick one here, or open it by its name. A new one understands dates and so on, as quick add does. -->
         <StackPanel Spacing="4" Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.ShowsSubtasks), Mode=OneWay}">
-          <TextBlock Text="Subtasks" />
-          <ItemsControl x:Name="SubtaskList" ItemsSource="{x:Bind ViewModel.PaneSubtasks}" IsTabStop="False" AutomationProperties.Name="Subtasks">
+          <Grid>
+            <TextBlock Text="Subtasks" VerticalAlignment="Center" />
+            <local:SortButton HorizontalAlignment="Right" Margin="0,-6,0,0" Sort="{x:Bind ViewModel.SubtaskSort, Mode=OneWay}" SortChosen="OnSubtaskSortChosen"
+                              Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.CanSortSubtasks), Mode=OneWay}" />
+          </Grid>
+          <ItemsControl x:Name="SubtaskList" ItemsSource="{x:Bind ViewModel.PaneSubtasks}" IsTabStop="False" AutomationProperties.Name="Subtasks"
+                        ContextRequested="OnSubtaskContextRequested">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:TaskRowViewModel">
                 <Grid ColumnSpacing="4">
@@ -318,15 +340,23 @@
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBox x:Name="SubtaskBox" PlaceholderText="Add a subtask" KeyDown="OnSubtaskBoxKeyDown" AutomationProperties.Name="Add a subtask"
+            <TextBox x:Name="SubtaskBox" PlaceholderText="Book hotel fri 5pm p3" PlaceholderForeground="{ThemeResource TextFillColorTertiaryBrush}" KeyDown="OnSubtaskBoxKeyDown" AutomationProperties.Name="Add a subtask"
                      Text="{x:Bind ViewModel.SubtaskText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                      AutomationProperties.HelpText="{x:Bind ViewModel.SubtaskPreview, Mode=OneWay}" />
-            <Button Grid.Column="1" Content="Add" Click="OnAddSubtaskClick" AutomationProperties.Name="Add the subtask" />
+            <!-- The margin lets it be as tall as a finger needs, without making the row taller. -->
+            <ToggleButton x:Name="SubtaskHelpButton" Grid.Column="1" Padding="0" MinWidth="40" MinHeight="40" Margin="-4"
+                          Background="Transparent" BorderThickness="0" IsTabStop="False" Click="OnSubtaskHelpClick"
+                          ToolTipService.ToolTip="Syntax help (F1)" AutomationProperties.Name="Syntax help">
+              <FontIcon Glyph="&#xE897;" FontSize="14" />
+            </ToggleButton>
+            <Button Grid.Column="2" Content="Add" Click="OnAddSubtaskClick" AutomationProperties.Name="Add the subtask" />
           </Grid>
           <TextBlock Text="{x:Bind ViewModel.SubtaskPreview, Mode=OneWay}" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite"
                      Visibility="{x:Bind local:Bind.VisibleIfText(ViewModel.SubtaskPreview), Mode=OneWay}" />
+          <Grid x:Name="SubtaskHelp" Visibility="Collapsed" Margin="0,4,0,0" ColumnSpacing="16" RowSpacing="4" />
         </StackPanel>
 
         <!-- Notes: shown formatted (Markdown; web, email, phone and street-address links), with
@@ -352,7 +382,8 @@
                    Text="{x:Bind ViewModel.Detail.Description, Mode=OneWay}" AutomationProperties.Name="Notes"
                    IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}"
                    Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.IsEditingNotes), Mode=OneWay, FallbackValue=Collapsed}"
-                   AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120" LostFocus="OnDetailDescriptionLostFocus" />
+                   AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120" LostFocus="OnDetailDescriptionLostFocus"
+                   ContextMenuOpening="OnNotesMenuOpening" />
         </StackPanel>
 
         <!-- Used less often. -->
@@ -405,7 +436,7 @@
           </Grid>
         </Grid>
 
-        <Button Click="OnDeleteClick" Margin="0,8,0,0" ToolTipService.ToolTip="Delete this task (Delete)"
+        <Button Click="OnDeleteClick" HorizontalAlignment="Right" Margin="0,8,0,0" ToolTipService.ToolTip="Delete this task (Delete)"
                 AutomationProperties.Name="Delete task"
                 IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
           <StackPanel Orientation="Horizontal" Spacing="8">

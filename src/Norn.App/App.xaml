@@ -133,6 +133,11 @@
         <Setter Property="BorderBrush" Value="{ThemeResource PriorityHighBrush}" />
       </Style>
 
+      <!-- A style, too, so the color follows a theme change (SubtaskLines). -->
+      <Style x:Key="SubtaskLineStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
+      </Style>
+
       <!-- The sidebar's counts: plain numbers, so that only Overdue's stands out. -->
       <Style x:Key="CountInfoBadgeStyle" TargetType="InfoBadge" BasedOn="{StaticResource DefaultInfoBadgeStyle}">
         <Setter Property="Background" Value="Transparent" />

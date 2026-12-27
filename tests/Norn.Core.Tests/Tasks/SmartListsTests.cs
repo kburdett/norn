@@ -12,10 +12,10 @@ public class SmartListsTests
     private static TaskMoment? Due(string? value, string? utc = null) => TaskMoment.Parse(value, utc, s_newYork);
 
     private static bool In(SmartList list, string? due, string? utc = null, bool open = true) =>
-        SmartLists.Includes(list, open, Due(due, utc), start: null, s_now);
+        SmartLists.Includes(list, open, inFocus: false, Due(due, utc), start: null, s_now);
 
     private static bool Current(string? start, string? startUtc = null, bool open = true) =>
-        SmartLists.Includes(SmartList.Started, open, due: null, Due(start, startUtc), s_now);
+        SmartLists.Includes(SmartList.Started, open, inFocus: false, due: null, Due(start, startUtc), s_now);
 
     [Theory]
     [InlineData(null, null, true)]                                         // no start date: current
@@ -79,28 +79,22 @@ public class SmartListsTests
         Assert.True(In(SmartList.Today, "2026-12-01T03:00:00Z", "2026-12-01T03:00:00Z"));
     }
 
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)] // done
+    public void FocusIsOpenTasksPickedForItWhateverTheirDates(bool open, bool inFocus, bool expected)
+    {
+        Assert.Equal(expected, SmartLists.Includes(SmartList.Focus, open, inFocus, due: null, start: null, s_now));
+        Assert.Equal(expected, SmartLists.Includes(SmartList.Focus, open, inFocus, Due("2027-03-01"), Due("2027-02-01"), s_now));
+    }
+
     [Fact]
     public void AllIsEveryOpenTaskAndNoListShowsCompletedOnes()
     {
         Assert.True(In(SmartList.All, null));
         foreach (SmartList list in Enum.GetValues<SmartList>())
             Assert.False(In(list, "2026-11-30", open: false));
-    }
-
-    [Fact]
-    public void OrdersByDueTimedBeforeDateOnlyOnTheSameDayUndatedLast()
-    {
-        (string Title, TaskMoment? Due)[] tasks = new (string Title, TaskMoment? Due)[]
-        {
-            ("undated", null),
-            ("tomorrow", Due("2026-12-01")),
-            ("today, date only", Due("2026-11-30")),
-            ("today at 9", Due("2026-11-30T09:00:00", "2026-11-30T14:00:00Z")),
-            ("overdue", Due("2026-11-27")),
-        };
-
-        Assert.Equal(["overdue", "today at 9", "today, date only", "tomorrow", "undated"],
-            SmartLists.Order(tasks, t => t.Due, t => t.Title).Select(t => t.Title));
     }
 
     [Fact]

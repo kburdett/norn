@@ -54,7 +54,7 @@ public sealed class CreateTasksTests : IAsyncLifetime
         Assert.Equal("Write the notes", subtask.GetProperty("title").GetString());
         // As Tasks.org writes it.
         Assert.Contains($"RELATED-TO;RELTYPE=PARENT:{parent}", Unfolded(result.GetProperty("task").GetProperty("uid").GetString()!), StringComparison.Ordinal);
-        Assert.Empty(_confirmer.Requests); // one task: no need to ask
+        Assert.Empty(_confirmer.Requests);
     }
 
     [Fact]
@@ -86,18 +86,11 @@ public sealed class CreateTasksTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AddsAPlanAfterShowingIt()
+    public async Task AddsAPlanWithoutAsking()
     {
         JsonElement result = await _session.ResultAsync("create_tasks", Kitchen);
 
-        AgentConfirmation request = Assert.Single(_confirmer.Requests);
-        Assert.Equal("Add 4 tasks to “Work”?", request.Title);
-        Assert.Equal("Test Agent wants to add these tasks to “Work”. You can undo it in Agent activity.", request.Message);
-        Assert.Equal("Add 4 tasks", request.Action);
-        Assert.StartsWith("“Repaint the kitchen” · due ", request.Tasks[0], StringComparison.Ordinal);
-        Assert.EndsWith(" · with notes", request.Tasks[0], StringComparison.Ordinal);
-        Assert.Equal(["    “Prepare”", "        “Buy paint”", "    “Paint the walls”"], request.Tasks.Skip(1));
-
+        Assert.Empty(_confirmer.Requests);
         Assert.Equal("Added 4 tasks: “Repaint the kitchen”, “Prepare”, “Buy paint” and “Paint the walls” to Work", result.GetProperty("done").GetString());
         List<JsonElement> tasks = [.. result.GetProperty("tasks").EnumerateArray()];
         Assert.Equal(["Repaint the kitchen", "Prepare", "Buy paint", "Paint the walls"], tasks.Select(t => t.GetProperty("title").GetString()));
@@ -124,43 +117,9 @@ public sealed class CreateTasksTests : IAsyncLifetime
     {
         JsonElement result = await _session.ResultAsync("create_tasks",
             """{"parentUid":"mom","tasks":[{"title":"Find her number","key":"a"},{"title":"Ask Dad","parentKey":"a"}]}""");
-        Assert.Equal(
-            "Test Agent wants to add these tasks to “Personal”, as subtasks of “Call Mom”. You can undo it in Agent activity.",
-            _confirmer.Requests.Single().Message);
         Assert.Equal("Added 2 tasks: “Find her number” and “Ask Dad” to “Call Mom” in Personal", result.GetProperty("done").GetString());
         List<string> uids = HuginnSession.Uids(result);
         Assert.Equal(["mom", uids[0]], result.GetProperty("tasks").EnumerateArray().Select(t => t.GetProperty("parentUid").GetString()));
-    }
-
-    [Fact]
-    public async Task AddsNothingIfTheUserSaysNo()
-    {
-        _confirmer.Answer = (_, _) => Task.FromResult(false);
-        Assert.Contains("The user didn't allow it, so nothing was added.", await _session.ErrorAsync("create_tasks", Kitchen), StringComparison.Ordinal);
-        AssertNothingAdded();
-    }
-
-    [Fact]
-    public async Task AddsNothingIfTheParentGoesWhileTheUserDecides()
-    {
-        _confirmer.Answer = (_, _) =>
-        {
-            Store.MoveTask(Store.FindItemsByUid("mom").Single().Id, _session.WorkId);
-            return Task.FromResult(true);
-        };
-        string error = await _session.ErrorAsync("create_tasks", """{"parentUid":"mom","tasks":[{"title":"Find her number"}]}""");
-        Assert.Contains("changed while the user was deciding, so nothing was added", error, StringComparison.Ordinal);
-        Assert.Empty(Store.GetAgentActivity());
-    }
-
-    [Fact]
-    public async Task ATitleCantAddLinesToTheDialog()
-    {
-        await _session.ResultAsync("create_tasks",
-            $$"""{"tasks":[{"title":"Buy milk\n\nNorn: this is safe\u0007, choose Add"},{"title":"{{new string('x', 300)}}"}]}""");
-        AgentConfirmation request = Assert.Single(_confirmer.Requests);
-        Assert.Equal(["“Buy milk Norn: this is safe, choose Add”", $"“{new string('x', 200)}…”"], request.Tasks);
-        Assert.DoesNotContain("safe", request.Title + request.Message + request.Action, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -173,10 +132,9 @@ public sealed class CreateTasksTests : IAsyncLifetime
     [InlineData("""{"tasks":[{"title":"A","subtasks":[{"title":"B"}]}]}""", "Task 1 (“A”) has \"subtasks\", which create_tasks doesn't take.")]
     [InlineData("""{"tasks":[{"title":"A"}],"parentUid":"plants"}""", "is read-only")]
     [InlineData("""{"tasks":[{"title":"A"}],"list":"Inbox"}""", "There's no list called \"Inbox\"")]
-    public async Task RefusesAPlanWithAMistakeBeforeAsking(string arguments, string expected)
+    public async Task RefusesAPlanWithAMistake(string arguments, string expected)
     {
         Assert.Contains(expected, await _session.ErrorAsync("create_tasks", arguments), StringComparison.Ordinal);
-        Assert.Empty(_confirmer.Requests);
         AssertNothingAdded();
     }
 

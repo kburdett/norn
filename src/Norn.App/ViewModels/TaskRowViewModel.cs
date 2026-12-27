@@ -174,6 +174,9 @@ public sealed partial class TaskRowViewModel : TaskListRow
     /// <summary>Its subtasks are hidden.</summary>
     public bool IsCollapsed { get; }
 
+    /// <summary>Its subtasks are in the rows below it.</summary>
+    public bool ShowsSubtasks => HasSubtasks && !IsCollapsed;
+
     /// <summary>Chevron: down while the subtasks show, right when they're hidden (as on the completed section).</summary>
     public string CollapseGlyph => IsCollapsed ? "\uE76C" : "\uE70D";
 
