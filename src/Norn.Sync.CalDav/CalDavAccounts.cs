@@ -260,7 +260,7 @@ public static class CalDavAccounts
         return states;
     }
 
-    private static Uri UrlOf(CalDavClient client, StoredCalendar list) => new(client.ServerUrl, list.Href);
+    internal static Uri UrlOf(CalDavClient client, StoredCalendar list) => new(client.ServerUrl, list.Href);
 
     private static StoredAccount Remember(PimStore store, CalDavClient client, CalDavDiscoveryResult discovery)
     {
@@ -269,7 +269,7 @@ public static class CalDavAccounts
         return account;
     }
 
-    private static void RememberLists(PimStore store, long accountId, IReadOnlyList<CalDavCalendar> calendars)
+    internal static void RememberLists(PimStore store, long accountId, IReadOnlyList<CalDavCalendar> calendars)
     {
         foreach (CalDavCalendar calendar in calendars)
         {

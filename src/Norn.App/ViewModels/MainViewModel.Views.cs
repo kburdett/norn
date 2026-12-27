@@ -113,6 +113,7 @@ public sealed partial class MainViewModel
             }
         }
         CanSort = view is not TaskView.Search && rows.Count > 0;
+        ManagedList = view is TaskView.List(var shownId) ? Lists.FirstOrDefault(l => l.Id == shownId && !l.IsReadOnly) : null;
         ReplaceRows(rows);
         QuickAddPreview = PreviewFor(QuickAddText); // the view decides the default list
     }

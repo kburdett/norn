@@ -44,6 +44,11 @@ public sealed partial class SettingsPage : UserControl
         if (dialog.SavedName is { } name) Main.OnAccountEdited(name);
     }
 
+    private async void OnNewListClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is AccountRowViewModel account) await ListCommands.NewAsync(XamlRoot, Main, account.Id);
+    }
+
     private async void OnRebuildClick(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not AccountRowViewModel account) return;

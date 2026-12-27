@@ -6,12 +6,17 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Norn.App.Services;
 using Norn.App.ViewModels;
 using Norn.Core.Tasks;
+using Windows.Foundation;
 
 namespace Norn.App;
+
+/// <summary>A list's menu was asked for, at an entry of the sidebar.</summary>
+public sealed record ListMenuRequest(TaskListViewModel List, FrameworkElement Item, FlyoutShowOptions Where);
 
 /// <summary>The sidebar, with the rest of the window (<see cref="Body"/>) beside it.</summary>
 public sealed partial class Sidebar : UserControl
@@ -36,6 +41,12 @@ public sealed partial class Sidebar : UserControl
 
     /// <summary>The user picked a list, a smart list or a category.</summary>
     public event EventHandler<TaskView>? ViewChosen;
+
+    /// <summary>"+" on an account; its ID.</summary>
+    public event EventHandler<long>? NewListRequested;
+
+    /// <summary>A list was right-clicked, or the Menu key pressed on it.</summary>
+    public event EventHandler<ListMenuRequest>? ListMenuRequested;
 
     public event EventHandler? SettingsChosen;
 
@@ -158,7 +169,7 @@ public sealed partial class Sidebar : UserControl
 
     private object NewItem(SidebarEntry entry) => entry switch
     {
-        SidebarEntry.Header header => new NavigationViewItemHeader { Content = header.Text },
+        SidebarEntry.Header header => NewHeader(header),
         SidebarEntry.View view => NewViewItem(view),
         SidebarEntry.AllCategories => CategoriesItem(),
     };
@@ -167,8 +178,55 @@ public sealed partial class Sidebar : UserControl
     {
         NavigationViewItem item = new() { Tag = view.Target, Content = new EntryContent(), Icon = NewIcon(view.Target) };
         Show(view, item);
+        if (view.Target is TaskView.List(var id))
+        {
+            item.ContextRequested += (_, args) =>
+            {
+                if (ViewModel.Lists.FirstOrDefault(l => l.Id == id) is not { } list) return;
+                args.Handled = true;
+                FlyoutShowOptions where = new();
+                if (args.TryGetPosition(item, out Point at)) where.Position = at; // none from the keyboard: beside the entry
+                ListMenuRequested?.Invoke(this, new ListMenuRequest(list, item, where));
+            };
+        }
         if (view.Target is TaskView.List) item.Loaded += (_, _) => ArrangeDot(item); // it has no template to add the letter to before
         return item;
+    }
+
+    /// <summary>
+    /// A heading; an account's has "+" to add a list. That's added to its template, which only shows
+    /// text, once it has one.
+    /// </summary>
+    private NavigationViewItemHeader NewHeader(SidebarEntry.Header header)
+    {
+        NavigationViewItemHeader item = new() { Content = header.Text };
+        if (header.AccountId is not { } account) return item;
+        item.IsEnabled = true; // NavigationView's headers aren't, and the button wouldn't be either
+        item.Loaded += (_, _) => AddNewListButton(item, header.Text, account);
+        return item;
+    }
+
+    private void AddNewListButton(NavigationViewItemHeader item, string accountName, long accountId)
+    {
+        if (VisualTree.FindNamed(item, "InnerHeaderGrid") is not Grid grid || grid.Children.OfType<Button>().Any()) return;
+        grid.HorizontalAlignment = HorizontalAlignment.Stretch;
+        if (VisualTree.FindNamed(item, "HeaderText") is TextBlock text)
+        {
+            text.TextTrimming = TextTrimming.CharacterEllipsis;
+            text.Margin = new Thickness(0, 0, 44, 0); // clear of the button
+        }
+        Button add = new()
+        {
+            Style = (Style)Application.Current.Resources["QuietIconButtonStyle"],
+            Content = new FontIcon { Glyph = "\uE710", FontSize = 14 }, // Add
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Navigation.IsPaneOpen ? Visibility.Visible : Visibility.Collapsed,
+        };
+        add.Click += (_, _) => NewListRequested?.Invoke(this, accountId);
+        ToolTipService.SetToolTip(add, "New list");
+        AutomationProperties.SetName(add, $"New list in {accountName}");
+        grid.Children.Add(add);
     }
 
     private NavigationViewItem CategoriesItem()
@@ -268,6 +326,10 @@ public sealed partial class Sidebar : UserControl
                 continue;
             }
             if (categories) entry.Visibility = open ? Visibility.Visible : Visibility.Collapsed; // they come last
+            if (entry is NavigationViewItemHeader && VisualTree.FindNamed(entry, "InnerHeaderGrid") is Grid header)
+            {
+                foreach (Button add in header.Children.OfType<Button>()) add.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            }
             if (entry is not NavigationViewItem item) continue;
             if (item.Tag is TaskView.List) ArrangeDot(item);
             if (item.InfoBadge is not { } badge) continue;

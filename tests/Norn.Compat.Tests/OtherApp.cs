@@ -68,6 +68,18 @@ internal sealed class OtherApp : IDisposable
             new XElement(s_apple + "calendar-color", color),
             new XElement(s_c + "supported-calendar-component-set", new XElement(s_c + "comp", new XAttribute("name", "VTODO")))))).ToString());
 
+    /// <summary>Makes a list for tasks and events.</summary>
+    public async Task<string> CreateCalendarAsync(string path, string name)
+    {
+        await SendAsync("MKCALENDAR", path, new XElement(s_c + "mkcalendar",
+            new XElement(s_d + "set", new XElement(s_d + "prop",
+                new XElement(s_d + "displayname", name),
+                new XElement(s_c + "supported-calendar-component-set",
+                    new XElement(s_c + "comp", new XAttribute("name", "VTODO")),
+                    new XElement(s_c + "comp", new XAttribute("name", "VEVENT")))))).ToString());
+        return path;
+    }
+
     public Task RenameListAsync(string path, string name) => SendAsync("PROPPATCH", path, new XElement(s_d + "propertyupdate",
         new XElement(s_d + "set", new XElement(s_d + "prop", new XElement(s_d + "displayname", name)))).ToString());
 

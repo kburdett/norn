@@ -77,6 +77,19 @@ internal sealed class NornDevice : IAsyncDisposable
         Store.GetCalendars(_account.Id).Single(
             c => c.Href.EndsWith("/" + path.TrimEnd('/')[(path.TrimEnd('/').LastIndexOf('/') + 1)..] + "/", StringComparison.Ordinal));
 
+    /// <returns>Its path.</returns>
+    public async Task<string> CreateListAsync(string name, string color)
+    {
+        long? id = await CalDavLists.CreateAsync(_client, _writer, _account, name, color, Token);
+        return Store.GetCalendars(_account.Id).Single(c => c.Id == id).Href;
+    }
+
+    public Task UpdateListAsync(string path, string name, string color) =>
+        CalDavLists.UpdateAsync(_client, _writer, List(path), name, color, Token);
+
+    public Task DeleteListAsync(string path, int knownTasks) =>
+        CalDavLists.DeleteAsync(_client, _writer, _account, List(path).Id, knownTasks, cancellationToken: Token);
+
     public IReadOnlyList<StoredTask> Tasks(string listPath) => Store.GetTasks(List(listPath).Id);
 
     public IEnumerable<string?> Titles(string listPath) => Tasks(listPath).Select(t => t.Summary).Order(StringComparer.Ordinal);

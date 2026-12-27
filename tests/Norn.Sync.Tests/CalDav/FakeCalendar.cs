@@ -26,6 +26,7 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
 
     private static readonly XNamespace s_d = "DAV:";
     private static readonly XNamespace s_c = "urn:ietf:params:xml:ns:caldav";
+    private static readonly XNamespace s_apple = "http://apple.com/ns/ical/";
     private static readonly XNamespace s_cs = "http://calendarserver.org/ns/";
 
     private readonly Dictionary<string, (string ETag, string Data)> _items = new(StringComparer.Ordinal);
@@ -38,6 +39,12 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
 
     /// <summary>The task lists in the calendar home, by path, with their names.</summary>
     public Dictionary<string, string> Lists { get; } = new(StringComparer.Ordinal) { [Path] = "Tasks", [OtherPath] = "Other" };
+
+    /// <summary>The colors of the lists that have one, by path.</summary>
+    public Dictionary<string, string> Colors { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>A property the server won't change ("displayname" or "calendar-color"): then it changes none, as RFC 4918 says.</summary>
+    public string? Protected { get; set; }
 
     /// <summary>Lists the calendar home's listing leaves out, though they're there.</summary>
     public HashSet<string> Unlisted { get; } = [];
@@ -123,6 +130,10 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
     /// <summary>Another client's upload, as it is (e.g. text that isn't iCalendar).</summary>
     public void PutRaw(string name, string data) => Store(Href(name, Path), data);
 
+    /// <summary>Makes what's there a calendar event instead of a task.</summary>
+    public void MakeEvent(string name, string collection) => Store(Href(name, collection),
+        Data(name, collection).Replace("VTODO", "VEVENT", StringComparison.Ordinal).Replace("STATUS:NEEDS-ACTION\r\n", "", StringComparison.Ordinal));
+
     public void Delete(string name, string collection = Path)
     {
         _version++;
@@ -158,6 +169,9 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
         string kind = collection is null ? $"{request.Method.Method} {path[(path.LastIndexOf('/') + 1)..]}"
             : body.Contains("multiget", StringComparison.Ordinal) ? prefix + "multiget" : prefix + request.Method.Method;
         if (_during.Remove(kind, out Func<Task>? during)) await during();
+
+        if (request.Method.Method is "MKCALENDAR" or "PROPPATCH" || (collection is not null && request.Method.Method == "DELETE"))
+            return ManageList(request.Method.Method, path, body);
 
         if (!Lists.Keys.Any(l => path.StartsWith(l, StringComparison.Ordinal)))
         {
@@ -232,6 +246,31 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
         }
     }
 
+    private HttpResponseMessage ManageList(string method, string path, string body)
+    {
+        Requests.Add(method);
+        if (_failures.TryGetValue(method, out Queue<HttpStatusCode>? failures) && failures.Count > 0) return new HttpResponseMessage(failures.Dequeue());
+        if (method == "DELETE")
+        {
+            DeleteList(path);
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
+        if (method == "PROPPATCH" && !Lists.ContainsKey(path)) return new HttpResponseMessage(HttpStatusCode.NotFound);
+
+        List<XElement> set = XDocument.Parse(body).Descendants(s_d + "prop").Single().Elements().ToList();
+        bool refused = set.Any(p => p.Name.LocalName == Protected);
+        if (!refused)
+        {
+            if (set.FirstOrDefault(p => p.Name == s_d + "displayname") is { } name) Lists[path] = name.Value;
+            if (set.FirstOrDefault(p => p.Name == s_apple + "calendar-color") is { } color) Colors[path] = color.Value;
+        }
+        if (method == "MKCALENDAR" && !refused) return new HttpResponseMessage(HttpStatusCode.Created);
+        return MultiStatus(new XElement(s_d + "response", new XElement(s_d + "href", path), set.Select(p => new XElement(s_d + "propstat",
+            new XElement(s_d + "prop", new XElement(p.Name)),
+            new XElement(s_d + "status", !refused ? "HTTP/1.1 200 OK"
+                : p.Name.LocalName == Protected ? "HTTP/1.1 403 Forbidden" : "HTTP/1.1 424 Failed Dependency")))));
+    }
+
     private static string? Header(HttpRequestMessage request, string name) =>
         request.Headers.TryGetValues(name, out IEnumerable<string>? values) ? values.Single() : null;
 
@@ -250,6 +289,7 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
                 new XElement(s_d + "resourcetype", new XElement(s_d + "collection"), new XElement(s_c + "calendar")),
                 new XElement(s_d + "displayname", list.Value),
                 new XElement(s_c + "supported-calendar-component-set", new XElement(s_c + "comp", new XAttribute("name", "VTODO"))));
+            if (Colors.TryGetValue(list.Key, out string? color)) prop.Add(new XElement(s_apple + "calendar-color", color));
             return Response(list.Key, prop);
         }),
     ]);

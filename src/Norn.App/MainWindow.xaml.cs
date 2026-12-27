@@ -32,6 +32,8 @@ public sealed partial class MainWindow : Window
         _settings = settings;
         InitializeComponent();
         Sidebar.Attach(viewModel, settings);
+        Sidebar.NewListRequested += (_, account) => AddListAsync(account).Forget();
+        Sidebar.ListMenuRequested += (_, asked) => ListMenu(asked.List).ShowAt(asked.Item, asked.Where);
         DetailPane.Attach(viewModel);
         StatusBar.Attach(viewModel);
 

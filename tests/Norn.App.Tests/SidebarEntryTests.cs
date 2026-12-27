@@ -19,7 +19,7 @@ public sealed class SidebarEntryTests : AppTestBase
             Assert.Equal(
                 [
                     new SidebarEntry.View(new TaskView.Smart(SmartList.All), "All", 1),
-                    new SidebarEntry.Header("norn@cloud.example.com"),
+                    new SidebarEntry.Header("norn@cloud.example.com", AccountId),
                     new SidebarEntry.View(new TaskView.List(Inbox.Id), "Inbox", 0),
                     new SidebarEntry.View(new TaskView.List(main.Lists.Single(l => l.Name == "Shared").Id), "Shared", 0) { IsReadOnly = true },
                     new SidebarEntry.View(new TaskView.List(Work.Id), "Work", 1),

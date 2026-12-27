@@ -5,6 +5,7 @@ using Norn.App.Services;
 using Norn.App.ViewModels;
 using Norn.Data;
 using Norn.Sync;
+using Norn.Sync.CalDav;
 
 namespace Norn.App.Tests;
 
@@ -26,7 +27,7 @@ public abstract class AppTestBase : IAsyncLifetime
         Inbox = AddList("Inbox");
         Work = AddList("Work");
         Credentials = new TestCredentials();
-        Accounts = new AccountsService(Database, Credentials, Clock);
+        Accounts = new AccountsService(Database, Credentials, Clock, () => Server ?? CalDavClient.CreateDefaultHandler());
         Scheduler = new SyncScheduler<SyncSummary>(
             (_, cancellationToken) => Sync(cancellationToken), summary => summary.Succeeded, () => IsOnline, Clock, SyncSchedule.Default);
         Huginn = new Huginn(Database, "norn-app-tests-" + Guid.NewGuid().ToString("N"), Clock);
@@ -46,6 +47,9 @@ public abstract class AppTestBase : IAsyncLifetime
     protected StoredCalendar Work { get; }
 
     private protected TestCredentials Credentials { get; }
+
+    /// <summary>The server the accounts are on, for a test that needs one.</summary>
+    private protected HttpMessageHandler? Server { get; set; }
 
     protected AccountsService Accounts { get; }
 

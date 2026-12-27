@@ -158,6 +158,20 @@ If the home can't be listed, or leaves out a token a list used to have, each lis
 - **412 means the server's copy changed or is gone**, so Norn fetches it to find out. Gone is success for a delete. The exception is a task too big for the server, which some refuse with 412 too: that's a failure.
 - Failures retry after 1, 2, 4… minutes, up to an hour.
 
+### Managing lists
+
+Lists are made, renamed, recolored and deleted with standard requests only (`CalDavLists`), so nothing here depends on the server being Nextcloud. Unlike changes to tasks they aren't kept for later: they need a connection, and Norn's own copy changes only once the server's has. A server that refuses is an error the user sees.
+
+| Change | Request |
+| --- | --- |
+| New list | `MKCALENDAR` (RFC 4791) in the calendar home, for tasks only, at an address that's a new GUID |
+| Name, color | `PROPPATCH` (RFC 4918). The answer is read property by property, as a refusal comes inside a 207. The color is Apple's `calendar-color`, which other apps use too. Norn offers ten, or any from Windows' color picker |
+| Delete | `DELETE` on the list |
+
+**Deleting a list can't be undone,** so Norn asks first and says how many tasks go. It then syncs the account, and keeps the list if that finds more tasks than the user was told, changes the server doesn't have, or calendar events, which Norn doesn't show.
+
+A deleted list's ID isn't given to another (`last_collection`), or undoing an old change could put a task in the wrong list.
+
 ### Conflicts
 
 An update refused with 412 is merged three ways (`TaskMerge`) against its base version and pushed again.
@@ -232,6 +246,7 @@ There are also resources (`norn://lists`, `norn://today`, `norn://overdue`, `nor
 Minimal, keyboard-first, and stock WinUI controls wherever possible.
 
 - **The sidebar** has smart lists, then task lists by account, then categories. As icons only, a list's dot has its first letter, and one **Categories** button opens the full sidebar.
+- **Lists are managed** from the **⋯** beside a list's name or its menu in the sidebar. **+** beside an account, there or in Settings, adds one. A read-only list can't be changed.
 - **Targets are finger-sized for everyone,** with no touch mode: 40 × 40 for an icon button (`IconButtonStyle`), or 32 high if it's at least 120 wide. The area that reacts can be larger than what's drawn, as with the task checkbox. The status bar is the exception, at 32 high. Anything behind a hover, right-click or shortcut also has a visible way in.
 - **Smart lists** cover every account: **Today** (due today or earlier), **Focus** (see [Focus](#focus)), **Upcoming** (the next 7 days), **Overdue**, **Started** (start date reached, or none; agents know it as `current`) and **All**. A task whose start is in the future hasn't started, even if it equals the due date.
 - **Lists refresh in place.** Only rows that changed are touched, so scroll position and focus survive a sync.

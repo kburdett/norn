@@ -233,6 +233,45 @@ public sealed partial class AccountsService : IAsyncDisposable
             return await SyncCoreAsync(account, new SyncOptions(Rediscover: true), CancellationToken.None).ConfigureAwait(false);
         });
 
+    // ---- Lists (design: "Managing lists") ----
+
+    /// <summary>Makes a list on the server.</summary>
+    /// <returns>Its ID; null if it's made but arrives with the next sync.</returns>
+    /// <exception cref="CalDavException">The server couldn't be reached, or didn't make it.</exception>
+    public Task<long?> CreateListAsync(long accountId, string name, string color) =>
+        RunForAccountsAsync(async () =>
+        {
+            StoredAccount account = await GetAccountAsync(accountId).ConfigureAwait(false);
+            using CalDavClient client = CalDavAccounts.Connect(account, _credentials, Handler(account.UserName));
+            long? list = await CalDavLists.CreateAsync(client, _writer, account, name, color).ConfigureAwait(false);
+            _log.ListManaged("Made", list, accountId);
+            return list;
+        });
+
+    /// <summary>Changes a list's name, and its color unless that's null, on the server and here.</summary>
+    /// <exception cref="CalDavException">The server couldn't be reached, or didn't take the change.</exception>
+    public Task UpdateListAsync(long accountId, long listId, string name, string? color) =>
+        RunForAccountsAsync(async () =>
+        {
+            StoredAccount account = await GetAccountAsync(accountId).ConfigureAwait(false);
+            StoredCalendar list = await _writer.RunAsync(s => s.GetCalendars(accountId).FirstOrDefault(l => l.Id == listId)).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("That list no longer exists.");
+            using CalDavClient client = CalDavAccounts.Connect(account, _credentials, Handler(account.UserName));
+            await CalDavLists.UpdateAsync(client, _writer, list, name, color).ConfigureAwait(false);
+            _log.ListManaged("Changed", listId, accountId);
+        });
+
+    /// <summary>Deletes a list and its tasks on the server and here, after a sync (see <see cref="CalDavLists.DeleteAsync"/>).</summary>
+    /// <exception cref="CalDavException">It wasn't deleted.</exception>
+    public Task DeleteListAsync(long accountId, long listId, int knownTasks) =>
+        RunForAccountsAsync(async () =>
+        {
+            StoredAccount account = await GetAccountAsync(accountId).ConfigureAwait(false);
+            using CalDavClient client = CalDavAccounts.Connect(account, _credentials, Handler(account.UserName));
+            await CalDavLists.DeleteAsync(client, _writer, account, listId, knownTasks, _clock).ConfigureAwait(false);
+            _log.ListManaged("Deleted", listId, accountId);
+        });
+
     /// <summary>Removes an account, everything Norn holds for it, and its saved password.</summary>
     /// <returns>False if the account is gone but Credential Manager still has its password.</returns>
     public Task<bool> RemoveAccountAsync(long accountId) =>

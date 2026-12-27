@@ -280,11 +280,12 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         {
             CurrentView = null;
             CanSort = false;
+            ManagedList = null;
             Tasks.Clear();
             Heading = HasAccounts ? "Norn" : "Welcome to Norn";
             Subheading = "";
             EmptyMessage = HasAccounts
-                ? "This account has no task lists yet."
+                ? "There are no task lists yet. To add one, open Settings and choose + on your account."
                 : "Norn keeps your tasks from Nextcloud, or any CalDAV server, on this PC. "
                     + "View and change them here, even offline, and they sync both ways. "
                     + "Add an account to start.";

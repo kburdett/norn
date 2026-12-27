@@ -143,9 +143,16 @@
                    TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
         <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.Subheading, Mode=OneWay}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                    Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-        <local:SortButton Grid.RowSpan="2" Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center"
-                          Sort="{x:Bind ViewModel.Sort, Mode=OneWay}" SortChosen="OnSortChosen"
-                          Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.CanSort), Mode=OneWay}" />
+        <StackPanel Grid.RowSpan="2" Grid.Column="1" Margin="16,0,0,0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+          <local:SortButton VerticalAlignment="Center"
+                            Sort="{x:Bind ViewModel.Sort, Mode=OneWay}" SortChosen="OnSortChosen"
+                            Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.CanSort), Mode=OneWay}" />
+          <Button Style="{StaticResource QuietIconButtonStyle}" Click="OnListMenuClick"
+                  ToolTipService.ToolTip="Edit or delete this list" AutomationProperties.Name="List options"
+                  Visibility="{x:Bind local:Bind.VisibleIfAny(ViewModel.ManagedList), Mode=OneWay}">
+            <FontIcon Glyph="&#xE712;" FontSize="16" />
+          </Button>
+        </StackPanel>
 
         <!-- Accounts that can't sign in: nothing of theirs syncs until the user fixes it, so it's said
              here. Trouble that passes on its own (the network) stays in the status bar. -->

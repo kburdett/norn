@@ -16,6 +16,7 @@ On every server:
 - **Signing in:** finding the lists from the server's address alone, and telling a wrong password from other problems.
 - **Norn's changes reach other apps:** new, edited, completed, reopened, repeating, moved and deleted tasks.
 - **Other apps' changes reach Norn,** new and renamed lists included, with one request when nothing changed.
+- **Managing lists:** those made, renamed, recolored and deleted in Norn reach other apps, and one with calendar events isn't deleted.
 - **Conflicts:** edits on both sides merge or keep both values, and nothing is deleted that Norn hasn't seen.
 - **Nothing is lost:** every file in `tests/corpus` and `tests/fixtures` goes from another app to the server, through an edit in Norn, and back.
 - **Trouble:** a server restored from a backup, a task too big for the server, and file names Norn wouldn't choose.
