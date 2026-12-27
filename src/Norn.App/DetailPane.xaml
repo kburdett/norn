@@ -407,7 +407,7 @@
           </Grid>
         </Grid>
 
-        <Button Click="OnDeleteClick" Margin="0,8,0,0" ToolTipService.ToolTip="Delete this task (Delete)"
+        <Button Click="OnDeleteClick" HorizontalAlignment="Right" Margin="0,8,0,0" ToolTipService.ToolTip="Delete this task (Delete)"
                 AutomationProperties.Name="Delete task"
                 IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}">
           <StackPanel Orientation="Horizontal" Spacing="8">
