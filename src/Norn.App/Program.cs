@@ -28,7 +28,8 @@ internal static partial class Program
         if (HasArgument(Environment.CommandLine, Uninstaller.Uninstall))
         {
             // The installer's cleanup: never shows anything, and never hands off to a running Norn.
-            Uninstaller.Run(Unregister, HasArgument(Environment.CommandLine, Uninstaller.DeleteData), inUse: !instance.TryHold(),
+            Uninstaller.Run([UnregisterNotifications, RemoveFromStartup],
+                HasArgument(Environment.CommandLine, Uninstaller.DeleteData), inUse: !instance.TryHold(),
                 AppPaths.Database, () => new WindowsCredentialStore());
             return;
         }
@@ -49,19 +50,10 @@ internal static partial class Program
         }
     }
 
-    /// <summary>Uninstalling: Norn's notifications, and starting it at sign-in.</summary>
-    private static void Unregister()
-    {
-        try
-        {
-            AppNotificationManager.Default.UnregisterAll();
-        }
-        catch (COMException)
-        {
-            // Never registered, or already gone.
-        }
-        new StartupRegistration().RemoveIfThisCopy();
-    }
+    // Methods, so that even creating the notification manager is within what the uninstaller lets fail.
+    private static void UnregisterNotifications() => AppNotificationManager.Default.UnregisterAll();
+
+    private static void RemoveFromStartup() => new StartupRegistration().RemoveIfThisCopy();
 
     /// <summary>
     /// Whether a command line, given as one string, holds <paramref name="argument"/>.

@@ -424,7 +424,7 @@ WinUI alone can't do this: under Native AOT, an exception in a `DispatcherQueue`
 An unsigned Inno Setup installer (`installer/Norn.iss`), per user, with no administrator prompt.
 
 - An upgrade quits Norn and replaces the whole folder. A silent one reopens Norn if it was running; otherwise the installer's last page offers to.
-- Uninstalling runs `Norn.exe --uninstall`, which removes what Norn registered itself, and asks whether to delete the user's data. A silent uninstall keeps it.
+- Uninstalling runs `Norn.exe --uninstall`, which removes what Norn registered itself (a step that fails doesn't stop the others), and asks whether to delete the user's data. A silent uninstall keeps it.
 - The installer's `AppId` must never change: Windows knows an installed Norn by it.
 
 ### Updating
