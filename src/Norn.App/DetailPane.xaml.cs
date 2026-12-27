@@ -205,9 +205,24 @@ public sealed partial class DetailPane : UserControl
 
     private async void OnSubtaskBoxKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (e.Key == VirtualKey.F1)
+        {
+            e.Handled = true;
+            ShowSubtaskHelp(SubtaskHelp.Visibility != Visibility.Visible);
+        }
         if (e.Key != VirtualKey.Enter) return;
         e.Handled = true;
         await ViewModel.AddSubtaskAsync(); // focus stays in the box, ready for the next one
+    }
+
+    private void OnSubtaskHelpClick(object sender, RoutedEventArgs e) => ShowSubtaskHelp(SubtaskHelpButton.IsChecked == true);
+
+    private void ShowSubtaskHelp(bool show)
+    {
+        if (show) QuickAddSyntax.Fill(SubtaskHelp, forSubtask: true);
+        SubtaskHelp.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        SubtaskHelpButton.IsChecked = show;
+        SubtaskBox.Focus(FocusState.Programmatic); // keep typing where you were
     }
 
     private async void OnAddSubtaskClick(object sender, RoutedEventArgs e)

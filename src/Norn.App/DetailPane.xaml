@@ -336,15 +336,23 @@
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBox x:Name="SubtaskBox" PlaceholderText="Add a subtask" KeyDown="OnSubtaskBoxKeyDown" AutomationProperties.Name="Add a subtask"
+            <TextBox x:Name="SubtaskBox" PlaceholderText="Book hotel fri 5pm p3" PlaceholderForeground="{ThemeResource TextFillColorTertiaryBrush}" KeyDown="OnSubtaskBoxKeyDown" AutomationProperties.Name="Add a subtask"
                      Text="{x:Bind ViewModel.SubtaskText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                      AutomationProperties.HelpText="{x:Bind ViewModel.SubtaskPreview, Mode=OneWay}" />
-            <Button Grid.Column="1" Content="Add" Click="OnAddSubtaskClick" AutomationProperties.Name="Add the subtask" />
+            <!-- The margin lets it be as tall as a finger needs, without making the row taller. -->
+            <ToggleButton x:Name="SubtaskHelpButton" Grid.Column="1" Padding="0" MinWidth="40" MinHeight="40" Margin="-4"
+                          Background="Transparent" BorderThickness="0" IsTabStop="False" Click="OnSubtaskHelpClick"
+                          ToolTipService.ToolTip="Syntax help (F1)" AutomationProperties.Name="Syntax help">
+              <FontIcon Glyph="&#xE897;" FontSize="14" />
+            </ToggleButton>
+            <Button Grid.Column="2" Content="Add" Click="OnAddSubtaskClick" AutomationProperties.Name="Add the subtask" />
           </Grid>
           <TextBlock Text="{x:Bind ViewModel.SubtaskPreview, Mode=OneWay}" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite"
                      Visibility="{x:Bind local:Bind.VisibleIfText(ViewModel.SubtaskPreview), Mode=OneWay}" />
+          <Grid x:Name="SubtaskHelp" Visibility="Collapsed" Margin="0,4,0,0" ColumnSpacing="16" RowSpacing="4" />
         </StackPanel>
 
         <!-- Notes: shown formatted (Markdown; web, email, phone and street-address links), with

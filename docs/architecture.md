@@ -263,7 +263,7 @@ Arrow keys only move the selection. If the pane is already open, it follows.
 
 ### Quick add syntax
 
-A small, predictable grammar that works offline. A preview says what was understood before Enter adds the task. The in-app help is `MainWindow.QuickAddSyntax`; keep it in step with this table.
+A small, predictable grammar that works offline. A preview says what was understood before Enter adds the task. The in-app help is `QuickAddSyntax`; keep it in step with this table. The box for a new subtask takes the same, except `#List`: a subtask goes in its parent's list.
 
 | Token | Examples | Sets |
 | --- | --- | --- |
