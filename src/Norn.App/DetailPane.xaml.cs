@@ -67,6 +67,7 @@ public sealed partial class DetailPane : UserControl
     private bool IsTyping()
     {
         if (ViewModel.Detail is not { IsEditable: true } detail || XamlRoot is not { } root) return false;
+        if (_notesMenu is not null) return true;
         object? focused = FocusManager.GetFocusedElement(root);
         return ReferenceEquals(focused, NotesBox) || (ReferenceEquals(focused, DetailTitle) && detail.IsNewTitle(DetailTitle.Text));
     }
@@ -508,11 +509,37 @@ public sealed partial class DetailPane : UserControl
     {
         if (ViewModel.Detail is not { } detail || sender is not TextBox box) return;
 
+        // The box's own menu (Copy, Paste, spelling) took the focus, and gives it back when it closes. Saving
+        // now would lose the selection it acts on.
+        if (_notesMenu is not null) return;
+
         // Switching to another window also raises LostFocus, though the box keeps focus within
         // Norn: save, but stay in the box so editing carries on on return.
         bool stillFocused = ReferenceEquals(FocusManager.GetFocusedElement(box.XamlRoot), box);
         await detail.CommitDescriptionAsync(box.Text, keepEditing: stillFocused);
         ViewModel.ShowStaleDetail();
+    }
+
+    /// <summary>The notes' box's own menu, from just before it opens (it isn't open yet when it takes the focus) until it closes.</summary>
+    private FlyoutBase? _notesMenu;
+
+    private void OnNotesMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (_notesMenu is not null) _notesMenu.Closed -= OnNotesMenuClosed;
+        _notesMenu = NotesBox.ContextFlyout;
+        if (_notesMenu is not null) _notesMenu.Closed += OnNotesMenuClosed;
+    }
+
+    /// <summary>Back to typing; or if the focus went elsewhere, this is where it left the box.</summary>
+    private void OnNotesMenuClosed(object? sender, object e)
+    {
+        if (_notesMenu is not null) _notesMenu.Closed -= OnNotesMenuClosed;
+        _notesMenu = null;
+        DispatcherQueue.Run(DispatcherQueuePriority.Low, () =>
+        {
+            if (ViewModel.Detail is not { IsEditingNotes: true } || NotesBox.XamlRoot is not { } root) return;
+            if (!ReferenceEquals(FocusManager.GetFocusedElement(root), NotesBox)) OnDetailDescriptionLostFocus(NotesBox, new RoutedEventArgs());
+        });
     }
 
     private async void OnPriorityChecked(object sender, RoutedEventArgs e)

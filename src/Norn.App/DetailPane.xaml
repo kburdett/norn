@@ -369,7 +369,8 @@
                    Text="{x:Bind ViewModel.Detail.Description, Mode=OneWay}" AutomationProperties.Name="Notes"
                    IsEnabled="{x:Bind ViewModel.Detail.IsEditable, Mode=OneWay, FallbackValue=False}"
                    Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.Detail.IsEditingNotes), Mode=OneWay, FallbackValue=Collapsed}"
-                   AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120" LostFocus="OnDetailDescriptionLostFocus" />
+                   AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120" LostFocus="OnDetailDescriptionLostFocus"
+                   ContextMenuOpening="OnNotesMenuOpening" />
         </StackPanel>
 
         <!-- Used less often. -->
