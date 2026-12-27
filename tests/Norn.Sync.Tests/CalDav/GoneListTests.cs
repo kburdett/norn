@@ -109,21 +109,62 @@ public sealed class GoneListTests : IDisposable
     }
 
     [Fact]
-    public async Task ADeleteInItIsAlreadyDone()
+    public async Task AListInTheServersTrashIsGoneToo()
     {
         await SyncAsync();
-        _server.DeleteList(FakeCalendar.OtherPath);
+        _server.Trashed.Add(FakeCalendar.OtherPath);
+
+        AccountSyncReport report = await SyncAsync();
+        Assert.Equal((1, 0), (report.ListsRemoved, report.Failures));
+        Assert.Equal(["Tasks"], ListNames);
+        Assert.Equal(0, (await SyncAsync()).ListsRemoved); // and doesn't come back
+        Assert.Equal(["Tasks"], ListNames);
+    }
+
+    /// <summary>The server would take them, and lose them when it empties the trash.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChangesArentSentToAListInTheServersTrash(bool startup)
+    {
+        await SyncAsync();
+        _server.Trashed.Add(FakeCalendar.OtherPath);
+        _store.RecordLocalCreate(ListId("Other"), "new", TaskEdits.NewTask("new", "Added", _clock.GetUtcNow()));
+
+        AccountSyncReport report = await CalDavAccounts.SyncAsync(
+            _client, new StoreWriter(_store), _account, new SyncOptions(Rediscover: startup), _clock, TestContext.Current.CancellationToken);
+
+        Assert.False(_server.Has("new", FakeCalendar.OtherPath));
+        Assert.Contains("no longer on the server", report.Lists.Single(l => l.Name == "Other").Error, StringComparison.Ordinal);
+        Assert.Contains("Added", _store.GetTasks().Select(t => t.Summary));
+
+        _store.MoveTask(ItemId("new"), ListId("Tasks"));
+        Assert.Equal(1, (await SyncAsync()).ListsRemoved);
+        Assert.True(_server.Has("new"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADeleteInItIsAlreadyDone(bool inTrash)
+    {
+        await SyncAsync();
+        if (inTrash) _server.Trashed.Add(FakeCalendar.OtherPath);
+        else _server.DeleteList(FakeCalendar.OtherPath);
         _store.DeleteTask(ItemId("goes"));
 
         Assert.Equal(1, (await SyncAsync()).ListsRemoved);
         Assert.Empty(_store.GetOutbox());
     }
 
-    [Fact]
-    public async Task ATaskMovedIntoItGoesBack()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATaskMovedIntoItGoesBack(bool inTrash)
     {
         await SyncAsync();
-        _server.DeleteList(FakeCalendar.OtherPath);
+        if (inTrash) _server.Trashed.Add(FakeCalendar.OtherPath);
+        else _server.DeleteList(FakeCalendar.OtherPath);
         _store.MoveTask(ItemId("stays"), ListId("Other"));
 
         Assert.Equal(1, (await SyncAsync()).ListsRemoved);

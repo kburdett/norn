@@ -143,8 +143,14 @@ public static class CalDavAccounts
         if (options.Push)
         {
             if (options.RetryFailedNow) await store.RunAsync(s => s.RetryNow(), cancellationToken).ConfigureAwait(false);
+            // A server may still take tasks for a list deleted there, and lose them with it (Nextcloud
+            // keeps one in its trash for a while). So look which lists there are before sending any.
+            if (states is null && await store.RunAsync(s => s.CountPendingChanges(account.Id), cancellationToken).ConfigureAwait(false) > 0)
+                states = await TryRefreshListsAsync(client, store, account, cancellationToken).ConfigureAwait(false);
             foreach (StoredCalendar list in lists)
             {
+                if (states?.ContainsKey(list.Href) == false && await IsGoneAsync(client, UrlOf(client, list), cancellationToken).ConfigureAwait(false))
+                    continue; // the pull below removes it, or says what wasn't sent
                 PushReport push = await CalDavPusher.PushAsync(client, store, list, UrlOf(client, list), clock, cancellationToken).ConfigureAwait(false);
                 reports[list.Id] = reports[list.Id] with { Push = push };
             }
@@ -194,6 +200,20 @@ public static class CalDavAccounts
         }
 
         return new AccountSyncReport(lists.Where(l => reports.ContainsKey(l.Id)).Select(l => reports[l.Id]).ToList()) { ListsRemoved = removed };
+    }
+
+    /// <summary>The list isn't at its own address either, or not as a list.</summary>
+    private static async Task<bool> IsGoneAsync(CalDavClient client, Uri list, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await CalDavCalendarSync.GetStateAsync(client, list, cancellationToken).ConfigureAwait(false);
+            return false;
+        }
+        catch (CalDavException ex)
+        {
+            return ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone;
+        }
     }
 
     private static ListSyncReport NewReport(StoredCalendar list) => new(list.Id, list.DisplayName ?? list.Href, null, null, null);

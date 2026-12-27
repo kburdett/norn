@@ -28,6 +28,14 @@ internal static class DavNames
     public static readonly XName GetETag = Dav + "getetag";
     public static readonly XName CalendarData = CalDav + "calendar-data";
     public static readonly XName ValidSyncToken = Dav + "valid-sync-token";
+
+    /// <summary>
+    /// When a list was put in Nextcloud's trash. Asked for along with <see cref="ResourceType"/>,
+    /// because only then does Nextcloud say there that the list isn't a calendar anymore. Norn
+    /// doesn't read it, and other servers answer that they don't have it.
+    /// </summary>
+    public static readonly XName DeletedAt = XNamespace.Get("http://nextcloud.com/ns") + "deleted-at";
+
     public static readonly XName MaxResourceSize = CalDav + "max-resource-size";
 }
 

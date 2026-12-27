@@ -27,6 +27,7 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
     private static readonly XNamespace s_d = "DAV:";
     private static readonly XNamespace s_c = "urn:ietf:params:xml:ns:caldav";
     private static readonly XNamespace s_apple = "http://apple.com/ns/ical/";
+    private static readonly XNamespace s_nc = "http://nextcloud.com/ns";
     private static readonly XNamespace s_cs = "http://calendarserver.org/ns/";
 
     private readonly Dictionary<string, (string ETag, string Data)> _items = new(StringComparer.Ordinal);
@@ -49,6 +50,13 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
     /// <summary>Lists the calendar home's listing leaves out, though they're there.</summary>
     public HashSet<string> Unlisted { get; } = [];
 
+    /// <summary>
+    /// Deleted lists the server keeps for a while, as Nextcloud does: still in the home's listing and
+    /// at their own address, and it even takes tasks for them. It says they aren't calendars only if
+    /// also asked for "deleted-at".
+    /// </summary>
+    public HashSet<string> Trashed { get; } = [];
+
     /// <summary>What the calendar home answers instead of its listing, if anything.</summary>
     public HttpStatusCode? HomeFailure { get; set; }
 
@@ -63,6 +71,9 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
     /// and Stalwart do after being restored from a backup, instead of refusing it.
     /// </summary>
     public bool TrustsTokensAhead { get; set; }
+
+    /// <summary>With <see cref="TrustsTokensAhead"/>, answers with its own token instead of the one it was asked about, as Nextcloud does.</summary>
+    public bool AnswersWithItsOwnToken { get; set; }
 
     /// <summary>The largest upload it takes. For more it sends 412, as Stalwart does, not 403 or 413.</summary>
     public int? MaxBytes { get; set; }
@@ -163,7 +174,7 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
         string path = request.RequestUri!.AbsolutePath;
         string? collection = Lists.ContainsKey(path) ? path : null;
         if (path == HomePath && request.Method.Method == "PROPFIND")
-            return Record("home", HomeFailure is { } failure ? new HttpResponseMessage(failure) : Home());
+            return Record("home", HomeFailure is { } failure ? new HttpResponseMessage(failure) : Home(body));
 
         string prefix = collection is null or Path ? "" : collection == OtherPath ? "other:" : Lists[collection] + ":";
         string kind = collection is null ? $"{request.Method.Method} {path[(path.LastIndexOf('/') + 1)..]}"
@@ -193,7 +204,7 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
         {
             return request.Method.Method switch
             {
-                "PROPFIND" => Record(prefix + "PROPFIND", State(collection)),
+                "PROPFIND" => Record(prefix + "PROPFIND", State(collection, body)),
                 "REPORT" when body.Contains("sync-collection", StringComparison.Ordinal) =>
                     Record(prefix + "sync-collection", SyncCollection(collection, body)),
                 "REPORT" when body.Contains("calendar-query", StringComparison.Ordinal) => Record(prefix + "calendar-query", CalendarQuery(collection)),
@@ -280,13 +291,12 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
         return response;
     }
 
-    private HttpResponseMessage Home() => MultiStatus([
+    private HttpResponseMessage Home(string body) => MultiStatus([
         Response(HomePath, new XElement(s_d + "prop", new XElement(s_d + "resourcetype", new XElement(s_d + "collection")))),
         .. Lists.Where(l => !Unlisted.Contains(l.Key)).Select(list =>
         {
-            XElement prop = StateOf(list.Key, withToken: !HomeHidesTokens);
+            XElement prop = StateOf(list.Key, body, withToken: !HomeHidesTokens);
             prop.Add(
-                new XElement(s_d + "resourcetype", new XElement(s_d + "collection"), new XElement(s_c + "calendar")),
                 new XElement(s_d + "displayname", list.Value),
                 new XElement(s_c + "supported-calendar-component-set", new XElement(s_c + "comp", new XAttribute("name", "VTODO"))));
             if (Colors.TryGetValue(list.Key, out string? color)) prop.Add(new XElement(s_apple + "calendar-color", color));
@@ -294,12 +304,15 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
         }),
     ]);
 
-    private HttpResponseMessage State(string collection) => MultiStatus(Response(collection, StateOf(collection, withToken: true)));
+    private HttpResponseMessage State(string collection, string body) => MultiStatus(Response(collection, StateOf(collection, body, withToken: true)));
 
-    private XElement StateOf(string collection, bool withToken)
+    private XElement StateOf(string collection, string body, bool withToken)
     {
         int version = VersionOf(collection);
         XElement prop = new(s_d + "prop", new XElement(s_cs + "getctag", version.ToString(CultureInfo.InvariantCulture)));
+        bool saysDeleted = Trashed.Contains(collection) && body.Contains("deleted-at", StringComparison.Ordinal);
+        prop.Add(new XElement(s_d + "resourcetype", new XElement(s_d + "collection"),
+            new XElement(saysDeleted ? s_nc + "deleted-calendar" : s_c + "calendar")));
         if (SupportsSyncCollection && withToken) prop.Add(new XElement(s_d + "sync-token", Token(version)));
         return prop;
     }
@@ -310,7 +323,7 @@ internal sealed partial class FakeCalendar : HttpMessageHandler
 
         string token = SyncTokenElement().Match(body).Groups["token"].Value;
         if (TrustsTokensAhead && token.StartsWith("http://sabre.io/ns/sync/", StringComparison.Ordinal) && !TryParseToken(token, out _))
-            return MultiStatus(new XElement(s_d + "sync-token", token));
+            return MultiStatus(new XElement(s_d + "sync-token", AnswersWithItsOwnToken ? Token(VersionOf(collection)) : token));
         int since = 0;
         if (token.Length > 0 && (ExpiredTokens.Contains(token) || !TryParseToken(token, out since)))
         {

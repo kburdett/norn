@@ -129,9 +129,12 @@ public sealed class CalDavPullerTests : IDisposable
         Assert.Equal(1, report.Downloaded); // "a" is unchanged, so not downloaded again
     }
 
-    [Fact]
-    public async Task AServerRestoredFromABackupIsListedInFull()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AServerRestoredFromABackupIsListedInFull(bool answersWithItsOwnToken)
     {
+        _server.AnswersWithItsOwnToken = answersWithItsOwnToken;
         _server.TrustsTokensAhead = true;
         _server.Put("a", "Before");
         _server.Put("b", "B");

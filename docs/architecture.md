@@ -140,9 +140,9 @@ Norn signs in with Basic, or with Digest if that's all the server offers. A serv
 3. Download what changed with `calendar-multiget`, 50 at a time.
 4. Leave alone any item with unpushed local changes; pushing it sorts out the conflict.
 
-If the home can't be listed, or leaves out a token a list used to have, each list is asked for its own state instead. After a push the home is listed again, since pushing changes the tokens. `SyncRequestTests` holds the number of requests to a budget.
+If the home can't be listed, or leaves out a token a list used to have, each list is asked for its own state instead. After a push the home is listed again, since pushing changes the tokens. It's listed before a push too: a server may accept tasks for a deleted list, and lose them with it. `SyncRequestTests` holds the number of requests to a budget.
 
-**A list deleted on the server** is removed from Norn with its tasks, once it's missing from the home and not found at its own address either. If it has changes that were never sent, it stays, with an error that says so, until those tasks are moved or deleted (`PimStore.RemoveGoneList`).
+**A list deleted on the server** is removed from Norn with its tasks, once it's missing from the home and not found at its own address either, or no longer a calendar there. (Nextcloud keeps a deleted list in its trash for a while, and says so only if asked for its `deleted-at` property, so Norn asks every server for that.) If it has changes that were never sent, it stays, with an error that says so, until those tasks are moved or deleted (`PimStore.RemoveGoneList`).
 
 ### Push (outbox)
 
@@ -160,7 +160,7 @@ If the home can't be listed, or leaves out a token a list used to have, each lis
 
 ### Managing lists
 
-Lists are made, renamed, recolored and deleted with standard requests only (`CalDavLists`), so nothing here depends on the server being Nextcloud. Unlike changes to tasks they aren't kept for later: they need a connection, and Norn's own copy changes only once the server's has. A server that refuses is an error the user sees.
+Lists are made, renamed, recolored and deleted with standard requests only (`CalDavLists`), so nothing here depends on the server being Nextcloud. Nextcloud puts a deleted list in its trash, where it can be restored on the web. Unlike changes to tasks they aren't kept for later: they need a connection, and Norn's own copy changes only once the server's has. A server that refuses is an error the user sees.
 
 | Change | Request |
 | --- | --- |
@@ -452,7 +452,7 @@ Pushing a tag such as `v1.2.3` runs `release.yml`: it builds, smoke-tests, packa
 Planned, roughly in order:
 
 - **WinGet:** submit a manifest that points at the releases.
-- **More servers in the [compatibility matrix](compatibility.md):** Nextcloud, which is used daily but only tested by hand, and Cyrus.
+- **Cyrus** in the [compatibility matrix](compatibility.md).
 - **Touch:** room for the on-screen keyboard, and perhaps swiping, once tried on a real tablet. See the [December 2026 audit](reviews/touch-audit-2026-12.md).
 - **Calendar, contacts, then mail.** Accounts are already separate from what they provide, and collections record whether they hold events. Mail would get its own database, so its volume never slows down tasks.
 

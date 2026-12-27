@@ -28,7 +28,7 @@ public static class CalDavCalendarSync
 
     private const int MaxTruncatedRounds = 100;
 
-    private static readonly string s_stateQuery = DavXml.Propfind(DavNames.SyncToken, DavNames.GetCTag);
+    private static readonly string s_stateQuery = DavXml.Propfind(DavNames.ResourceType, DavNames.DeletedAt, DavNames.SyncToken, DavNames.GetCTag);
 
     /// <summary>
     /// Changes since <paramref name="syncToken"/>, or every member if it is null. An expired
@@ -94,6 +94,7 @@ public static class CalDavCalendarSync
     }
 
     /// <summary>The collection's current sync token and ctag, without listing its members.</summary>
+    /// <exception cref="CalDavException">It couldn't be read; not found, or gone, if there's no such list.</exception>
     public static async Task<CalDavCollectionState> GetStateAsync(
         CalDavClient client, Uri collectionUrl, CancellationToken cancellationToken = default)
     {
@@ -101,6 +102,9 @@ public static class CalDavCalendarSync
         DavResult result = await client.PropfindAsync(collectionUrl, depth: 0, s_stateQuery, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<DavResponse> responses = result.ReadMultiStatus("reading the list's state").Responses;
         DavResponse? response = responses.Count > 0 ? responses[0] : null;
+        // Nextcloud keeps a deleted list for a while: its address still answers, but not as a calendar.
+        if (response?[DavNames.ResourceType] is { } type && type.Element(DavNames.Calendar) is null)
+            throw new CalDavException("The list was deleted on the server.", HttpStatusCode.Gone);
         return new CalDavCollectionState(
             NonEmpty(response?[DavNames.SyncToken]?.Value),
             NonEmpty(response?[DavNames.GetCTag]?.Value));

@@ -35,6 +35,7 @@ public static class CalDavDiscovery
     private static readonly string s_homeQuery = DavXml.Propfind(DavNames.CalendarHomeSet);
     private static readonly string s_calendarsQuery = DavXml.Propfind(
         DavNames.ResourceType,
+        DavNames.DeletedAt,
         DavNames.DisplayName,
         DavNames.SupportedCalendarComponentSet,
         DavNames.CurrentUserPrivilegeSet,
