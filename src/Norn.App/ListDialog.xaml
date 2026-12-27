@@ -2,6 +2,7 @@
     x:Class="Norn.App.ListDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Style="{StaticResource DefaultContentDialogStyle}"
     CloseButtonText="Cancel"
     DefaultButton="Primary"
     PrimaryButtonClick="OnSaveClick">
