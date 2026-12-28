@@ -236,6 +236,8 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public ObservableCollection<SyncLogRowViewModel> SyncLog { get; } = [];
 
+    public bool HasSyncLog => SyncLog.Count > 0;
+
     public bool HasOutbox => Outbox.Count > 0;
 
     /// <summary>Says how many are waiting, so the section needn't be opened to find out.</summary>
@@ -288,7 +290,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         foreach (OutboxSummary failing in outbox.Where(o => o.LastError is not null))
             report.AppendLine(CultureInfo.InvariantCulture, $"  {failing.Operation}: {failing.LastError}");
         report.AppendLine();
-        report.AppendLine("Recent syncs:");
+        report.AppendLine("Recent syncs that changed something or failed:");
         foreach (SyncLogEntry entry in _store.GetSyncLog(15))
             report.AppendLine(CultureInfo.InvariantCulture, $"  {entry.Finished} {entry.Result} {entry.Detail}");
         return report.ToString();

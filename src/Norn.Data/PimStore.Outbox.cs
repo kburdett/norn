@@ -76,6 +76,9 @@ public sealed record TaskDetail(long ItemId, TaskFields? Task, string ListName, 
     /// <summary>The task's current text (for showing a conflict's values beside the kept ones).</summary>
     public string RawIcs { get; init; } = "";
 
+    /// <summary>The list's color from the server, if it has one.</summary>
+    public string? ListColor { get; init; }
+
     /// <summary>The task's list, and its account (a task can move between that account's lists).</summary>
     public long CalendarId { get; init; }
 
@@ -224,7 +227,7 @@ public sealed partial class PimStore
     public TaskDetail? GetTaskDetail(long itemId)
     {
         using SqliteCommand command = Command("""
-            SELECT i.raw_ics, i.local_state, i.parse_error, c.read_only, COALESCE(c.display_name, c.href), c.id, c.account_id
+            SELECT i.raw_ics, i.local_state, i.parse_error, c.read_only, COALESCE(c.display_name, c.href), c.id, c.account_id, c.color
             FROM items i JOIN collections c ON c.id = i.collection_id
             WHERE i.id = $id AND i.local_state <> 'deleted'
             """, ("$id", itemId));
@@ -248,6 +251,7 @@ public sealed partial class PimStore
             RawIcs = reader.GetString(0),
             CalendarId = reader.GetInt64(5),
             AccountId = reader.GetInt64(6),
+            ListColor = NullableString(reader, 7),
         };
     }
 

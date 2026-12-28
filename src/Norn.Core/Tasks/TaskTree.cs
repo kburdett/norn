@@ -3,7 +3,11 @@ namespace Norn.Core.Tasks;
 /// <summary>A task in a tree whose parents can be collapsed.</summary>
 /// <param name="Subtasks">How many tasks are under it, at any depth.</param>
 /// <param name="IsCollapsed">They're left out.</param>
-public readonly record struct TreeRow<T>(T Item, int Depth, int Subtasks, bool IsCollapsed);
+/// <param name="LinesBelow">
+/// Which of the tasks it's under have another subtask of their own further down, so that their line
+/// goes on past this row: bit 0 for the one at the top level, bit 1 for the one below that, and so on.
+/// </param>
+public readonly record struct TreeRow<T>(T Item, int Depth, int Subtasks, bool IsCollapsed, ulong LinesBelow = 0);
 
 /// <summary>Orders tasks as a tree: each subtask right after its parent, one level deeper.</summary>
 public static class TaskTree
@@ -78,6 +82,20 @@ public static class TaskTree
             rows.Add(new TreeRow<T>(item, depth, subtasks, collapsed));
             if (collapsed) i = end - 1;
         }
+        AddLines(rows);
         return rows;
+    }
+
+    /// <summary>Fills in <see cref="TreeRow{T}.LinesBelow"/>, from the last row up. Levels past the 64th get no line.</summary>
+    private static void AddLines<T>(List<TreeRow<T>> rows)
+    {
+        ulong below = 0;
+        for (int i = rows.Count - 1; i >= 0; i--)
+        {
+            int depth = rows[i].Depth;
+            if (depth < 64) below &= (1UL << depth) - 1; // deeper lines start under this row, or a later one
+            rows[i] = rows[i] with { LinesBelow = below };
+            if (depth is > 0 and <= 64) below |= 1UL << (depth - 1);
+        }
     }
 }

@@ -50,6 +50,7 @@ public sealed partial class SettingsViewModel
             DefaultListIndex = DefaultLists.Count == 0 ? -1 : Math.Max(0, DefaultLists.ToList().FindIndex(l => l.Id == _settings.DefaultListId));
             OnPropertyChanged(nameof(HasDefaultLists));
         }
+        OnPropertyChanged(nameof(HasSyncLog));
         OnPropertyChanged(nameof(HasOutbox));
         OnPropertyChanged(nameof(OutboxTitle));
         OnPropertyChanged(nameof(HasAccounts));

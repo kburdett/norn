@@ -2,7 +2,7 @@ using Microsoft.Data.Sqlite;
 
 namespace Norn.Data;
 
-/// <summary>One sync of one list, from the sync history (for the Diagnostics page).</summary>
+/// <summary>One sync of one list that changed something or failed, from the sync history (for the Diagnostics page).</summary>
 public sealed record SyncLogEntry(string Finished, string? ListName, string Result, string? Detail);
 
 public sealed partial class PimStore
@@ -10,7 +10,7 @@ public sealed partial class PimStore
     /// <summary>How many syncs the history keeps, over all lists; older ones are dropped as new ones arrive.</summary>
     public const int SyncLogKept = 500;
 
-    /// <summary>The most recent syncs of each list, newest first.</summary>
+    /// <summary>The most recent syncs in the history, newest first.</summary>
     public IReadOnlyList<SyncLogEntry> GetSyncLog(int limit = 100)
     {
         using SqliteCommand command = Command("""

@@ -33,7 +33,6 @@ public sealed partial class MainViewModel
         TaskDetailViewModel pane = new(detail, SaveFieldAsync, CultureInfo.CurrentCulture, _clock, _settings.MapProvider);
         pane.SetConflicts(_store.GetConflictCopy(itemId), _store.GetConflict(itemId), detail.RawIcs, CultureInfo.CurrentCulture);
         pane.SourceIcs = detail.RawIcs;
-        pane.SetMoveTargets(Lists.Where(l => l.AccountId == detail.AccountId && (!l.IsReadOnly || l.Id == detail.CalendarId)).ToList(), detail.CalendarId);
         Detail = pane;
     }
 
@@ -136,14 +135,15 @@ public sealed partial class MainViewModel
 
     /// <summary>
     /// Renews the pane if its task changed outside it (a sync's merge or conflict, another device's
-    /// edit, a change made in the list), so it never shows a stale version.
+    /// edit, a change made in the list), or its list did, so it never shows a stale version.
     /// </summary>
     private void RefreshDetail()
     {
         if (Detail is not { } pane) return;
         TaskDetail? current = _store.GetTaskDetail(pane.ItemId);
         if (current is null) Detail = null;
-        else if (current.RawIcs != pane.SourceIcs || current.LocalState == LocalStates.Conflict != pane.HasBlockedConflict
+        else if (current.RawIcs != pane.SourceIcs || current.ListName != pane.ListName || (current.ListColor ?? "") != pane.ListColor
+            || current.LocalState == LocalStates.Conflict != pane.HasBlockedConflict
             || (_store.GetConflictCopy(pane.ItemId) is not null) != pane.HasConflictCopy)
         {
             RenewDetail();

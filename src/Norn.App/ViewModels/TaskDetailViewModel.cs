@@ -40,6 +40,7 @@ public sealed partial class TaskDetailViewModel : ObservableObject
         ItemId = detail.ItemId;
         IsEditable = detail.IsEditable;
         ListName = detail.ListName;
+        ListColor = detail.ListColor ?? "";
         ReadOnlyReason = detail.IsReadOnly ? $"“{detail.ListName}” is read-only, so this task can't be changed."
             : detail.ParseError is not null ? $"Norn couldn't read this task: {detail.ParseError}"
             : "";
@@ -199,24 +200,6 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     /// <summary>Saves the categories chosen in the picker (in the order given).</summary>
     public Task CommitCategoryListAsync(IEnumerable<string> categories) => CommitCategoriesAsync(string.Join(", ", categories));
 
-    // ---- List (move) ----
-
-    /// <summary>The lists this task can move to: its account's writable lists (and its own).</summary>
-    public IReadOnlyList<TaskListViewModel> MoveTargets { get; private set; } = [];
-
-    /// <summary>The task's list, as an index into <see cref="MoveTargets"/>.</summary>
-    public int ListIndex { get; private set; } = -1;
-
-    /// <summary>More than one list to choose from.</summary>
-    public bool CanMove => IsEditable && MoveTargets.Count > 1;
-
-    public void SetMoveTargets(IReadOnlyList<TaskListViewModel> lists, long currentListId)
-    {
-        ArgumentNullException.ThrowIfNull(lists);
-        MoveTargets = lists;
-        ListIndex = lists.ToList().FindIndex(l => l.Id == currentListId);
-    }
-
     // ---- Conflicts (design: "Conflicts") ----
 
     /// <summary>A merge used the server's values for fields changed here too; the local ones are kept.</summary>
@@ -280,6 +263,9 @@ public sealed partial class TaskDetailViewModel : ObservableObject
     public bool HasReadOnlyReason => ReadOnlyReason.Length > 0;
 
     public string ListName { get; }
+
+    /// <summary>The list's own color, as the server has it; empty if it has none.</summary>
+    public string ListColor { get; }
 
     // ---- Repeat (design: "Repeat") ----
 

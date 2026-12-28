@@ -12,9 +12,10 @@ public sealed partial class TaskRowViewModel : TaskListRow
     /// <param name="parentTitle">The task it's a subtask of, in views that don't show it under that one.</param>
     /// <param name="subtasks">How many tasks are under it, in views that show them there.</param>
     /// <param name="isCollapsed">Those are hidden.</param>
+    /// <param name="linesBelow">See <see cref="LinesBelow"/>.</param>
     public TaskRowViewModel(
         StoredTask task, int depth, DateTimeOffset now, TimeZoneInfo zone, CultureInfo culture,
-        bool showList = false, string? parentTitle = null, int subtasks = 0, bool isCollapsed = false)
+        bool showList = false, string? parentTitle = null, int subtasks = 0, bool isCollapsed = false, ulong linesBelow = 0)
     {
         ArgumentNullException.ThrowIfNull(task);
         ListName = showList ? task.ListName : "";
@@ -27,6 +28,7 @@ public sealed partial class TaskRowViewModel : TaskListRow
         Depth = depth;
         Subtasks = subtasks;
         IsCollapsed = isCollapsed;
+        LinesBelow = linesBelow;
 
         DueDisplay? due = Norn.Core.Tasks.DueText.Describe(task.Due, task.DueUtc, now, zone, culture);
         DueText = due?.Text ?? "";
@@ -102,14 +104,14 @@ public sealed partial class TaskRowViewModel : TaskListRow
             isCollapsed ? $"{Phrases.Count(subtasks, "subtask")} hidden" : "",
         }.Where(part => part.Length > 0));
         _look = new Look(Title, IsCompleted, depth, DueText, IsOverdue, IsNotStarted, StartText, IsRecurring, Categories,
-            HasLocation, ListName, ParentTitle, ListColor, level, IsCompletedEarly, CanToggle, CheckBoxTip, SyncNote, subtasks, isCollapsed);
+            HasLocation, ListName, ParentTitle, ListColor, level, IsCompletedEarly, CanToggle, CheckBoxTip, SyncNote, subtasks, isCollapsed, linesBelow);
     }
 
     /// <summary>Everything the row shows.</summary>
     private readonly record struct Look(
         string Title, bool IsCompleted, int Depth, string DueText, bool IsOverdue, bool IsNotStarted, string StartText,
         bool IsRecurring, string Categories, bool HasLocation, string ListName, string ParentTitle, string ListColor, int PriorityLevel,
-        bool IsCompletedEarly, bool CanToggle, string CheckBoxTip, string SyncNote, int Subtasks, bool IsCollapsed);
+        bool IsCompletedEarly, bool CanToggle, string CheckBoxTip, string SyncNote, int Subtasks, bool IsCollapsed, ulong LinesBelow);
 
     private readonly Look _look;
 
@@ -165,6 +167,9 @@ public sealed partial class TaskRowViewModel : TaskListRow
 
     /// <summary>How many levels of subtask down it is, where the view shows that.</summary>
     public int Depth { get; }
+
+    /// <summary>Which tasks it's under have a line that goes on past this row (<see cref="TreeRow{T}.LinesBelow"/>).</summary>
+    public ulong LinesBelow { get; }
 
     /// <summary>How many tasks are under it, at any depth, where the view shows them there; 0 elsewhere.</summary>
     public int Subtasks { get; }

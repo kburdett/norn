@@ -106,7 +106,7 @@ Each task is stored twice: the raw iCalendar text exactly as the server sent it 
 | `outbox` | Changes waiting to be pushed, with the base version each is based on |
 | `conflict_copies` | Local values a merge set aside |
 | `agent_activity`, `agent_activity_items` | What agents changed, with before and after |
-| `sync_log` | Recent syncs, for diagnostics |
+| `sync_log` | Recent syncs that changed something or failed, for diagnostics |
 
 - `local_state` is `clean`, `new`, `dirty`, `deleted` or `conflict` (`LocalStates`).
 - **Migrations** (`Migrations.cs`, run by `Migrator.cs`) are forward-only and numbered by `PRAGMA user_version`. Never edit one that has shipped.
@@ -307,7 +307,7 @@ Each field saves when it's committed, and only if it changed. The edit is applie
 - **Priority** is written as PRIORITY absent, 9, 5 or 1. Only a change of level is saved, so another app's `PRIORITY:2` isn't rewritten.
 - **Notes** are stored as typed and shown as Markdown. They're untrusted: only `http`, `https`, `mailto` and `tel` links work, and HTML is shown as text.
 - **Titles** in lists show inline Markdown (bold, italic, code, strikethrough) as styles, and links as plain words. The pane's title box has the text as typed.
-- **Moving** a task works within one account, and takes its subtasks along.
+- **Moving** a task (**Move to** in its menu) works within one account, and takes its subtasks along. The pane only names the list, under the title.
 - **Make a subtask of…** in the task menu puts a task under another open one in its list, and **Take out of** puts it back at the top. Its own subtasks stay under it, and it can't go under one of them.
 - **A subtask has the task menu too,** on a right-click, without **Move to**: it belongs in its parent's list.
 
@@ -321,7 +321,7 @@ Stored as GEO. Tasks.org syncs only the coordinates of a location reminder; its 
 
 ### Subtasks in lists
 
-A list shows subtasks under their parent. A parent can be collapsed: it keeps its own details and says how many tasks it hides, which still count in the list's totals. Collapsing over the pane's task opens the parent there instead. Collapsed tasks are remembered in the settings by UID, on this computer only. A light line runs from a parent's checkbox down past its subtasks (`SubtaskLines`).
+A list shows subtasks under their parent. A parent can be collapsed: it keeps its own details and says how many tasks it hides, which still count in the list's totals. Collapsing over the pane's task opens the parent there instead. Collapsed tasks are remembered in the settings by UID, on this computer only. A light line runs from a parent's checkbox down to the bottom of its last subtask's (`SubtaskLines`).
 
 **All** shows them the same way, for every list at once. A subtask whose parent is done is on its own there, and names it.
 

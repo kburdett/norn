@@ -113,7 +113,7 @@ public sealed class SyncRequestTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task AnUnchangedListIsStillRecordedAsChecked()
+    public async Task AnUnchangedListStaysOutOfTheHistory()
     {
         await Sync(s_startup);
         string? before = _server.CurrentToken;
@@ -121,8 +121,7 @@ public sealed class SyncRequestTests : IAsyncDisposable
 
         await Sync(s_interval);
 
-        Assert.Equal(logged + 2, _store.GetSyncLog().Count);
-        Assert.All(_store.GetSyncLog(2), e => Assert.Equal("No changes (TokenUnchanged)", e.Detail));
+        Assert.Equal(logged, _store.GetSyncLog().Count);
         Assert.Equal(before, List(FakeCalendar.OtherPath).SyncToken);
     }
 

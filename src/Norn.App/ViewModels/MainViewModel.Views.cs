@@ -138,7 +138,7 @@ public sealed partial class MainViewModel
         foreach (TreeRow<StoredTask> row in TaskTree.Collapse(tree, t => t.Uid is { } uid && _settings.CollapsedTasks.Contains(uid)))
         {
             string? parent = showList && row.Depth == 0 ? ParentOf(row.Item)?.Summary : null;
-            rows.Add(new TaskRowViewModel(row.Item, row.Depth, now, zone, culture, showList, parent, row.Subtasks, row.IsCollapsed));
+            rows.Add(new TaskRowViewModel(row.Item, row.Depth, now, zone, culture, showList, parent, row.Subtasks, row.IsCollapsed, row.LinesBelow));
         }
     }
 

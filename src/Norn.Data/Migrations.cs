@@ -225,6 +225,13 @@ internal static class Migrations
         CREATE TRIGGER IF NOT EXISTS collections_last AFTER INSERT ON collections
             BEGIN UPDATE last_collection SET id = MAX(id, NEW.id); END;
         """,
+
+        // 11: syncs that found nothing are no longer in the history. Drops the ones there, as
+        // versions 0.4 and up worded them, then as older ones did.
+        """
+        DELETE FROM sync_log WHERE result = 'ok' AND (detail LIKE 'No changes (%'
+            OR detail LIKE '%: listed %, downloaded %, added 0, updated 0, deleted 0, kept local changes 0, parse errors 0');
+        """,
     ];
 
     /// <summary>The migration that added <c>tasks.completed_early</c>, which needs existing rows re-parsed.</summary>

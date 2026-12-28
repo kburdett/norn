@@ -26,11 +26,11 @@ public enum PullMethod
 public sealed record PullReport(PullMethod Method, int Listed, int Downloaded, PullApplied Applied)
 {
     /// <summary>
-    /// The sync in words, for the history: "1 sent, 2 updated (Incremental)". Only what happened is
-    /// counted, or the rare sync that did something would be lost among rows of zeros.
+    /// The sync in words, for the history: "1 sent, 2 updated (Incremental)". Null if nothing
+    /// happened: the history leaves those out, or the rare sync that did something would be lost.
     /// </summary>
     /// <param name="sent">What was pushed just before; null if nothing was.</param>
-    internal string Describe(PushReport? sent)
+    internal string? Describe(PushReport? sent)
     {
         List<string> parts = [];
         Add(sent?.Pushed, "sent");
@@ -42,7 +42,7 @@ public sealed record PullReport(PullMethod Method, int Listed, int Downloaded, P
         Add(Applied.Deleted, "deleted");
         Add(Applied.SkippedLocalChanges, "kept as changed here");
         Add(Applied.ParseErrors, "unreadable");
-        return $"{(parts.Count == 0 ? "No changes" : string.Join(", ", parts))} ({Method})";
+        return parts.Count == 0 ? null : $"{string.Join(", ", parts)} ({Method})";
 
         void Add(int? count, string what)
         {
@@ -77,7 +77,8 @@ public static class CalDavPuller
         try
         {
             PullReport report = await PullCoreAsync(client, store, calendar, calendarUrl, fromHome, cancellationToken).ConfigureAwait(false);
-            await store.RunAsync(s => s.LogSync(calendar.Id, started, "ok", report.Describe(sent)), cancellationToken).ConfigureAwait(false);
+            if (report.Describe(sent) is { } detail)
+                await store.RunAsync(s => s.LogSync(calendar.Id, started, "ok", detail), cancellationToken).ConfigureAwait(false);
             return report;
         }
         catch (CalDavException ex)

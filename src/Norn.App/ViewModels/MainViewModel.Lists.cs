@@ -26,7 +26,12 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>A list's name or color was changed.</summary>
-    public Task OnListEditedAsync() => _detached ? Task.CompletedTask : LoadAsync();
+    public async Task OnListEditedAsync()
+    {
+        if (_detached) return;
+        await LoadAsync();
+        if (!_detached) RefreshDetail(); // the pane names its task's list
+    }
 
     /// <summary>How many tasks go with a list, done ones included.</summary>
     public int CountTasksIn(long listId) => _store.GetListContents(listId).Tasks;

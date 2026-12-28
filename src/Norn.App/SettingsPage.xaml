@@ -268,6 +268,8 @@
       </Expander>
       <Expander Header="Recent syncs" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
         <StackPanel>
+          <TextBlock Text="None yet that changed anything or failed." Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     Visibility="{x:Bind local:Bind.CollapsedIf(ViewModel.HasSyncLog), Mode=OneWay}" />
           <ItemsControl ItemsSource="{x:Bind ViewModel.SyncLog}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:SyncLogRowViewModel">

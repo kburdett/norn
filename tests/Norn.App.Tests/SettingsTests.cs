@@ -124,6 +124,7 @@ public sealed class SettingsTests : AppTestBase
         Store.LogSync(Inbox.Id, Clock.GetUtcNow(), "ok", "1 added");
         Store.LogSync(null, Clock.GetUtcNow(), "error", null);
         SettingsViewModel page = Page(Settings);
+        Assert.True(page.HasSyncLog);
         Assert.Collection(page.SyncLog,
             e =>
             {
