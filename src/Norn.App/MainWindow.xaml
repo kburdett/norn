@@ -30,19 +30,19 @@
       <TitleBar.Resources>
         <!-- The template centers its content in what's left beside the title; AlignSearchBox centers the search box in the window. -->
         <HorizontalAlignment x:Key="TitleBarContentHorizontalAlignment">Stretch</HorizontalAlignment>
-        <!-- Add task goes right beside the window buttons: there's room to drag the window by on both sides of the search box. -->
+        <!-- In a small window Add task ends right beside the window buttons: there's room to drag the window by before the search box. -->
         <x:Double x:Key="TitleBarMinDragRegionWidth">8</x:Double>
         <Thickness x:Key="TitleBarCompactContentMargin">0</Thickness>
       </TitleBar.Resources>
       <TitleBar.Content>
-        <!-- Full-text search (design: Ctrl+F) in the middle of the window, and Add task at the end. In a
+        <!-- Full-text search (design: Ctrl+F) in the middle of the window, with Add task right after it. In a
              small window the search box gives way: the last star column only gets what's over its widest. -->
         <Grid x:Name="TitleContent">
           <Grid.ColumnDefinitions>
             <ColumnDefinition x:Name="BeforeSearch" Width="16" />
             <ColumnDefinition x:Name="SearchColumn" Width="1000*" MaxWidth="480" />
-            <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
           <AutoSuggestBox x:Name="SearchBox" Grid.Column="1" HorizontalAlignment="Stretch"
                           PlaceholderText="Search tasks (Ctrl+F)" QueryIcon="Find"
@@ -56,7 +56,7 @@
 
           <!-- Quick add (design: "Quick add syntax"): this button or Ctrl+N opens a flyout under
                it, with the box and a line saying what was understood. Enter or Add adds, and keeps it open. -->
-          <Button x:Name="QuickAddButton" Grid.Column="3" Margin="16,0,0,0" Click="OnQuickAddClick" Padding="10,6"
+          <Button x:Name="QuickAddButton" Grid.Column="2" Margin="8,0,0,0" Click="OnQuickAddClick" Padding="10,6"
                   Background="Transparent" BorderThickness="0"
                   Visibility="{x:Bind local:Bind.VisibleIf(ViewModel.CanQuickAdd), Mode=OneWay}"
                   ToolTipService.ToolTip="Add a task (Ctrl+N)" AutomationProperties.Name="Add task">

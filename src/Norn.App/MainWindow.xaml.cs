@@ -249,7 +249,7 @@ public sealed partial class MainWindow : Window
         if (Content is not UIElement root || !TitleContent.IsLoaded) return;
         double left = TitleContent.TransformToVisual(root).TransformPoint(default).X;
         double middle = (WindowWidth - SearchColumn.MaxWidth) / 2 - left;
-        double last = TitleContent.ActualWidth - QuickAddButton.ActualWidth - Gap - SearchColumn.MaxWidth;
+        double last = TitleContent.ActualWidth - QuickAddButton.ActualWidth - QuickAddButton.Margin.Left - SearchColumn.MaxWidth;
         BeforeSearch.Width = new GridLength(Math.Max(Gap, Math.Min(middle, last)));
     }
 
