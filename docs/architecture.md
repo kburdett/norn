@@ -321,7 +321,7 @@ Stored as GEO. Tasks.org syncs only the coordinates of a location reminder; its 
 
 ### Subtasks in lists
 
-A list shows subtasks under their parent. A parent can be collapsed: it keeps its own details and says how many tasks it hides, which still count in the list's totals. Collapsing over the pane's task opens the parent there instead. Collapsed tasks are remembered in the settings by UID, on this computer only. A light line runs from a parent's checkbox down to its last subtask's (`SubtaskLines`).
+A list shows subtasks under their parent. A parent can be collapsed: it keeps its own details and says how many tasks it hides, which still count in the list's totals. Collapsing over the pane's task opens the parent there instead. Collapsed tasks are remembered in the settings by UID, on this computer only. A light line runs from a parent's checkbox down to the bottom of its last subtask's (`SubtaskLines`).
 
 **All** shows them the same way, for every list at once. A subtask whose parent is done is on its own there, and names it.
 
