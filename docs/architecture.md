@@ -307,7 +307,7 @@ Each field saves when it's committed, and only if it changed. The edit is applie
 - **Priority** is written as PRIORITY absent, 9, 5 or 1. Only a change of level is saved, so another app's `PRIORITY:2` isn't rewritten.
 - **Notes** are stored as typed and shown as Markdown. They're untrusted: only `http`, `https`, `mailto` and `tel` links work, and HTML is shown as text.
 - **Titles** in lists show inline Markdown (bold, italic, code, strikethrough) as styles, and links as plain words. The pane's title box has the text as typed.
-- **Moving** a task works within one account, and takes its subtasks along.
+- **Moving** a task (**Move to** in its menu) works within one account, and takes its subtasks along. The pane only names the list, under the title.
 - **Make a subtask of…** in the task menu puts a task under another open one in its list, and **Take out of** puts it back at the top. Its own subtasks stay under it, and it can't go under one of them.
 - **A subtask has the task menu too,** on a right-click, without **Move to**: it belongs in its parent's list.
 

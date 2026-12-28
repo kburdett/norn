@@ -136,19 +136,6 @@ public sealed partial class DetailPane : UserControl
         ViewModel.ShowStaleDetail();
     }
 
-    // ---- List ----
-
-    /// <summary>
-    /// Choosing another list moves the task. Changes that just reflect the pane's task (the picker
-    /// being filled or reselected) select its current list, and are ignored.
-    /// </summary>
-    private async void OnListPickerChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (ViewModel.Detail is not { } pane || ListPicker.SelectedItem is not TaskListViewModel target) return;
-        if (pane.ListIndex >= 0 && pane.ListIndex < pane.MoveTargets.Count && pane.MoveTargets[pane.ListIndex].Id == target.Id) return;
-        await ViewModel.MoveTaskAsync(pane.ItemId, pane.Title, target.Id, fromList: false);
-    }
-
     // ---- Parent and subtasks ----
 
     private void OnPaneParentClick(object sender, RoutedEventArgs e)

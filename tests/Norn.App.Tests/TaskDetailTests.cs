@@ -346,7 +346,7 @@ public sealed class TaskDetailTests : AppTestBase
         {
             main.OpenDetail(id);
             TaskDetailViewModel pane = main.Detail!;
-            Assert.Equal((false, false, false, false), (pane.IsEditable, pane.CanStartEditingNotes, pane.CanEditRepeat, pane.CanMove));
+            Assert.Equal((false, false, false), (pane.IsEditable, pane.CanStartEditingNotes, pane.CanEditRepeat));
             Assert.Equal("“Shared” is read-only, so this task can't be changed.", pane.ReadOnlyReason);
             return Task.CompletedTask;
         });
@@ -365,13 +365,26 @@ public sealed class TaskDetailTests : AppTestBase
         AddList("Shared", isReadOnly: true);
         long other = Store.UpsertAccount(new Uri("https://other.example.com/"), "norn", null, null).Id;
         Store.UpsertCollection(other, "/cal/elsewhere/", "Elsewhere", null, true, false, false);
-        return WithPaneAsync([], (_, pane) =>
+        return WithPaneAsync([], (main, _) =>
         {
-            Assert.Equal(["Inbox", "Work"], pane.MoveTargets.Select(l => l.Name));
-            Assert.Equal((0, true), (pane.ListIndex, pane.CanMove));
+            Assert.Equal(["Work"], main.MoveTargets(main.PaneRow()!).Select(l => l.Name));
             return Task.CompletedTask;
         });
     }
+
+    [Fact]
+    public Task ThePaneNamesItsTasksList() => WithPaneAsync([], async (main, pane) =>
+    {
+        Assert.Equal(("Inbox", ""), (pane.ListName, pane.ListColor));
+
+        await main.MoveTaskAsync(pane.ItemId, pane.Title, Work.Id, fromList: false);
+        Assert.Equal("Work", main.Detail!.ListName);
+
+        StoredCalendar work = Work;
+        Store.UpsertCollection(work.AccountId, work.Href, "Office", "#FF0000", true, false, false);
+        await main.OnListEditedAsync();
+        Assert.Equal(("Office", "#FF0000"), (main.Detail!.ListName, main.Detail.ListColor));
+    });
 
     // ---- Conflicts ----
 
