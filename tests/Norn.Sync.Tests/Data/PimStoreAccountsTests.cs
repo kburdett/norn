@@ -95,6 +95,20 @@ public sealed class PimStoreAccountsTests : PimStoreTestBase
     }
 
     [Fact]
+    public void UpgradingClearsSyncsThatChangedNothing()
+    {
+        const string Old = "Incremental: listed 0, downloaded 0, added 0, updated {0}, deleted 0, kept local changes 0, parse errors 0";
+        string[] kept = ["1 sent (Incremental)", Old.Replace("{0}", "10", StringComparison.Ordinal)];
+        foreach (string detail in (string[])["No changes (TokenUnchanged)", Old.Replace("{0}", "0", StringComparison.Ordinal), .. kept])
+            Store.LogSync(List.Id, Clock.GetUtcNow(), "ok", detail);
+        Store.LogSync(List.Id, Clock.GetUtcNow(), "error", "No changes (made up)");
+
+        Reopen("PRAGMA user_version = 10;");
+
+        Assert.Equal(["No changes (made up)", .. kept.Reverse()], Store.GetSyncLog().Select(e => e.Detail));
+    }
+
+    [Fact]
     public void TheSyncHistoryIsNewestFirst()
     {
         Store.LogSync(List.Id, Clock.GetUtcNow(), "ok", "first");

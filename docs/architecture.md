@@ -106,7 +106,7 @@ Each task is stored twice: the raw iCalendar text exactly as the server sent it 
 | `outbox` | Changes waiting to be pushed, with the base version each is based on |
 | `conflict_copies` | Local values a merge set aside |
 | `agent_activity`, `agent_activity_items` | What agents changed, with before and after |
-| `sync_log` | Recent syncs, for diagnostics |
+| `sync_log` | Recent syncs that changed something or failed, for diagnostics |
 
 - `local_state` is `clean`, `new`, `dirty`, `deleted` or `conflict` (`LocalStates`).
 - **Migrations** (`Migrations.cs`, run by `Migrator.cs`) are forward-only and numbered by `PRAGMA user_version`. Never edit one that has shipped.
