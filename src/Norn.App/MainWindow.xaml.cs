@@ -250,7 +250,7 @@ public sealed partial class MainWindow : Window
         double left = TitleContent.TransformToVisual(root).TransformPoint(default).X;
         double middle = (WindowWidth - SearchColumn.MaxWidth) / 2 - left;
         double last = TitleContent.ActualWidth - QuickAddButton.ActualWidth - QuickAddButton.Margin.Left - SearchColumn.MaxWidth;
-        BeforeSearch.Width = new GridLength(Math.Max(Gap, Math.Min(middle, last)));
+        BeforeSearch.MaxWidth = Math.Max(Gap, Math.Min(middle, last));
     }
 
     // ---- Delete, move and keyboard ----

@@ -36,11 +36,14 @@
       </TitleBar.Resources>
       <TitleBar.Content>
         <!-- Full-text search (design: Ctrl+F) in the middle of the window, with Add task right after it. In a
-             small window the search box gives way: the last star column only gets what's over its widest. -->
+             small window the search box gives way: the last star column only gets what's over its widest.
+             The space before it is a star column too, capped by AlignSearchBox. At a fixed width it would
+             count towards what the content needs, and a window made smaller would look too small for it:
+             the title bar would hide the title and squeeze the search box. -->
         <Grid x:Name="TitleContent">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition x:Name="BeforeSearch" Width="16" />
-            <ColumnDefinition x:Name="SearchColumn" Width="1000*" MaxWidth="480" />
+            <ColumnDefinition x:Name="BeforeSearch" Width="1000000*" MaxWidth="16" />
+            <ColumnDefinition x:Name="SearchColumn" Width="1000*" MinWidth="184" MaxWidth="480" />
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
