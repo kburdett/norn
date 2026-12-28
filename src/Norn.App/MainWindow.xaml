@@ -253,7 +253,7 @@
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <local:SubtaskLines Grid.ColumnSpan="3" Depth="{x:Bind Depth}" HasSubtasksBelow="{x:Bind ShowsSubtasks}" />
+                <local:SubtaskLines Grid.ColumnSpan="3" Depth="{x:Bind Depth}" LinesBelow="{x:Bind LinesBelow}" HasSubtasksBelow="{x:Bind ShowsSubtasks}" />
 
                 <!-- Completes (a repeating task moves on to its next date) or unchecks. Space toggles it.
                      Its ring is the priority's color. The margin lets it reach into the space around it. -->

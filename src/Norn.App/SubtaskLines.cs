@@ -6,8 +6,9 @@ namespace Norn.App;
 
 /// <summary>
 /// The lines down a row's margin that tie subtasks to their parent (design: "Subtasks in lists"): one
-/// under the checkbox of each task it's part of, and one from its own down to its subtasks. It goes
-/// where the row's checkbox does, and reaches back into the indent.
+/// under the checkbox of each task it's part of, which ends level with the checkbox of that task's last
+/// subtask, and one from its own down to its subtasks. It goes where the row's checkbox does, and
+/// reaches back into the indent.
 /// </summary>
 public sealed partial class SubtaskLines : Grid
 {
@@ -21,6 +22,18 @@ public sealed partial class SubtaskLines : Grid
 
     /// <summary>How many levels down the row is.</summary>
     public int Depth
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            Draw();
+        }
+    }
+
+    /// <summary>Which of the lines go on past the row (<see cref="Norn.Core.Tasks.TreeRow{T}.LinesBelow"/>).</summary>
+    public ulong LinesBelow
     {
         get;
         set
@@ -49,7 +62,11 @@ public sealed partial class SubtaskLines : Grid
         RowDefinitions.Clear();
         RowDefinitions.Add(new RowDefinition());
         RowDefinitions.Add(new RowDefinition());
-        for (int level = 0; level < Depth; level++) Add(level, new Thickness(0, -Gap, 0, -Gap), row: 0, rows: 2);
+        for (int level = 0; level < Depth; level++)
+        {
+            if (level < 64 && (LinesBelow & (1UL << level)) != 0) Add(level, new Thickness(0, -Gap, 0, -Gap), row: 0, rows: 2);
+            else if (level == Depth - 1) Add(level, new Thickness(0, -Gap, 0, 0), row: 0, rows: 1); // its last subtask
+        }
         // From just below the box, which is in the middle of the row.
         if (HasSubtasksBelow) Add(Depth, new Thickness(0, 14, 0, -Gap), row: 1, rows: 1);
     }

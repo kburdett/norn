@@ -50,4 +50,44 @@ public class TaskTreeTests
         IReadOnlyList<TreeRow<T>> rows = TaskTree.Collapse(TaskTree.Flatten(items, t => t.Uid, t => t.Parent), t => hidden.Contains(t.Uid));
         Assert.Equal(expected, string.Join(' ', rows.Select(r => $"{new string('-', r.Depth)}{r.Item.Uid}{(r.IsCollapsed ? '>' : '+')}{r.Subtasks}")));
     }
+
+    [Theory]
+    [InlineData("", "p: c1:p gc:p c2: gd: q:")] // p's line ends at c2, not at gd below it
+    [InlineData("c1 c2", "p: c1:p c2: q:")]
+    [InlineData("p", "p: q:")]
+    public void AParentsLineEndsAtItsLastSubtask(string collapsed, string expected)
+    {
+        T[] items = [new("p"), new("c1", "p"), new("gc", "c1"), new("c2", "p"), new("gd", "c2"), new("q")];
+        Assert.Equal(expected, Lines(items, collapsed.Split(' ')));
+    }
+
+    [Fact]
+    public void EachLevelHasItsOwnLine()
+    {
+        T[] items = [new("p"), new("c", "p"), new("g1", "c"), new("g2", "c"), new("d", "p"), new("q"), new("r", "q")];
+        Assert.Equal("p: c:p g1:pc g2:p d: q: r:", Lines(items, []));
+    }
+
+    [Fact]
+    public void VeryDeepTasksDoWithoutLines()
+    {
+        T[] items = [.. Enumerable.Range(0, 70).Select(i => new T($"t{i}", i == 0 ? null : $"t{i - 1}")), new("last", "t0")];
+        IReadOnlyList<TreeRow<T>> rows = TaskTree.Collapse(TaskTree.Flatten(items, t => t.Uid, t => t.Parent), _ => false);
+        Assert.All(rows.Skip(1).SkipLast(1), r => Assert.Equal(1UL, r.LinesBelow));
+        Assert.Equal((0UL, 0UL), (rows[0].LinesBelow, rows[^1].LinesBelow));
+    }
+
+    /// <summary>Each row, with the tasks above it whose line goes on past it.</summary>
+    private static string Lines(T[] items, string[] collapsed)
+    {
+        List<string> above = [];
+        List<string> shown = [];
+        foreach (TreeRow<T> row in TaskTree.Collapse(TaskTree.Flatten(items, t => t.Uid, t => t.Parent), t => collapsed.Contains(t.Uid)))
+        {
+            above.RemoveRange(row.Depth, above.Count - row.Depth);
+            shown.Add($"{row.Item.Uid}:{string.Concat(above.Where((_, level) => (row.LinesBelow & (1UL << level)) != 0))}");
+            above.Add(row.Item.Uid);
+        }
+        return string.Join(' ', shown);
+    }
 }
